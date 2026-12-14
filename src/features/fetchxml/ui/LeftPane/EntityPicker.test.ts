@@ -138,6 +138,31 @@ describe("the entity picker (#280)", () => {
 	});
 });
 
+describe("what's typed (PPTB check)", () => {
+	it("survives a re-render with an equal but new list of entities", async () => {
+		installHost();
+		await show("account");
+		await flush(5);
+		await click(input());
+		await typeInto(input(), "cont");
+		await flush(3);
+		// The provider re-renders with a copy of the same list
+		await render(
+			createElement(
+				EntityScopeContextProvider,
+				{ value: scope({ entities: [...ENTITIES] }) },
+				createElement(EntityPicker, {
+					value: "account",
+					onPick: vi.fn(),
+					ariaLabel: "Entity",
+				}),
+			),
+		);
+		await flush(3);
+		expect(input()?.value).toBe("cont");
+	});
+});
+
 describe("a list that couldn't load (#280 review)", () => {
 	it("says so in the list and in the hint, instead of 'No entities found'", async () => {
 		installHost();

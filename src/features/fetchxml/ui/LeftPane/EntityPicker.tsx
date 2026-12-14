@@ -73,12 +73,13 @@ export function EntityPicker({
 	const selectedText = (logical: string | null) =>
 		logical ? (options.find((o) => o.value === logical)?.text ?? logical) : "";
 
-	const [query, setQuery] = useState(selectedText(value));
+	// The field shows the query's entity, reset only when that name changes, never while typing: a list
+	// that's equal but a new array (a re-render upstream) wiped what was typed (PPTB check)
+	const selectedLabel = selectedText(value);
+	const [query, setQuery] = useState(selectedLabel);
 	useEffect(() => {
-		setQuery(selectedText(value));
-		// Only when the entity or the list changes, not while typing
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [value, options]);
+		setQuery(selectedLabel);
+	}, [selectedLabel]);
 
 	const search = query.trim().toLowerCase();
 	const showsSelection = query === selectedText(value);

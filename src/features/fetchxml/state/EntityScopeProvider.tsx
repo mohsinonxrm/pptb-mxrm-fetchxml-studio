@@ -83,22 +83,21 @@ export function EntityScopeProvider({
 	}, [effectiveScopeMode, loadEntities]);
 
 	// Advanced Find only is a local filter in every scope, so toggling it is instant (#57)
-	const entities = useMemo(() => {
-		let list: EntityMetadata[] =
-			effectiveScopeMode === "publisher-solution"
-				? publisherFilter.entities
-				: effectiveScopeMode === "solution-only"
-					? solutionFilter.entities
-					: allEntities;
-		if (advancedFindOnly) list = list.filter((e) => isEntityInScope(e, advancedFindOnly));
-		return list;
-	}, [
-		effectiveScopeMode,
-		advancedFindOnly,
-		publisherFilter.entities,
-		solutionFilter.entities,
-		allEntities,
-	]);
+	// Only the active source counts: an inactive filter's list can be a new array on every render,
+	// which made the pickers rebuild ~2,000 options and reset what was typed (PPTB check)
+	const sourceEntities =
+		effectiveScopeMode === "publisher-solution"
+			? publisherFilter.entities
+			: effectiveScopeMode === "solution-only"
+				? solutionFilter.entities
+				: allEntities;
+	const entities = useMemo(
+		() =>
+			advancedFindOnly
+				? sourceEntities.filter((e) => isEntityInScope(e, advancedFindOnly))
+				: sourceEntities,
+		[advancedFindOnly, sourceEntities],
+	);
 
 	const currentSolutions =
 		effectiveScopeMode === "publisher-solution"
