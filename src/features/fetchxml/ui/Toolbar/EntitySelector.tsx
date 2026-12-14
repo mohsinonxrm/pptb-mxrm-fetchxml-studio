@@ -28,7 +28,8 @@ import { useLazyMetadata } from "../../../../shared/hooks/useLazyMetadata";
 import { useRememberedScope } from "../../../../shared/hooks/useRememberedScope";
 import { useScopeTip } from "../../../../shared/hooks/useScopeTip";
 import type { RememberedScope } from "../../model/scopeSelection";
-import { ScopeChip } from "./ScopeChip";
+import type { ScopeChipProps } from "./ScopeChip";
+import { BuilderPaneBar } from "./BuilderPaneBar";
 import type { EntityMetadata } from "../../api/pptbClient";
 
 const useStyles = makeStyles({
@@ -39,18 +40,6 @@ const useStyles = makeStyles({
 		padding: "8px 12px",
 		borderBottom: `1px solid ${tokens.colorNeutralStroke1}`,
 		containerType: "inline-size",
-	},
-	// The scope chip (#227)
-	header: {
-		display: "flex",
-		alignItems: "center",
-		gap: "6px",
-		minWidth: 0,
-	},
-	// The builder pane's own command (Collapse, or Pin in a peek, #234), at the header's end
-	headerAction: {
-		marginLeft: "auto",
-		flexShrink: 0,
 	},
 	// Fluent's Combobox has a built-in minimum width (~250px); in a narrow left pane it drew over the
 	// "New" button (#53). The comboboxes shrink with the pane instead.
@@ -125,16 +114,12 @@ export function EntitySelector({
 	headerAction,
 }: EntitySelectorProps) {
 	const styles = useStyles();
-	const action = headerAction ? <div className={styles.headerAction}>{headerAction}</div> : null;
-	// While the chip isn't shown yet (checking access, no access), the action still is. The row has
-	// the loaded header's shape (an empty slot where the chip goes), so the action isn't remounted
-	// when access has been checked: focus on it (Collapse, Pin) stays.
-	const actionRow = action ? (
-		<div className={styles.header}>
-			{null}
-			{action}
-		</div>
-	) : null;
+	// While the chip isn't shown yet (checking access, no access), the pane bar still is, with the
+	// pane's command. The bar is the same element as once the chip is shown, so the command isn't
+	// remounted when access has been checked: focus on it (Collapse, Pin) stays (#234, #281).
+	const paneBar = (chip: ScopeChipProps | null) => (
+		<BuilderPaneBar chip={chip} action={headerAction} />
+	);
 	const entityComboId = useId("entity-combobox");
 	const entityHintId = useId("entity-hint");
 	const entityErrorId = useId("entity-error");
@@ -343,11 +328,34 @@ export function EntitySelector({
 		listsReady &&
 		!hasScope;
 
+	// The chip's props, for the pane bar (#281)
+	const chipProps: ScopeChipProps = {
+		mode: effectiveScopeMode,
+		onModeChange: onEntityScopeModeChange,
+		canUsePublisherSolution: canUsePublisherSolution,
+		canUseSolutionOnly: canUseSolutionOnly,
+		publishers: publisherFilter.publishers,
+		selectedPublisherIds: publisherFilter.selectedPublisherIds,
+		publishersLoading: publisherFilter.publishersLoading,
+		publishersError: publisherFilter.publishersError,
+		onPublishersChange: publisherFilter.updateSelectedPublishers,
+		solutions: currentSolutions,
+		selectedSolutionIds: currentSelectedSolutionIds,
+		solutionsLoading: effectiveScopeMode === "solution-only" && solutionFilter.solutionsLoading,
+		solutionsError:
+			effectiveScopeMode === "solution-only" ? solutionFilter.solutionsError : null,
+		onSolutionsChange: onSolutionsChange,
+		advancedFindOnly: advancedFindOnly,
+		onAdvancedFindOnlyChange: onAdvancedFindOnlyChange,
+		showTip: showScopeTip,
+		onTipDismiss: scopeTip.dismiss,
+	};
+
 	// Loading state during initial access check
 	if (accessLoading) {
 		return (
 			<div className={styles.container}>
-				{actionRow}
+				{paneBar(null)}
 				<div className={styles.loadingContainer}>
 					<Spinner size="small" label="Checking access permissions…" />
 				</div>
@@ -359,7 +367,7 @@ export function EntitySelector({
 	if (noAccessMode) {
 		return (
 			<div className={styles.container}>
-				{actionRow}
+				{paneBar(null)}
 				<div className={styles.noAccessMessage}>
 					<LockClosed20Regular style={{ marginBottom: "8px" }} />
 					<div>You don't have permission to read metadata (prvReadCustomization).</div>
@@ -394,36 +402,8 @@ export function EntitySelector({
 
 	return (
 		<div className={styles.container}>
-			{/* The scope chip (#227); New is in the app bar (#278) */}
-			<div className={styles.header}>
-				<ScopeChip
-					mode={effectiveScopeMode}
-					onModeChange={onEntityScopeModeChange}
-					canUsePublisherSolution={canUsePublisherSolution}
-					canUseSolutionOnly={canUseSolutionOnly}
-					publishers={publisherFilter.publishers}
-					selectedPublisherIds={publisherFilter.selectedPublisherIds}
-					publishersLoading={publisherFilter.publishersLoading}
-					publishersError={publisherFilter.publishersError}
-					onPublishersChange={publisherFilter.updateSelectedPublishers}
-					solutions={currentSolutions}
-					selectedSolutionIds={currentSelectedSolutionIds}
-					solutionsLoading={
-						effectiveScopeMode === "solution-only" && solutionFilter.solutionsLoading
-					}
-					solutionsError={
-						effectiveScopeMode === "solution-only"
-							? solutionFilter.solutionsError
-							: null
-					}
-					onSolutionsChange={onSolutionsChange}
-					advancedFindOnly={advancedFindOnly}
-					onAdvancedFindOnlyChange={onAdvancedFindOnlyChange}
-					showTip={showScopeTip}
-					onTipDismiss={scopeTip.dismiss}
-				/>
-				{action}
-			</div>
+			{/* The builder pane's bar: the scope chip (#227), then Collapse or Pin (#234, #281) */}
+			{paneBar(chipProps)}
 
 			{/* Entity selector (all modes) */}
 			<div className={styles.field}>

@@ -1,5 +1,5 @@
 /**
- * The scope chip's text (#227): one button above the entity picker that always shows the scope
+ * The scope chip's text (#227): one button above the tree (#281) that always shows the scope
  * you're working in, and opens the publisher / solution pickers. Shared design with Dataverse
  * Request Studio and Command Bar Studio (variant A).
  */
