@@ -1115,6 +1115,28 @@ export async function checkPrivilegeByName(
 }
 
 /**
+ * Like checkPrivilegeByName, but a lookup that failed is "unknown" rather than false (#278): only a
+ * privilege the environment doesn't have counts as a known "no". For the Save checks, where an
+ * unknown answer offers the command and Dataverse decides (owner rule: block only known-invalid).
+ */
+async function privilegeOrUnknown(
+	userId: string,
+	privilegeName: string,
+): Promise<boolean | "unknown"> {
+	if (!isDataverseAvailable()) return "unknown";
+	try {
+		return await memoizeForSession(`privilege:${userId}:${privilegeName}`, () =>
+			retrieveUserPrivilege(userId, privilegeName),
+		);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		if (message.includes("0x80040203") || message.includes("does not exist")) return false;
+		console.warn(`Could not check ${privilegeName}:`, error);
+		return "unknown";
+	}
+}
+
+/**
  * Get access summary with privilege checks and mode determination
  */
 export async function getAccessSummary(): Promise<AccessSummary | null> {
@@ -1405,28 +1427,22 @@ export async function getAllEntitiesForScopes(): Promise<EntityMetadata[]> {
 }
 
 /**
- * Filter global entity metadata cache by entity logical names
- * Returns entities from cache (instant, no API call)
+ * The entities with these logical names, from the every-entity list of getAllEntitiesForScopes. Waits
+ * for that list when it's still loading (#358: reading the cache before the startup preload finished
+ * gave an empty picker), and costs nothing once it's cached.
  */
-export function filterCachedEntitiesByNames(logicalNames: string[]): EntityMetadata[] {
-	const allEntities = metadataCache.getAllEntityMetadata();
-	if (!allEntities) {
-		console.warn(
-			"[API] filterCachedEntitiesByNames - Global cache not available, returning empty",
-		);
-		return [];
-	}
-
+export async function getEntitiesByNames(logicalNames: string[]): Promise<EntityMetadata[]> {
+	// Nothing to look up: don't wait for (or fail with) the every-entity list
+	if (logicalNames.length === 0) return [];
+	const allEntities = await getAllEntitiesForScopes();
 	const nameSet = new Set(logicalNames);
 	const filtered = allEntities.filter((entity: EntityMetadata) =>
 		nameSet.has(entity.LogicalName),
 	);
-
 	debugLog(
 		"metadataAPI",
-		`filterCachedEntitiesByNames: ${filtered.length} of ${logicalNames.length} entities`,
+		`getEntitiesByNames: ${filtered.length} of ${logicalNames.length} entities`,
 	);
-
 	return filtered;
 }
 
@@ -1808,52 +1824,37 @@ export async function validateSavedQuery(fetchXml: string, queryType: number = 0
 export async function checkSavedQueryPrivileges(): Promise<{
 	canWrite: boolean;
 	canPublish: boolean;
+	/**
+	 * A lookup couldn't be completed and no known "no" decides canWrite (#278): canWrite is then
+	 * false but unknown, and Save offers the command with a warning; Dataverse decides.
+	 */
+	failed?: boolean;
 }> {
 	const user = await whoAmI();
 	if (!user) {
-		return { canWrite: false, canPublish: false };
+		return { canWrite: false, canPublish: false, failed: true };
 	}
+	// prvWriteQuery (create/update system views), prvWriteCustomization, prvPublishCustomization
+	const [writeQuery, writeCustomization, publishCustomization] = await Promise.all([
+		privilegeOrUnknown(user.UserId, "prvWriteQuery"),
+		privilegeOrUnknown(user.UserId, "prvWriteCustomization"),
+		privilegeOrUnknown(user.UserId, "prvPublishCustomization"),
+	]);
 
-	// Try to check privileges, but handle gracefully if the privilege check fails
-	let canWriteQuery = false;
-	let canWriteCustomization = false;
-	let canPublishCustomization = false;
-
-	try {
-		// Check for prvWriteQuery privilege (create/update system views)
-		canWriteQuery = await checkPrivilegeByName(user.UserId, "prvWriteQuery");
-	} catch (error) {
-		console.warn("Could not check prvWriteQuery, assuming false:", error);
-	}
-
-	try {
-		// Check for prvWriteCustomization privilege
-		canWriteCustomization = await checkPrivilegeByName(user.UserId, "prvWriteCustomization");
-	} catch (error) {
-		console.warn("Could not check prvWriteCustomization, assuming false:", error);
-	}
-
-	try {
-		// Check for prvPublishCustomization privilege
-		canPublishCustomization = await checkPrivilegeByName(
-			user.UserId,
-			"prvPublishCustomization",
-		);
-	} catch (error) {
-		console.warn("Could not check prvPublishCustomization, assuming false:", error);
-	}
-
-	// User can write system views if they have both prvWriteQuery and prvWriteCustomization
-	const canWrite = canWriteQuery && canWriteCustomization;
-	// User can publish if they also have prvPublishCustomization
-	const canPublish = canWrite && canPublishCustomization;
+	// System views need both prvWriteQuery and prvWriteCustomization; a known "no" for either decides
+	const canWrite = writeQuery === true && writeCustomization === true;
+	const failed =
+		writeQuery !== false &&
+		writeCustomization !== false &&
+		(writeQuery === "unknown" || writeCustomization === "unknown");
+	const canPublish = canWrite && publishCustomization === true;
 
 	debugLog(
 		"viewAPI",
-		`✅ SavedQuery privileges: writeQuery=${canWriteQuery}, writeCustomization=${canWriteCustomization}, publishCustomization=${canPublishCustomization} → canWrite=${canWrite}, canPublish=${canPublish}`,
+		`✅ SavedQuery privileges: writeQuery=${writeQuery}, writeCustomization=${writeCustomization}, publishCustomization=${publishCustomization} → canWrite=${canWrite}, canPublish=${canPublish}${failed ? " (unknown)" : ""}`,
 	);
 
-	return { canWrite, canPublish };
+	return { canWrite, canPublish, ...(failed ? { failed } : {}) };
 }
 
 /**
@@ -1864,24 +1865,17 @@ export async function checkSavedQueryPrivileges(): Promise<{
  */
 export async function checkUserQueryPrivileges(): Promise<{
 	canWrite: boolean;
+	/** The lookup couldn't be completed: canWrite is false but unknown (#278) */
+	failed?: boolean;
 }> {
 	const user = await whoAmI();
 	if (!user) {
-		return { canWrite: false };
+		return { canWrite: false, failed: true };
 	}
-
-	let canWrite = false;
-
-	try {
-		// Check for prvWriteUserQuery privilege
-		canWrite = await checkPrivilegeByName(user.UserId, "prvWriteUserQuery");
-	} catch (error) {
-		console.warn("Could not check prvWriteUserQuery, assuming false:", error);
-	}
-
-	debugLog("viewAPI", `✅ UserQuery privileges: canWrite=${canWrite}`);
-
-	return { canWrite };
+	const writeUserQuery = await privilegeOrUnknown(user.UserId, "prvWriteUserQuery");
+	const canWrite = writeUserQuery === true;
+	debugLog("viewAPI", `✅ UserQuery privileges: canWrite=${writeUserQuery}`);
+	return { canWrite, ...(writeUserQuery === "unknown" ? { failed: true } : {}) };
 }
 
 /**
@@ -1943,13 +1937,14 @@ export function getSolutionLabel(
 /**
  * The entity's default public view (savedquery isdefault, querytype 0), named in the "Set as
  * default view" hint (#142). There's one: "You can set only one active public view as the default
- * view" (verified live: one default per query type). Null when there's none or it can't be read.
+ * view" (verified live: one default per query type). Null when there's none; undefined when it
+ * can't be read, so a caller can fall back to what it already knew (#409).
  * https://learn.microsoft.com/power-apps/developer/model-driven-apps/customize-entity-views#set-a-public-view-as-the-default-view
  */
 export async function getDefaultPublicView(
 	entityLogicalName: string,
-): Promise<{ id: string; name: string } | null> {
-	if (!isDataverseAvailable()) return null;
+): Promise<{ id: string; name: string } | null | undefined> {
+	if (!isDataverseAvailable()) return undefined;
 	try {
 		const result = await window.dataverseAPI!.queryData(
 			`savedqueries?$select=savedqueryid,name&$filter=returnedtypecode eq '${odataString(entityLogicalName)}' and querytype eq 0 and isdefault eq true and statecode eq 0&$top=1`,
@@ -1958,7 +1953,26 @@ export async function getDefaultPublicView(
 		return view ? { id: view.savedqueryid as string, name: view.name as string } : null;
 	} catch (error) {
 		console.warn(`getDefaultPublicView(${entityLogicalName}) failed:`, error);
-		return null;
+		return undefined;
+	}
+}
+
+/**
+ * Whether a public system view is an active default view now, read from Dataverse (#409). Save view
+ * asks right before it overwrites a view, so a default changed elsewhere since the view was loaded
+ * (for example in Power Apps) is seen. Undefined when it can't be read.
+ */
+export async function isActiveDefaultView(viewId: string): Promise<boolean | undefined> {
+	if (!isDataverseAvailable() || !isGuid(viewId)) return undefined;
+	try {
+		// A single record: the response is the record itself, not a collection
+		const view = (await window.dataverseAPI!.queryData(
+			`savedqueries(${normalizeGuid(viewId)})?$select=isdefault,statecode`,
+		)) as unknown as Record<string, unknown>;
+		return view.isdefault === true && view.statecode === 0;
+	} catch (error) {
+		console.warn(`isActiveDefaultView(${viewId}) failed:`, error);
+		return undefined;
 	}
 }
 

@@ -4,34 +4,48 @@
  * - Editor mode: Editable with Paste, Load File, Reset, Validate, Parse to tree buttons
  */
 
-import { useState, useRef, useCallback, useEffect } from "react";
+import {
+	useState,
+	useRef,
+	useCallback,
+	useEffect,
+	forwardRef,
+	useImperativeHandle,
+	type ForwardedRef,
+} from "react";
 import Editor from "@monaco-editor/react";
 import type * as MonacoEditor from "monaco-editor/editor";
 import {
 	Button,
 	makeStyles,
-	Tooltip,
 	Spinner,
 	tokens,
 	Switch,
-	Toolbar,
-	ToolbarButton,
-	ToolbarDivider,
 	MessageBar,
 	MessageBarBody,
-	MessageBarTitle,
 	MessageBarActions,
 	MessageBarGroup,
 } from "@fluentui/react-components";
+import { BarTitle } from "../../../../shared/components/BarTitle";
 import {
-	Copy24Regular,
-	ClipboardPaste24Regular,
-	FolderOpen24Regular,
-	ArrowReset24Regular,
-	Checkmark24Regular,
-	TreeDeciduous24Regular,
-	Dismiss24Regular,
+	Copy20Filled,
+	Copy20Regular,
+	ClipboardPaste20Filled,
+	ClipboardPaste20Regular,
+	FolderOpen20Filled,
+	FolderOpen20Regular,
+	TextIndentIncrease20Filled,
+	TextIndentIncrease20Regular,
+	ArrowReset20Filled,
+	ArrowReset20Regular,
+	Checkmark20Filled,
+	Checkmark20Regular,
+	TreeDeciduous20Filled,
+	TreeDeciduous20Regular,
+	Dismiss16Regular,
+	bundleIcon,
 } from "@fluentui/react-icons";
+import { OverflowToolbar, type BarCommand } from "../../../../shared/components/commandBar";
 import { useTheme } from "../../../../shared/contexts/useTheme";
 import {
 	parseFetchXml,
@@ -42,10 +56,51 @@ import {
 } from "../../model/fetchxmlParser";
 import type { ParseResult, ParseWarning } from "../../model/fetchxmlParser";
 import { generateFetchXml } from "../../model/fetchxml";
-import { copyText } from "../../api/host";
-import { ParseIssueList, type ParseIssueItem } from "./ParseIssueList";
+import { useNotify } from "../../../../shared/feedback/useNotify";
+import { useCopy } from "../../../../shared/feedback/useCopy";
+import { ParseIssueList } from "./ParseIssueList";
+import {
+	applyCheck,
+	FULL_CHECK,
+	invalidProblem,
+	mightRejectProblem,
+	notesProblem,
+	syntaxProblem,
+	type EditorProblem,
+	type EditorProblemKey,
+} from "./editorProblems";
 import { ParseChangesDialog } from "./ParseChangesDialog";
 import { attachFetchXmlLanguageFeatures } from "../../model/fetchxmlIntellisense";
+import { formatFetchXml } from "../../model/fetchxmlFormatter";
+import { RUNS_ITSELF_ATTRIBUTE, formatKeys, getEntry } from "../../../../app/shortcuts/registry";
+import { useEditorSync } from "./editorSync";
+import { useAnnouncer } from "../../../../shared/feedback/useAnnouncer";
+
+import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
+
+/** Ends a sentence with a full stop unless it has its own */
+const withStop = (text: string) => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/** A bar's words, for a screen reader: its title, then its text or findings */
+function problemText(problem: EditorProblem): string {
+	const body =
+		typeof problem.body === "string"
+			? problem.body
+			: problem.body
+					.map(
+						(item) =>
+							(item.element ? `<${item.element}> ` : "") + withStop(item.message),
+					)
+					.join(" ");
+	return `${problem.title}. ${body}`;
+}
+
+/** It, or an ancestor, is display: none (a hidden tab panel) */
+function isHidden(el: HTMLElement): boolean {
+	for (let node: HTMLElement | null = el; node; node = node.parentElement)
+		if (node.hidden || getComputedStyle(node).display === "none") return true;
+	return false;
+}
 
 /** FetchXML as the tree would write it, to compare meaning rather than formatting; null if it doesn't parse. */
 function canonicalFetchXml(xmlText: string): string | null {
@@ -62,6 +117,14 @@ const TREE_CHANGED_TITLE = "The tree changed while you were editing";
 const listedInAdvisories = (w: ParseWarning) =>
 	w.nodeId !== undefined && (w.severity !== "info" || w.kind === "advice");
 
+const CopyIcon = bundleIcon(Copy20Filled, Copy20Regular);
+const PasteIcon = bundleIcon(ClipboardPaste20Filled, ClipboardPaste20Regular);
+const LoadIcon = bundleIcon(FolderOpen20Filled, FolderOpen20Regular);
+const ResetIcon = bundleIcon(ArrowReset20Filled, ArrowReset20Regular);
+const ValidateIcon = bundleIcon(Checkmark20Filled, Checkmark20Regular);
+const ParseIcon = bundleIcon(TreeDeciduous20Filled, TreeDeciduous20Regular);
+const FormatIcon = bundleIcon(TextIndentIncrease20Filled, TextIndentIncrease20Regular);
+
 const useStyles = makeStyles({
 	container: {
 		display: "flex",
@@ -72,22 +135,14 @@ const useStyles = makeStyles({
 	toolbar: {
 		display: "flex",
 		alignItems: "center",
-		justifyContent: "space-between",
-		padding: "4px 8px",
-		borderBottom: `1px solid ${tokens.colorNeutralStroke1}`,
+		gap: tokens.spacingHorizontalS,
+		paddingInline: tokens.spacingHorizontalS,
+		paddingBlock: tokens.spacingVerticalXXS,
+		borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke1}`,
 		backgroundColor: tokens.colorNeutralBackground2,
 		flexShrink: 0,
 	},
-	toolbarLeft: {
-		display: "flex",
-		alignItems: "center",
-		gap: tokens.spacingHorizontalS,
-	},
-	toolbarRight: {
-		display: "flex",
-		alignItems: "center",
-		gap: tokens.spacingHorizontalS,
-	},
+	commands: { flex: "1 1 0", minWidth: 0 },
 	editorWrapper: {
 		flex: 1,
 		overflow: "hidden",
@@ -102,7 +157,7 @@ const useStyles = makeStyles({
 	},
 	messageBarContainer: {
 		padding: tokens.spacingVerticalS,
-		borderTop: `1px solid ${tokens.colorNeutralStroke1}`,
+		borderBottom: `1px solid ${tokens.colorNeutralStroke1}`,
 		maxHeight: "150px",
 		overflowY: "auto",
 		flexShrink: 0,
@@ -110,21 +165,19 @@ const useStyles = makeStyles({
 	switchLabel: {
 		fontSize: tokens.fontSizeBase200,
 		fontWeight: tokens.fontWeightSemibold,
+		whiteSpace: "nowrap",
 	},
+	// The Switch never shrinks; the commands give way
+	modeSwitch: { flexShrink: 0 },
 });
 
-interface Message {
-	id: number;
-	intent: "success" | "warning" | "error" | "info";
-	title: string;
-	/** Text, or a list of findings rendered as bullets */
-	body: string | ParseIssueItem[];
-	/** Validate's findings: offer "View all in Advisories" (#97) */
-	advisories?: boolean;
+/** For PreviewTabs: the editor-mode checks of Execute, Save view and Send to tool report here (#277) */
+export interface FetchXmlEditorHandle {
+	/** Replaces the bars for the keys `checked` with what the check `found` (see applyCheck) */
+	report: (checked: EditorProblemKey[], found: EditorProblem[]) => void;
+	/** Removes the bar for `key` only if `source` raised it (a later check may have replaced it) */
+	drop: (key: EditorProblemKey, source: NonNullable<EditorProblem["source"]>) => void;
 }
-
-const INVALID_TITLE = "Invalid FetchXML";
-const MIGHT_REJECT_TITLE = "Dataverse might reject this query";
 
 interface FetchXmlEditorProps {
 	xml: string;
@@ -140,54 +193,88 @@ interface FetchXmlEditorProps {
 	 * FetchXML into the tree and the tree changed it (#102). A new `id` triggers the replacement.
 	 */
 	replaceRequest?: { xml: string; id: number } | null;
+	/** A new value leaves editor mode and drops the editor's text: New started a new query (#278) */
+	resetRequest?: number;
 	/** Switch to the Advisories tab, from Validate's message bars (#97) */
 	onViewAdvisories?: () => void;
 }
 
-export function FetchXmlEditor({
-	xml,
-	onParseToTree,
-	onEditorStateChange,
-	replaceRequest,
-	onViewAdvisories,
-}: FetchXmlEditorProps) {
+function FetchXmlEditorImpl(
+	{
+		xml,
+		onParseToTree,
+		onEditorStateChange,
+		replaceRequest,
+		resetRequest,
+		onViewAdvisories,
+	}: FetchXmlEditorProps,
+	ref: ForwardedRef<FetchXmlEditorHandle>,
+) {
 	const styles = useStyles();
 	const { isDark } = useTheme();
 	const editorRef = useRef<MonacoEditor.editor.IStandaloneCodeEditor | null>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
-	const messageIdRef = useRef(0);
 
 	// Editor mode state
 	const [isEditorMode, setIsEditorMode] = useState(false);
 	const [editedXml, setEditedXml] = useState("");
-	const [messages, setMessages] = useState<Message[]>([]);
+	// One bar per condition, most severe first (#277)
+	const [messages, setMessages] = useState<EditorProblem[]>([]);
 	// Parse to tree awaiting confirmation because it would change the query (#89)
 	const [pendingParse, setPendingParse] = useState<{
 		xml: string;
 		changes: ParseWarning[];
 	} | null>(null);
 
+	// Short confirmations go to the app's Toaster; bars here are only for problems in this XML (#277)
+	const { notify } = useNotify();
+	// Ctrl+Enter's Run (#186), read when the key is pressed
+	const { runFromEditor } = useEditorSync();
+	const runFromEditorRef = useRef(runFromEditor);
+	useEffect(() => {
+		runFromEditorRef.current = runFromEditor;
+	});
+	const copy = useCopy();
+
 	// Get current XML value based on mode
 	const currentXml = isEditorMode ? editedXml : xml;
 
-	// Add a message
-	const addMessage = useCallback(
-		(intent: Message["intent"], title: string, body: Message["body"], advisories?: boolean) => {
-			const newMessage: Message = {
-				id: messageIdRef.current++,
-				intent,
-				title,
-				body,
-				advisories,
-			};
-			setMessages((prev) => [newMessage, ...prev].slice(0, 5)); // Keep max 5 messages
+	// A check replaces the bars for what it checked. A new bar announces itself (Fluent, through the
+	// app's announcer); a bar updated in place doesn't remount, so it's announced here, as politely
+	// as Fluent would: info politely, warnings and errors assertively (#186, #277 note)
+	const announce = useAnnouncer();
+	// What each shown bar says now: an update in place is read only when its words change, and
+	// "tree changed" never (its words don't change, and the tree changes on every keystroke in
+	// Properties while editor mode is on)
+	const shownText = useRef(new Map<EditorProblemKey, string>());
+	useEffect(() => {
+		shownText.current = new Map(messages.map((m) => [m.key, problemText(m)]));
+	}, [messages]);
+	const report = useCallback(
+		(checked: EditorProblemKey[], found: EditorProblem[]) => {
+			for (const problem of found) {
+				const before = shownText.current.get(problem.key);
+				if (before === undefined || problem.key === "tree-changed") continue;
+				if (before === problemText(problem)) continue;
+				announce(problemText(problem), {
+					politeness: problem.intent === "info" ? "polite" : "assertive",
+					batchId: `editor-${problem.key}`,
+				});
+			}
+			setMessages((prev) => applyCheck(prev, checked, found));
+		},
+		[announce],
+	);
+	const drop = useCallback(
+		(key: EditorProblemKey, source: NonNullable<EditorProblem["source"]>) => {
+			setMessages((prev) => prev.filter((m) => !(m.key === key && m.source === source)));
 		},
 		[],
 	);
+	useImperativeHandle(ref, () => ({ report, drop }), [report, drop]);
 
-	// Dismiss a message
-	const dismissMessage = useCallback((id: number) => {
-		setMessages((prev) => prev.filter((m) => m.id !== id));
+	const dismissMessage = useCallback((key: EditorProblemKey) => {
+		setMessages((prev) => prev.filter((m) => m.key !== key));
 	}, []);
 
 	// Clear all messages
@@ -219,18 +306,16 @@ export function FetchXmlEditor({
 			return;
 		}
 		lastTreeXmlRef.current = xml;
-		setMessages((prev) =>
-			prev.some((m) => m.title === TREE_CHANGED_TITLE)
-				? prev
-				: [
-						{
-							id: messageIdRef.current++,
-							intent: "warning" as const,
-							title: TREE_CHANGED_TITLE,
-							body: "Execute, Save and Send to tool use the editor's FetchXML and will replace the tree's changes. Use Reset to take the tree's FetchXML instead.",
-						},
-						...prev,
-					].slice(0, 5),
+		report(
+			["tree-changed"],
+			[
+				{
+					key: "tree-changed",
+					intent: "warning",
+					title: TREE_CHANGED_TITLE,
+					body: "Run, Save and Send to tool use the editor's FetchXML and will replace the tree's changes. Use Reset to take the tree's FetchXML instead.",
+				},
+			],
 		);
 		// Only tree changes drive this; the editor's own edits are compared when the tree changes
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -241,11 +326,10 @@ export function FetchXmlEditor({
 		if (!replaceRequest || !isEditorMode) return;
 		setEditedXml(replaceRequest.xml);
 		onEditorStateChange?.(true, replaceRequest.xml);
-		addMessage(
-			"info",
-			"Editor updated",
-			"The editor now shows the FetchXML that was loaded into the tree, with the changes you confirmed.",
-		);
+		notify.info({
+			title: "Editor updated",
+			body: "The editor now shows the FetchXML that was loaded into the tree, with the changes you confirmed.",
+		});
 		// Only a new request replaces the buffer
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [replaceRequest?.id]);
@@ -259,6 +343,9 @@ export function FetchXmlEditor({
 				clearMessages();
 				onEditorStateChange?.(true, xml);
 			} else {
+				// The bars were about the editor's FetchXML, which is no longer used (Parse to
+				// tree also leaves editor mode, but keeps its results)
+				clearMessages();
 				onEditorStateChange?.(false, "");
 			}
 			setIsEditorMode(checked);
@@ -266,14 +353,18 @@ export function FetchXmlEditor({
 		[xml, clearMessages, onEditorStateChange],
 	);
 
+	// New (#278): back to the tree's FetchXML, out of editor mode
+	useEffect(() => {
+		if (!resetRequest || !isEditorMode) return;
+		handleToggleEditorMode(false);
+		// Only a new request resets
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [resetRequest]);
+
 	// Copy to clipboard
 	const handleCopy = useCallback(async () => {
-		if (await copyText(currentXml)) {
-			addMessage("success", "Copied", "FetchXML copied to clipboard");
-		} else {
-			addMessage("error", "Copy failed", "Could not copy to clipboard");
-		}
-	}, [currentXml, addMessage]);
+		await copy(currentXml, "FetchXML");
+	}, [currentXml, copy]);
 
 	// Paste from clipboard
 	const handlePaste = useCallback(async () => {
@@ -282,13 +373,13 @@ export function FetchXmlEditor({
 			if (text.trim()) {
 				setEditedXml(text);
 				onEditorStateChange?.(true, text);
-				addMessage("info", "Pasted", "Content pasted from clipboard");
+				notify.info("Pasted from the clipboard");
 			}
 		} catch (err) {
 			console.error("Failed to paste:", err);
-			addMessage("error", "Paste failed", "Could not read from clipboard");
+			notify.error("Couldn't read the clipboard");
 		}
-	}, [addMessage, onEditorStateChange]);
+	}, [notify, onEditorStateChange]);
 
 	// Load from file
 	const handleLoadFile = useCallback(() => {
@@ -304,17 +395,17 @@ export function FetchXmlEditor({
 					const content = e.target?.result as string;
 					setEditedXml(content);
 					onEditorStateChange?.(true, content);
-					addMessage("info", "File loaded", `Loaded ${file.name}`);
+					notify.info(`Loaded ${file.name}`);
 				};
 				reader.onerror = () => {
-					addMessage("error", "Load failed", "Could not read file");
+					notify.error({ title: "Couldn't read the file", body: file.name });
 				};
 				reader.readAsText(file);
 			}
 			// Reset input so same file can be loaded again
 			event.target.value = "";
 		},
-		[addMessage, onEditorStateChange],
+		[notify, onEditorStateChange],
 	);
 
 	// Reset to tree-generated XML
@@ -322,46 +413,66 @@ export function FetchXmlEditor({
 		setEditedXml(xml);
 		onEditorStateChange?.(true, xml);
 		clearMessages();
-		addMessage("info", "Reset", "Reverted to tree-generated FetchXML");
-	}, [xml, clearMessages, addMessage, onEditorStateChange]);
+		notify.info("Reverted to the FetchXML from the tree");
+	}, [xml, clearMessages, notify, onEditorStateChange]);
+
+	// Format (#186): re-indent the editor's FetchXML with the safe formatter, as one step of the
+	// editor's own undo (Ctrl+Z takes it back). Shift+Alt+F does the same through Monaco.
+	const handleFormat = useCallback(() => {
+		const editor = editorRef.current;
+		const model = editor?.getModel();
+		const text = model ? model.getValue() : editedXml;
+		const result = formatFetchXml(text);
+		if (!result.ok) {
+			notify.warning(result.error);
+			return;
+		}
+		if (result.text === text) return;
+		// Monaco's Format Document, as Shift+Alt+F: the same edit, one undo step, and the cursor kept
+		const formatAction =
+			editor && model ? editor.getAction("editor.action.formatDocument") : null;
+		if (formatAction) {
+			void formatAction.run();
+		} else {
+			setEditedXml(result.text);
+			onEditorStateChange?.(true, result.text);
+		}
+	}, [editedXml, notify, onEditorStateChange]);
 
 	// Validate XML
 	const handleValidate = useCallback(() => {
-		clearMessages();
-
 		// First check syntax
 		const syntaxResult = validateFetchXmlSyntax(editedXml);
 		if (!syntaxResult.valid) {
-			addMessage("error", "Syntax error", syntaxResult.error || "Invalid XML syntax");
+			report(FULL_CHECK, [syntaxProblem(syntaxResult.error || "Invalid XML syntax")]);
 			return;
 		}
 
 		// Then do a full parse to classify findings
 		const parseResult = parseFetchXml(editedXml);
 		if (!parseResult.success) {
-			addMessage("error", INVALID_TITLE, parseResult.errors);
+			report(FULL_CHECK, [invalidProblem(parseResult.errors)]);
 			return;
 		}
 
-		// One bar per level. Messages are prepended, so add the least severe first.
+		// One bar per level. A bar offers "View all in Advisories" when the tab lists one of its
+		// findings (#97)
 		const notes = parseResult.warnings.filter((w) => w.severity === "info");
 		const blocking = getBlockingWarnings(parseResult);
 		const executionErrors = getExecutionErrors(parseResult);
-		// A bar offers "View all in Advisories" when the tab lists one of its findings (#97)
-		if (notes.length > 0) addMessage("info", "Notes", notes, notes.some(listedInAdvisories));
-		if (blocking.length > 0)
-			addMessage("warning", MIGHT_REJECT_TITLE, blocking, blocking.some(listedInAdvisories));
+		const found: EditorProblem[] = [];
 		if (executionErrors.length > 0)
-			addMessage(
-				"error",
-				INVALID_TITLE,
-				executionErrors,
-				executionErrors.some(listedInAdvisories),
+			found.push(invalidProblem(executionErrors, executionErrors.some(listedInAdvisories)));
+		if (blocking.length > 0)
+			found.push(
+				mightRejectProblem(blocking, { advisories: blocking.some(listedInAdvisories) }),
 			);
+		if (notes.length > 0) found.push(notesProblem(notes, notes.some(listedInAdvisories)));
+		report(FULL_CHECK, found);
 		if (blocking.length === 0 && executionErrors.length === 0) {
-			addMessage("success", "Valid", "Dataverse should accept this FetchXML.");
+			notify.success({ title: "Valid FetchXML", body: "Dataverse should accept it." });
 		}
-	}, [editedXml, clearMessages, addMessage]);
+	}, [editedXml, report, notify]);
 
 	// Load XML into the tree. `changesConfirmed` is true when the user already reviewed the
 	// changes in the confirmation dialog, so they aren't repeated as notes.
@@ -369,11 +480,10 @@ export function FetchXmlEditor({
 		(xmlToParse: string, changesConfirmed: boolean) => {
 			if (!onParseToTree) return;
 
-			clearMessages();
 			const result = onParseToTree(xmlToParse);
 
 			if (!result.success) {
-				addMessage("error", INVALID_TITLE, result.errors);
+				report(FULL_CHECK, [invalidProblem(result.errors)]);
 				return;
 			}
 
@@ -385,20 +495,19 @@ export function FetchXmlEditor({
 			const notes = result.warnings.filter(
 				(w) => w.severity === "info" && !(changesConfirmed && changes.has(w)),
 			);
-			if (notes.length > 0) addMessage("info", "Notes", notes);
-			if (stillWarnings.length > 0) addMessage("warning", MIGHT_REJECT_TITLE, stillWarnings);
-			if (stillErrors.length > 0) addMessage("error", INVALID_TITLE, stillErrors);
-			addMessage(
-				"success",
-				"Parsed into the tree",
-				"The FetchXML was loaded into the tree builder.",
-			);
+			const found: EditorProblem[] = [];
+			if (stillErrors.length > 0) found.push(invalidProblem(stillErrors));
+			if (stillWarnings.length > 0) found.push(mightRejectProblem(stillWarnings));
+			if (notes.length > 0) found.push(notesProblem(notes));
+			// The tree now holds what the editor had: the tree-changed bar is out of date too
+			report([...FULL_CHECK, "tree-changed"], found);
+			notify.success("Loaded into the tree");
 
 			// Exit editor mode after successful parse
 			onEditorStateChange?.(false, "");
 			setIsEditorMode(false);
 		},
-		[onParseToTree, clearMessages, addMessage, onEditorStateChange],
+		[onParseToTree, report, notify, onEditorStateChange],
 	);
 
 	// Parse to tree — confirm first when the tree would change the query
@@ -407,8 +516,7 @@ export function FetchXmlEditor({
 
 		const preview = parseFetchXml(editedXml);
 		if (!preview.success) {
-			clearMessages();
-			addMessage("error", INVALID_TITLE, preview.errors);
+			report(FULL_CHECK, [invalidProblem(preview.errors)]);
 			return;
 		}
 
@@ -419,7 +527,7 @@ export function FetchXmlEditor({
 		}
 
 		commitParseToTree(editedXml, false);
-	}, [editedXml, onParseToTree, clearMessages, addMessage, commitParseToTree]);
+	}, [editedXml, onParseToTree, report, commitParseToTree]);
 
 	const handleConfirmParseToTree = useCallback(() => {
 		if (!pendingParse) return;
@@ -432,89 +540,187 @@ export function FetchXmlEditor({
 	const handleEditorMount = useCallback(
 		(editor: MonacoEditor.editor.IStandaloneCodeEditor, monaco: typeof MonacoEditor) => {
 			editorRef.current = editor;
-			// FetchXML completions and hovers for this editor only, released with it (#194)
+			// FetchXML completions, hovers and Format Document for this editor only, released with it
+			// (#194, #186)
 			const languageFeatures = attachFetchXmlLanguageFeatures(monaco, editor);
 			editor.onDidDispose(() => languageFeatures.dispose());
+			// Ctrl+Enter runs the query (#186): Monaco's own action, so it never inserts a line, and
+			// "Run query" is in the F1 list. In the text only: Find keeps its own Ctrl+Enter. The app's
+			// key handler leaves this editor to it (RUNS_ITSELF).
+			editor.getDomNode()?.setAttribute(RUNS_ITSELF_ATTRIBUTE, "");
+			editor.addAction({
+				id: "fxs.runQuery",
+				label: "Run query",
+				keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
+				keybindingContext: "editorTextFocus",
+				run: () => {
+					runFromEditorRef.current?.();
+					// Run opens Results, which hides the editor: focus would fall to the page (or stay
+					// in the hidden editor), so it goes to the tab that's showing. After any dialog Run
+					// asks first ("Load into the tree?") has closed.
+					let settled = 0;
+					let frames = 0;
+					requestAnimationFrame(function tick() {
+						settled = hasOpenPopup() ? 0 : settled + 1;
+						if (settled < 2 && ++frames < 600) return void requestAnimationFrame(tick);
+						const active = document.activeElement as HTMLElement | null;
+						if (active && active !== document.body && !isHidden(active)) return;
+						document
+							.querySelector<HTMLElement>('main [role="tab"][aria-selected="true"]')
+							?.focus();
+					});
+				},
+			});
 		},
 		[],
 	);
 
+	// Bar order; what overflows first: Load 10, Reset 15, Paste 20, Format 30, Parse to tree 35,
+	// Validate 40, Copy 50 (#232, #186). Tooltips describe; the label names.
+	const copyCommand: BarCommand = {
+		id: "copy",
+		label: "Copy",
+		icon: CopyIcon,
+		group: "clipboard",
+		priority: 50,
+		kind: "button",
+		hint: "Copy FetchXML to clipboard",
+		onClick: handleCopy,
+	};
+	const editorCommands: BarCommand[] = isEditorMode
+		? [
+				copyCommand,
+				{
+					id: "paste",
+					label: "Paste",
+					icon: PasteIcon,
+					group: "clipboard",
+					priority: 20,
+					kind: "button",
+					hint: "Paste from clipboard",
+					onClick: handlePaste,
+				},
+				{
+					id: "load",
+					label: "Load",
+					icon: LoadIcon,
+					group: "clipboard",
+					priority: 10,
+					kind: "button",
+					hint: "Load from file",
+					onClick: handleLoadFile,
+				},
+				{
+					id: "reset",
+					label: "Reset",
+					icon: ResetIcon,
+					group: "clipboard",
+					priority: 15,
+					kind: "button",
+					hint: "Reset to tree-generated XML",
+					onClick: handleReset,
+				},
+				{
+					id: "format",
+					label: "Format",
+					icon: FormatIcon,
+					group: "check",
+					priority: 30,
+					kind: "button",
+					hint: `Re-indent the FetchXML (${formatKeys(getEntry("formatXml"))[0]})`,
+					keyShortcuts: getEntry("formatXml").aria,
+					disabledReason: editedXml.trim() ? undefined : "There's no FetchXML to format",
+					onClick: handleFormat,
+				},
+				{
+					id: "validate",
+					label: "Validate",
+					icon: ValidateIcon,
+					group: "check",
+					priority: 40,
+					kind: "button",
+					hint: "Validate FetchXML syntax",
+					onClick: handleValidate,
+				},
+				{
+					id: "parse",
+					label: "Parse to tree",
+					icon: ParseIcon,
+					group: "check",
+					priority: 35,
+					kind: "button",
+					hint: "Parse FetchXML into tree builder",
+					disabledReason: onParseToTree ? undefined : "The query tree isn't available",
+					onClick: handleParseToTree,
+				},
+			]
+		: [copyCommand];
+
 	return (
 		<div className={styles.container}>
-			{/* Toolbar */}
+			{/* The editor's commands (#232): Copy only in view mode. The Switch sits beside the bar and
+			    never overflows. */}
 			<div className={styles.toolbar}>
-				<div className={styles.toolbarLeft}>
-					{isEditorMode ? (
-						<Toolbar size="small">
-							<Tooltip content="Copy FetchXML to clipboard" relationship="label">
-								<ToolbarButton icon={<Copy24Regular />} onClick={handleCopy}>
-									Copy
-								</ToolbarButton>
-							</Tooltip>
-							<Tooltip content="Paste from clipboard" relationship="label">
-								<ToolbarButton
-									icon={<ClipboardPaste24Regular />}
-									onClick={handlePaste}
-								>
-									Paste
-								</ToolbarButton>
-							</Tooltip>
-							<Tooltip content="Load from file" relationship="label">
-								<ToolbarButton
-									icon={<FolderOpen24Regular />}
-									onClick={handleLoadFile}
-								>
-									Load
-								</ToolbarButton>
-							</Tooltip>
-							<Tooltip content="Reset to tree-generated XML" relationship="label">
-								<ToolbarButton icon={<ArrowReset24Regular />} onClick={handleReset}>
-									Reset
-								</ToolbarButton>
-							</Tooltip>
-							<ToolbarDivider />
-							<Tooltip content="Validate FetchXML syntax" relationship="label">
-								<ToolbarButton
-									icon={<Checkmark24Regular />}
-									onClick={handleValidate}
-								>
-									Validate
-								</ToolbarButton>
-							</Tooltip>
-							<Tooltip
-								content="Parse FetchXML into tree builder"
-								relationship="label"
-							>
-								<ToolbarButton
-									icon={<TreeDeciduous24Regular />}
-									onClick={handleParseToTree}
-									disabled={!onParseToTree}
-								>
-									Parse to tree
-								</ToolbarButton>
-							</Tooltip>
-						</Toolbar>
-					) : (
-						<Tooltip content="Copy FetchXML to clipboard" relationship="label">
-							<Button
-								appearance="subtle"
-								icon={<Copy24Regular />}
-								onClick={handleCopy}
-							>
-								Copy
-							</Button>
-						</Tooltip>
-					)}
-				</div>
-				<div className={styles.toolbarRight}>
-					<Switch
-						checked={isEditorMode}
-						onChange={(_, data) => handleToggleEditorMode(data.checked)}
-						label={<span className={styles.switchLabel}>Editor mode</span>}
-						labelPosition="before"
-					/>
-				</div>
+				<OverflowToolbar
+					ariaLabel="FetchXML commands"
+					size="small"
+					groups={["clipboard", "check"]}
+					className={styles.commands}
+					commands={editorCommands}
+				/>
+				<Switch
+					checked={isEditorMode}
+					onChange={(_, data) => handleToggleEditorMode(data.checked)}
+					label={<span className={styles.switchLabel}>Editor mode</span>}
+					labelPosition="before"
+					className={styles.modeSwitch}
+				/>
 			</div>
+
+			{/* The editor's bars, one per condition, under the toolbar (#277) */}
+			{messages.length > 0 && (
+				<div className={styles.messageBarContainer}>
+					<MessageBarGroup animate="both">
+						{messages.map((msg) => (
+							<MessageBar
+								key={msg.key}
+								intent={msg.intent}
+								layout={typeof msg.body === "string" ? "auto" : "multiline"}
+							>
+								<MessageBarBody>
+									<BarTitle>{msg.title}</BarTitle>
+									{typeof msg.body === "string" ? (
+										msg.body
+									) : (
+										<ParseIssueList items={msg.body} />
+									)}
+								</MessageBarBody>
+								<MessageBarActions
+									containerAction={
+										<Button
+											onClick={() => dismissMessage(msg.key)}
+											aria-label="Dismiss"
+											appearance="transparent"
+											icon={<Dismiss16Regular />}
+										/>
+									}
+								>
+									{msg.action && (
+										<Button onClick={msg.action.onClick}>
+											{msg.action.label}
+										</Button>
+									)}
+									{msg.advisories && onViewAdvisories && (
+										<Button onClick={onViewAdvisories}>
+											View all in Advisories
+										</Button>
+									)}
+								</MessageBarActions>
+							</MessageBar>
+						))}
+					</MessageBarGroup>
+				</div>
+			)}
 
 			{/* Hidden file input */}
 			<input
@@ -546,6 +752,8 @@ export function FetchXmlEditor({
 						</div>
 					}
 					options={{
+						// Screen readers name the editor (#279)
+						ariaLabel: isEditorMode ? "FetchXML editor" : "FetchXML editor, read-only",
 						readOnly: !isEditorMode,
 						minimap: { enabled: false },
 						scrollBeyondLastLine: false,
@@ -560,48 +768,6 @@ export function FetchXmlEditor({
 				/>
 			</div>
 
-			{/* Messages */}
-			{messages.length > 0 && (
-				<div className={styles.messageBarContainer}>
-					<MessageBarGroup animate="both">
-						{messages.map((msg) => (
-							<MessageBar
-								key={msg.id}
-								intent={msg.intent}
-								shape="rounded"
-								layout={typeof msg.body === "string" ? "auto" : "multiline"}
-							>
-								<MessageBarBody>
-									<MessageBarTitle>{msg.title}</MessageBarTitle>
-									{typeof msg.body === "string" ? (
-										msg.body
-									) : (
-										<ParseIssueList items={msg.body} />
-									)}
-								</MessageBarBody>
-								<MessageBarActions
-									containerAction={
-										<Button
-											onClick={() => dismissMessage(msg.id)}
-											aria-label="dismiss"
-											appearance="transparent"
-											icon={<Dismiss24Regular />}
-											size="small"
-										/>
-									}
-								>
-									{msg.advisories && onViewAdvisories && (
-										<Button size="small" onClick={onViewAdvisories}>
-											View all in Advisories
-										</Button>
-									)}
-								</MessageBarActions>
-							</MessageBar>
-						))}
-					</MessageBarGroup>
-				</div>
-			)}
-
 			{/* Parse to tree confirmation (#89) */}
 			<ParseChangesDialog
 				action={pendingParse ? "parse" : null}
@@ -612,3 +778,5 @@ export function FetchXmlEditor({
 		</div>
 	);
 }
+
+export const FetchXmlEditor = forwardRef(FetchXmlEditorImpl);

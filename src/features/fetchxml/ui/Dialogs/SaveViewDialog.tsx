@@ -4,7 +4,12 @@
  */
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { runViewSaveSteps, viewSaveSteps, type ViewSaveStep } from "../../model/viewSaveSteps";
+import {
+	publishedAfterClose,
+	runViewSaveSteps,
+	viewSaveSteps,
+	type ViewSaveStep,
+} from "../../model/viewSaveSteps";
 import {
 	Dialog,
 	DialogSurface,
@@ -19,7 +24,6 @@ import {
 	Radio,
 	RadioGroup,
 	MessageBar,
-	MessageBarTitle,
 	MessageBarBody,
 	Spinner,
 	makeStyles,
@@ -28,6 +32,7 @@ import {
 	Text,
 	Checkbox,
 } from "@fluentui/react-components";
+import { BarTitle } from "../../../../shared/components/BarTitle";
 import {
 	DismissRegular,
 	InfoRegular,
@@ -52,6 +57,7 @@ import {
 	checkUserQueryWriteAccess,
 	getSolutionLabel,
 	getDefaultPublicView,
+	isActiveDefaultView,
 	whoAmI,
 	COMPONENT_TYPE_SAVEDQUERY,
 	type ValidatorIssue,
@@ -59,6 +65,7 @@ import {
 } from "../../api/pptbClient";
 import { formatDataverseError } from "../../api/dataverseErrors";
 import { holdClose } from "../../api/host";
+import { sameGuid } from "../../api/recordSearch";
 import { SolutionPicker } from "./SolutionPicker";
 import {
 	canOverwriteView,
@@ -70,6 +77,8 @@ import {
 } from "../../model/savedViews";
 import { TargetScope } from "../../../../shared/components/TargetScope";
 import { UndoNote } from "../../../../shared/components/UndoNote";
+import { useNotify } from "../../../../shared/feedback/useNotify";
+import { withReason } from "../../../../shared/components/WithReason";
 
 const useStyles = makeStyles({
 	surface: {
@@ -198,6 +207,10 @@ export interface SaveViewDialogLoadedView {
 export interface SavedViewDetails {
 	description?: string;
 	isDefault?: boolean;
+	/** System views: whether the view was published, so apps show it; undefined for personal views (#277) */
+	published?: boolean;
+	/** A new personal view: its owner, the user who saved it, so Save knows it's theirs (#278) */
+	ownerId?: string;
 }
 
 /** A message ending with a full stop, so the next sentence reads on (#180) */
@@ -251,6 +264,11 @@ const formSnapshot = (form: {
 	makeDefault: boolean;
 }) => JSON.stringify([form.name, form.description, form.viewType, form.makeDefault]);
 
+/** While saving, every button waits (#279) */
+const SAVING_REASON = "Wait for the save to finish";
+/** While the view privileges are checked: neither "allowed" nor "no permission" yet (#279 review) */
+const CHECKING_PERMISSIONS = "Checking your permissions…";
+
 export function SaveViewDialog({
 	open,
 	onClose,
@@ -266,6 +284,7 @@ export function SaveViewDialog({
 	loadedView,
 }: SaveViewDialogProps) {
 	const styles = useStyles();
+	const { notify } = useNotify();
 
 	// Form state
 	const [name, setName] = useState("");
@@ -281,11 +300,19 @@ export function SaveViewDialog({
 	const [systemPrivileges, setSystemPrivileges] = useState<{
 		canWrite: boolean;
 		canPublish: boolean;
+		failed?: boolean;
 	} | null>(null);
 	// Personal view privileges from checkUserQueryPrivileges
 	const [personalPrivileges, setPersonalPrivileges] = useState<{
 		canWrite: boolean;
+		failed?: boolean;
 	} | null>(null);
+	// A check that couldn't be completed doesn't block: Dataverse decides when the view is saved
+	// (#278, owner rule: block only known-invalid)
+	const canWriteSystem =
+		!!systemPrivileges && (systemPrivileges.canWrite || !!systemPrivileges.failed);
+	const canWritePersonal =
+		!!personalPrivileges && (personalPrivileges.canWrite || !!personalPrivileges.failed);
 
 	// Validation state
 	const [validation, setValidation] = useState<ValidationState>({
@@ -328,10 +355,15 @@ export function SaveViewDialog({
 	const [makeDefault, setMakeDefault] = useState(false);
 	// The fields as the dialog opened, to tell edits apart (#264)
 	const [initialForm, setInitialForm] = useState<string | null>(null);
-	const [currentDefaultView, setCurrentDefaultView] = useState<{
-		id: string;
-		name: string;
-	} | null>(null);
+	// The entity's default public view as read when the dialog opened: null when there's none,
+	// undefined until it's read or when it can't be (#409)
+	const [currentDefaultView, setCurrentDefaultView] = useState<
+		{ id: string; name: string } | null | undefined
+	>(undefined);
+	// Whether the view being overwritten is an active default, read from its own record when the
+	// dialog opened (the same read Save makes); undefined until then or when it can't be read. The
+	// entity-wide read above can name another default when two were left by older versions (#409 review).
+	const [loadedIsDefaultNow, setLoadedIsDefaultNow] = useState<boolean | undefined>(undefined);
 
 	// Check if this is a "Save" to existing view
 	const isOverwriteRequest = mode === "save" && loadedView !== null;
@@ -351,7 +383,21 @@ export function SaveViewDialog({
 	const showDefaultOption =
 		!isOverwriteBlocked &&
 		(isOverwriteMode && loadedView ? canSetDefaultView(loadedView) : viewType === "system");
-	const isAlreadyDefault = isOverwriteMode && loadedView?.isDefault === true;
+	// Whether the view being overwritten is the default: from the reads made when the dialog opened,
+	// since the loaded view's own value can be out of date (#409). Its own record first, then the
+	// entity's default; until they return, or if they can't, the loaded value. Save checks again
+	// just before it writes.
+	const isAlreadyDefault =
+		isOverwriteMode &&
+		loadedView !== null &&
+		(loadedIsDefaultNow ??
+			(currentDefaultView === undefined
+				? loadedView.isDefault === true
+				: sameGuid(currentDefaultView?.id, loadedView.id)));
+	// The view this save writes over: the loaded view only when overwriting it. Save as (or a copy)
+	// makes a new view, so a default that is the loaded view is still replaced, and the hint says so
+	// (#371).
+	const overwrittenViewId = isOverwriteMode ? loadedView?.id : undefined;
 	const hasQuickFindPlaceholders = useMemo(
 		() => countQuickFindPlaceholders(fetchXml) > 0,
 		[fetchXml],
@@ -367,7 +413,9 @@ export function SaveViewDialog({
 							name: loadedView.name,
 							description: loadedView.description ?? "",
 							viewType: loadedView.type,
-							makeDefault: loadedView.isDefault === true,
+							// The box shows a view that already is the default as ticked; this is only the
+							// user's request to make it the default, so a stale value can't send it (#409)
+							makeDefault: false,
 						}
 					: {
 							name: "",
@@ -432,17 +480,31 @@ export function SaveViewDialog({
 		};
 	}, [open, isManagedOverwrite, loadedView]);
 
-	// The current default public view, named in the hint (#142)
+	// The current default public view, named in the hint (#142). Forgotten each time, so another
+	// entity's default never shows while this one's is read (#409).
 	useEffect(() => {
+		setCurrentDefaultView(undefined);
+		setLoadedIsDefaultNow(undefined);
 		if (!open || !showDefaultOption || !entityLogicalName) return;
 		let active = true;
 		void getDefaultPublicView(entityLogicalName).then((view) => {
 			if (active) setCurrentDefaultView(view);
 		});
+		if (overwrittenViewId) {
+			void isActiveDefaultView(overwrittenViewId).then((isDefault) => {
+				if (active) setLoadedIsDefaultNow(isDefault);
+			});
+		}
 		return () => {
 			active = false;
 		};
-	}, [open, showDefaultOption, entityLogicalName]);
+	}, [open, showDefaultOption, entityLogicalName, overwrittenViewId]);
+
+	// A tick made before the reads returned can't be taken back once the view turns out to be the
+	// default (the box locks): drop it, so the dialog doesn't count it as an unsaved edit (#409 review)
+	useEffect(() => {
+		if (isAlreadyDefault) setMakeDefault(false);
+	}, [isAlreadyDefault]);
 
 	// Check privileges when dialog opens
 	useEffect(() => {
@@ -535,28 +597,24 @@ export function SaveViewDialog({
 		[styles],
 	);
 
-	// Can save check
-	const canSave = useMemo(() => {
-		if (!name.trim()) return false;
-		if (isSaving) return false;
-		if (isOverwriteBlocked || isCheckingAccess) return false;
-		if (viewType === "system") {
-			// System views require canWrite privilege (covers both create and update)
-			if (!systemPrivileges?.canWrite) return false;
-		} else {
-			// Personal views require canWrite privilege
-			if (!personalPrivileges?.canWrite) return false;
-		}
-		return true;
-	}, [
-		name,
-		isSaving,
-		isOverwriteBlocked,
-		isCheckingAccess,
-		viewType,
-		systemPrivileges,
-		personalPrivileges,
-	]);
+	/** Why Save can't be pressed (#279), in the order the dialog shows what's missing */
+	const saveReason = isSaving
+		? SAVING_REASON
+		: !name.trim()
+			? "Enter a name"
+			: isCheckingAccess
+				? "Checking your access to the view…"
+				: isOverwriteBlocked
+					? "This view can't be overwritten. Save a copy instead"
+					: (viewType === "system" ? systemPrivileges : personalPrivileges) === null
+						? CHECKING_PERMISSIONS
+						: viewType === "system" && !canWriteSystem
+							? "You don't have permission to save system views"
+							: viewType !== "system" && !canWritePersonal
+								? "You don't have permission to save personal views"
+								: undefined;
+
+	const canSave = !saveReason;
 
 	// One follow-up step for a saved system view (#180)
 	const runViewSaveStep = useCallback(
@@ -613,12 +671,14 @@ export function SaveViewDialog({
 		if (isSaving) return;
 		if (partialSave) {
 			setPartialSave(null);
-			onSaveComplete(
-				partialSave.viewId,
-				partialSave.viewType,
-				partialSave.name,
-				partialSave.details,
-			);
+			// Closed before the remaining steps ran: not published if publishing was one of them
+			onSaveComplete(partialSave.viewId, partialSave.viewType, partialSave.name, {
+				...partialSave.details,
+				published: publishedAfterClose(
+					partialSave.details.published,
+					partialSave.remaining,
+				),
+			});
 			return;
 		}
 		onClose();
@@ -642,7 +702,14 @@ export function SaveViewDialog({
 			// Set as default view: sent only to make a view the default. Only one active public view can
 			// be the default, but Dataverse doesn't clear the previous one, so it's cleared below (#307).
 			// https://learn.microsoft.com/power-apps/developer/model-driven-apps/customize-entity-views#set-a-public-view-as-the-default-view
-			const setAsDefault = showDefaultOption && makeDefault && !isAlreadyDefault;
+			// Overwriting a public view: is it the default now? Read again just before writing, so a
+			// default changed elsewhere since the dialog opened isn't cleared (#409, owner decision).
+			// If it can't be read, what the dialog showed.
+			let isDefaultNow = isAlreadyDefault;
+			if (viewType === "system" && isOverwriteMode && loadedView && showDefaultOption) {
+				isDefaultNow = (await isActiveDefaultView(loadedView.id)) ?? isAlreadyDefault;
+			}
+			const setAsDefault = showDefaultOption && makeDefault && !isDefaultNow;
 			let defaultsNotCleared: DefaultViewNotCleared[] = [];
 
 			if (viewType === "personal") {
@@ -677,7 +744,7 @@ export function SaveViewDialog({
 				// views are cleared (#307). Also when the view already was the default, which repairs two
 				// defaults left by earlier versions. A view that stays a default is reported, not a failed save.
 				const clearOtherDefaults = async (savedViewId: string) => {
-					if (!setAsDefault && !(isAlreadyDefault && showDefaultOption)) return;
+					if (!setAsDefault && !(isDefaultNow && showDefaultOption)) return;
 					try {
 						defaultsNotCleared = await clearOtherDefaultPublicViews(
 							entityLogicalName,
@@ -727,14 +794,20 @@ export function SaveViewDialog({
 
 			const details: SavedViewDetails = {
 				description: savedDescription || undefined,
-				isDefault: viewType === "system" ? setAsDefault || isAlreadyDefault : undefined,
+				isDefault: viewType === "system" ? setAsDefault || isDefaultNow : undefined,
+				published: viewType === "system" ? shouldPublish : undefined,
+				ownerId:
+					viewType === "personal" && !(isOverwriteMode && loadedView)
+						? (await whoAmI().catch(() => null))?.UserId
+						: undefined,
 			};
-			// Reported once the view is saved, whether or not the later steps finish (#307)
+			// Reported once the view is saved, whether or not the later steps finish (#307). A sticky
+			// warning toast: the dialog closes on success, and the user needs to act on it (#277).
 			if (defaultsNotCleared.length > 0) {
-				void window.toolboxAPI?.utils?.showNotification?.({
+				notify.warning({
 					title: "Another view is still a default view",
 					body: defaultViewsNotClearedMessage(name.trim(), defaultsNotCleared),
-					type: "warning",
+					timeout: "sticky",
 				});
 			}
 			const failed = await runViewSaveSteps(steps, (step) =>
@@ -777,6 +850,7 @@ export function SaveViewDialog({
 		showDefaultOption,
 		makeDefault,
 		isAlreadyDefault,
+		notify,
 	]);
 
 	// Save a copy of a view the user can't overwrite: Save as, named after it (#142)
@@ -810,15 +884,16 @@ export function SaveViewDialog({
 			<DialogSurface className={styles.surface}>
 				<DialogBody>
 					<DialogTitle
-						action={
+						action={withReason(
 							<Button
 								appearance="subtle"
 								aria-label="Close"
 								icon={<DismissRegular />}
 								onClick={handleClose}
-								disabled={isSaving}
-							/>
-						}
+								disabledFocusable={isSaving}
+							/>,
+							isSaving && SAVING_REASON,
+						)}
 					>
 						{dialogTitle}
 					</DialogTitle>
@@ -852,7 +927,7 @@ export function SaveViewDialog({
 								{validation.status === "validating" && (
 									<>
 										<Spinner size="tiny" />
-										<Text>Validating FetchXML...</Text>
+										<Text>Validating FetchXML…</Text>
 									</>
 								)}
 								{validation.status === "valid" && (
@@ -925,9 +1000,7 @@ export function SaveViewDialog({
 								{isReadOnlyShare && loadedView && (
 									<MessageBar intent="error" layout="multiline">
 										<MessageBarBody>
-											<MessageBarTitle>
-												Can't overwrite this view
-											</MessageBarTitle>
+											<BarTitle>Can't overwrite this view</BarTitle>
 											{loadedView.ownerName
 												? `${loadedView.ownerName} shared "${loadedView.name}" with you without write access. Save a copy instead.`
 												: `"${loadedView.name}" was shared with you without write access. Save a copy instead.`}
@@ -971,22 +1044,30 @@ export function SaveViewDialog({
 											<Radio
 												value="personal"
 												label="Personal view"
-												disabled={!personalPrivileges?.canWrite}
+												disabled={!canWritePersonal}
 											/>
 											<div className={styles.radioDescription}>
-												{personalPrivileges?.canWrite
-													? "Only visible to you"
-													: "You don't have permission to create personal views"}
+												{personalPrivileges?.failed
+													? "Only visible to you. FetchXML Studio couldn't check your privileges: Dataverse decides when you save."
+													: canWritePersonal
+														? "Only visible to you"
+														: personalPrivileges === null
+															? CHECKING_PERMISSIONS
+															: "You don't have permission to create personal views"}
 											</div>
 											<Radio
 												value="system"
 												label="System view"
-												disabled={!systemPrivileges?.canWrite}
+												disabled={!canWriteSystem}
 											/>
 											<div className={styles.radioDescription}>
-												{systemPrivileges?.canWrite
-													? "Visible to all users with access to this entity"
-													: "You don't have permission to create system views"}
+												{systemPrivileges?.failed
+													? "Visible to all users with access to this entity. FetchXML Studio couldn't check your privileges: Dataverse decides when you save."
+													: canWriteSystem
+														? "Visible to all users with access to this entity"
+														: systemPrivileges === null
+															? CHECKING_PERMISSIONS
+															: "You don't have permission to create system views"}
 											</div>
 										</RadioGroup>
 									</Field>
@@ -996,7 +1077,7 @@ export function SaveViewDialog({
 									<>
 										{solutionsLoading ? (
 											<div className={styles.solutionInfo}>
-												<Spinner size="tiny" label="Loading solutions..." />
+												<Spinner size="tiny" label="Loading solutions…" />
 											</div>
 										) : (
 											<SolutionPicker
@@ -1015,14 +1096,19 @@ export function SaveViewDialog({
 											isAlreadyDefault
 												? "This is the default view. To change the default, set another public view as default."
 												: currentDefaultView &&
-													  currentDefaultView.id !== loadedView?.id
+													  !sameGuid(
+															currentDefaultView.id,
+															overwrittenViewId,
+													  )
 													? `Replaces "${currentDefaultView.name}" as the default public view for ${entityDisplayName || entityLogicalName}.`
 													: undefined
 										}
 									>
 										<Checkbox
 											label="Set as default view"
-											checked={makeDefault}
+											// Ticked for the view that is the default now; only the user's own tick makes a
+											// view the default (#409)
+											checked={makeDefault || isAlreadyDefault}
 											disabled={formLocked || isAlreadyDefault}
 											onChange={(_, data) =>
 												setMakeDefault(data.checked === true)
@@ -1034,10 +1120,8 @@ export function SaveViewDialog({
 								{isNotCustomizable && loadedView && (
 									<MessageBar intent="error" className={styles.overwriteWarning}>
 										<MessageBarBody>
-											<MessageBarTitle>
-												Can't overwrite this view
-											</MessageBarTitle>
-											"{loadedView.name}" isn't customizable. Save a copy
+											<BarTitle>Can't overwrite this view</BarTitle>"
+											{loadedView.name}" isn't customizable. Save a copy
 											instead.
 										</MessageBarBody>
 									</MessageBar>
@@ -1053,7 +1137,7 @@ export function SaveViewDialog({
 										className={styles.overwriteWarning}
 									>
 										<MessageBarBody>
-											<MessageBarTitle>Managed view</MessageBarTitle>
+											<BarTitle>Managed view</BarTitle>
 											{managedSolution
 												? `"${loadedView.name}" comes from the managed solution ${managedSolution.friendlyName} (${managedSolution.uniqueName}).`
 												: `"${loadedView.name}" comes from a managed solution.`}{" "}
@@ -1071,10 +1155,9 @@ export function SaveViewDialog({
 										className={styles.overwriteWarning}
 									>
 										<MessageBarBody>
-											<MessageBarTitle>Overwrite warning</MessageBarTitle>"
-											{loadedView.name}" belongs to{" "}
-											{loadedView.ownerName || "another user"}. Saving changes
-											it for everyone it's shared with.
+											<BarTitle>Overwrite warning</BarTitle>"{loadedView.name}
+											" belongs to {loadedView.ownerName || "another user"}.
+											Saving changes it for everyone it's shared with.
 										</MessageBarBody>
 									</MessageBar>
 								)}
@@ -1089,7 +1172,7 @@ export function SaveViewDialog({
 											className={styles.overwriteWarning}
 										>
 											<MessageBarBody>
-												<MessageBarTitle>Overwrite warning</MessageBarTitle>
+												<BarTitle>Overwrite warning</BarTitle>
 												This will overwrite the existing view "
 												{loadedView.name}".
 											</MessageBarBody>
@@ -1117,7 +1200,7 @@ export function SaveViewDialog({
 						{saveError && (
 							<MessageBar intent="error">
 								<MessageBarBody>
-									<MessageBarTitle>Save failed</MessageBarTitle>
+									<BarTitle>Save failed</BarTitle>
 									{saveError}
 								</MessageBarBody>
 							</MessageBar>
@@ -1129,9 +1212,9 @@ export function SaveViewDialog({
 								<MessageBarBody>
 									{partialSave.remaining[0] === "solution" ? (
 										<>
-											<MessageBarTitle>
+											<BarTitle>
 												Saved, but not added to the solution
-											</MessageBarTitle>
+											</BarTitle>
 											{`The view "${partialSave.name}" was created, but adding it to "${
 												partialSave.solution?.friendlyname ??
 												partialSave.solution?.uniquename ??
@@ -1140,9 +1223,7 @@ export function SaveViewDialog({
 										</>
 									) : (
 										<>
-											<MessageBarTitle>
-												Saved, but not published
-											</MessageBarTitle>
+											<BarTitle>Saved, but not published</BarTitle>
 											{`The view was saved, but publishing ${entityDisplayName || entityLogicalName} failed: ${asSentence(
 												partialSave.error,
 											)} Users see the change once it's published.`}
@@ -1154,37 +1235,47 @@ export function SaveViewDialog({
 					</DialogContent>
 					<DialogActions>
 						{/* A view that can't be overwritten can be saved as a copy (#142) */}
-						{isOverwriteBlocked && (
+						{isOverwriteBlocked &&
+							withReason(
+								<Button
+									appearance="secondary"
+									onClick={handleSaveCopy}
+									disabledFocusable={isSaving}
+								>
+									Save a copy…
+								</Button>,
+								isSaving && SAVING_REASON,
+							)}
+						{/* While saving the buttons stay focusable, so focus doesn't drop to the page (#279) */}
+						{withReason(
 							<Button
 								appearance="secondary"
-								onClick={handleSaveCopy}
-								disabled={isSaving}
+								onClick={handleClose}
+								disabledFocusable={isSaving}
 							>
-								Save a copy…
-							</Button>
+								{partialSave ? "Close" : "Cancel"}
+							</Button>,
+							isSaving && SAVING_REASON,
 						)}
-						<Button appearance="secondary" onClick={handleClose} disabled={isSaving}>
-							{partialSave ? "Close" : "Cancel"}
-						</Button>
-						<Button
-							appearance="primary"
-							onClick={partialSave ? handleRetry : handleSave}
-							disabled={partialSave ? isSaving : !canSave}
-						>
-							{isSaving ? (
-								<Spinner size="tiny" />
-							) : partialSave ? (
-								partialSave.remaining[0] === "solution" ? (
-									"Retry adding to solution"
-								) : (
-									"Retry publishing"
-								)
-							) : shouldPublish && viewType === "system" ? (
-								"Save and publish"
-							) : (
-								"Save"
-							)}
-						</Button>
+						{withReason(
+							<Button
+								appearance="primary"
+								onClick={partialSave ? handleRetry : handleSave}
+								disabledFocusable={partialSave ? isSaving : !canSave}
+								icon={isSaving ? <Spinner size="tiny" /> : undefined}
+							>
+								{isSaving
+									? "Saving…"
+									: partialSave
+										? partialSave.remaining[0] === "solution"
+											? "Retry adding to solution"
+											: "Retry publishing"
+										: shouldPublish && viewType === "system"
+											? "Save and publish"
+											: "Save"}
+							</Button>,
+							partialSave ? isSaving && SAVING_REASON : !canSave && saveReason,
+						)}
 					</DialogActions>
 				</DialogBody>
 			</DialogSurface>

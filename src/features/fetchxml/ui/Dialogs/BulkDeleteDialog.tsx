@@ -22,9 +22,9 @@ import {
 	Field,
 	MessageBar,
 	MessageBarBody,
-	MessageBarTitle,
 	Checkbox,
 } from "@fluentui/react-components";
+import { BarTitle } from "../../../../shared/components/BarTitle";
 import {
 	Warning20Regular,
 	CheckmarkCircle20Regular,
@@ -32,9 +32,13 @@ import {
 	ErrorCircle20Regular,
 } from "@fluentui/react-icons";
 import { formatDataverseError } from "../../api/dataverseErrors";
-import { copyText, openUrl } from "../../api/host";
+import { openUrl } from "../../api/host";
+import { useCopy } from "../../../../shared/feedback/useCopy";
 import { TargetScope } from "../../../../shared/components/TargetScope";
 import { defaultBulkDeleteJobName } from "./bulkDeleteJobName";
+import { withReason } from "../../../../shared/components/WithReason";
+import { useTargetConfirmation } from "../../../../shared/hooks/useTargetConfirmation";
+import { useFocusWhen } from "../../../../shared/hooks/useFocusWhen";
 
 const useStyles = makeStyles({
 	// A grid item's min-width is auto, so the long warning text pushed the MessageBar body 1px past the
@@ -124,10 +128,15 @@ export function BulkDeleteDialog({
 	const [jobName, setJobName] = useState(() => defaultBulkDeleteJobName(entityDisplayName));
 	const [error, setError] = useState<string | null>(null);
 	const [result, setResult] = useState<{ asyncOperationId: string; jobUrl: string } | null>(null);
-	const [copied, setCopied] = useState(false);
+	const copy = useCopy();
 	const [confirmAllRecords, setConfirmAllRecords] = useState(false);
 	// Type-to-confirm for Production, more than 100 records or an unknown total (#69)
-	const [scopeConfirmed, setScopeConfirmed] = useState(false);
+	const scope = useTargetConfirmation();
+	// Cancel first (owner, #279): after Fluent's own first focus, which a parent's effect follows
+	const cancelRef = useFocusWhen(open && state === "confirm");
+	// Focus follows the buttons: the running Cancel, then Close (#279)
+	const runningRef = useFocusWhen(state === "submitting");
+	const closeRef = useFocusWhen(state === "success" || state === "error");
 
 	// The dialog stays mounted, so the default name is made each time it opens, for the entity and
 	// time of this job (#182). A name typed while it's open is kept.
@@ -154,19 +163,15 @@ export function BulkDeleteDialog({
 			setState("confirm");
 			setError(null);
 			setResult(null);
-			setCopied(false);
 			setConfirmAllRecords(false);
 			onClose();
 		}
 	}, [state, onClose]);
 
 	const handleCopyUrl = useCallback(async () => {
-		// The ToolBox clipboard first, then the browser's (#70)
-		if (result?.jobUrl && (await copyText(result.jobUrl))) {
-			setCopied(true);
-			setTimeout(() => setCopied(false), 2000);
-		}
-	}, [result]);
+		// The ToolBox clipboard first, then the browser's (#70); says so in a toast (#277)
+		if (result?.jobUrl) await copy(result.jobUrl, "the job link");
+	}, [result, copy]);
 
 	const handleOpenJob = useCallback(() => {
 		// In the connection's browser profile (#70)
@@ -193,14 +198,14 @@ export function BulkDeleteDialog({
 										}
 									: { kind: "records", count: recordCount }
 							}
-							onConfirmationChange={setScopeConfirmed}
+							onConfirmationChange={scope.onConfirmationChange}
 						/>
 
 						{isAllRecords ? (
 							<>
 								<MessageBar intent="error">
 									<MessageBarBody className={styles.messageBarBody}>
-										<MessageBarTitle>Danger zone</MessageBarTitle>
+										<BarTitle>Danger zone</BarTitle>
 										This will delete ALL records matching your current FetchXML
 										query!
 									</MessageBarBody>
@@ -259,7 +264,7 @@ export function BulkDeleteDialog({
 						</Field>
 
 						<Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>
-							You can track the progress of the job in the System Jobs area.
+							You can follow the job's progress in Dataverse's system jobs.
 						</Text>
 					</>
 				);
@@ -275,7 +280,7 @@ export function BulkDeleteDialog({
 							}}
 						>
 							<Spinner size="small" />
-							<Text>Submitting bulk delete job...</Text>
+							<Text>Submitting the bulk delete job…</Text>
 						</div>
 					</div>
 				);
@@ -285,7 +290,7 @@ export function BulkDeleteDialog({
 					<>
 						<div className={styles.successRow}>
 							<CheckmarkCircle20Regular />
-							<Text weight="semibold">Bulk delete job submitted successfully!</Text>
+							<Text weight="semibold">Bulk delete job submitted.</Text>
 						</div>
 
 						<div className={styles.infoBox}>
@@ -303,7 +308,7 @@ export function BulkDeleteDialog({
 										icon={<Copy20Regular />}
 										onClick={handleCopyUrl}
 									>
-										{copied ? "Copied!" : "Copy URL"}
+										Copy link
 									</Button>
 								</div>
 							)}
@@ -334,7 +339,7 @@ export function BulkDeleteDialog({
 						<Text className={styles.errorMessage}>{error}</Text>
 
 						<Text size={200}>
-							Please check your permissions and try again. You need the prvBulkDelete
+							Check your permissions and try again. You need the prvBulkDelete
 							privilege to submit bulk delete jobs.
 						</Text>
 					</>
@@ -342,39 +347,47 @@ export function BulkDeleteDialog({
 		}
 	};
 
+	/** Why Submit can't be pressed yet (#279): what the dialog asks for, in its order */
+	const submitReason = !jobName.trim()
+		? "Enter a job name"
+		: isAllRecords && !confirmAllRecords
+			? "Confirm that this deletes all records"
+			: scope.reason;
+
 	const renderActions = () => {
 		switch (state) {
 			case "confirm":
 				return (
 					<>
-						<Button appearance="secondary" onClick={handleClose}>
+						{/* The safe action is focused first (owner, #279) */}
+						<Button appearance="secondary" ref={cancelRef} onClick={handleClose}>
 							Cancel
 						</Button>
-						<Button
-							appearance="primary"
-							onClick={handleConfirm}
-							disabled={
-								!jobName.trim() ||
-								(isAllRecords && !confirmAllRecords) ||
-								!scopeConfirmed
-							}
-						>
-							Submit bulk delete
-						</Button>
+						{withReason(
+							<Button
+								appearance="primary"
+								onClick={handleConfirm}
+								disabledFocusable={!!submitReason || !scope.confirmed}
+							>
+								Submit bulk delete
+							</Button>,
+							submitReason,
+						)}
 					</>
 				);
 
 			case "submitting":
-				return (
-					<Button appearance="secondary" disabled>
+				return withReason(
+					<Button ref={runningRef} appearance="secondary" disabledFocusable>
 						Cancel
-					</Button>
+					</Button>,
+					"Wait for the job to be submitted",
 				);
 
 			case "success":
 			case "error":
 				return (
-					<Button appearance="primary" onClick={handleClose}>
+					<Button ref={closeRef} appearance="primary" onClick={handleClose}>
 						Close
 					</Button>
 				);

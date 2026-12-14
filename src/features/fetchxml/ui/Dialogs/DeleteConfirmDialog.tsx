@@ -20,8 +20,8 @@ import {
 	ProgressBar,
 	MessageBar,
 	MessageBarBody,
-	MessageBarTitle,
 } from "@fluentui/react-components";
+import { BarTitle } from "../../../../shared/components/BarTitle";
 import {
 	Warning20Regular,
 	CheckmarkCircle20Regular,
@@ -31,6 +31,9 @@ import type { BatchDeleteProgress, BatchDeleteResult } from "../../api/pptbClien
 import { throttleWaitMessage } from "../../api/throttleRetry";
 import { formatDataverseError } from "../../api/dataverseErrors";
 import { TargetScope } from "../../../../shared/components/TargetScope";
+import { withReason } from "../../../../shared/components/WithReason";
+import { useTargetConfirmation } from "../../../../shared/hooks/useTargetConfirmation";
+import { useFocusWhen } from "../../../../shared/hooks/useFocusWhen";
 
 const useStyles = makeStyles({
 	content: {
@@ -118,7 +121,12 @@ export function DeleteConfirmDialog({
 	const [result, setResult] = useState<BatchDeleteResult | null>(null);
 	const [progress, setProgress] = useState<BatchDeleteProgress | null>(null);
 	// Type-to-confirm for Production or many records (#69)
-	const [scopeConfirmed, setScopeConfirmed] = useState(false);
+	const scope = useTargetConfirmation();
+	// Cancel first (owner, #279): after Fluent's own first focus, which a parent's effect follows
+	const cancelRef = useFocusWhen(open && state === "confirm");
+	// Focus follows the buttons: the running Cancel, then Close (#279)
+	const runningRef = useFocusWhen(state === "deleting");
+	const closeRef = useFocusWhen(state === "success" || state === "partial" || state === "error");
 
 	// Update progress from prop
 	useEffect(() => {
@@ -141,7 +149,7 @@ export function DeleteConfirmDialog({
 					setState("success");
 				} else if (res.succeeded === 0) {
 					setState("error");
-					setError(`All ${res.failed} delete(s) failed`);
+					setError(`All ${res.failed} ${res.failed === 1 ? "delete" : "deletes"} failed`);
 				} else {
 					setState("partial");
 				}
@@ -150,10 +158,17 @@ export function DeleteConfirmDialog({
 				setState("success");
 			}
 		} catch (err) {
-			setError(formatDataverseError(err, "Failed to delete record(s)")); // (#96)
+			setError(
+				formatDataverseError(
+					err,
+					recordCount === 1
+						? "Couldn't delete the record"
+						: "Couldn't delete the records",
+				),
+			); // (#96)
 			setState("error");
 		}
-	}, [onConfirm]);
+	}, [onConfirm, recordCount]);
 
 	const handleClose = useCallback(() => {
 		if (state !== "deleting") {
@@ -230,7 +245,7 @@ export function DeleteConfirmDialog({
 							entityLogicalName={entityLogicalName}
 							entityDisplayName={entityDisplayName}
 							scope={{ kind: "records", count: recordCount }}
-							onConfirmationChange={setScopeConfirmed}
+							onConfirmationChange={scope.onConfirmationChange}
 						/>
 
 						<div className={styles.warningRow}>
@@ -253,11 +268,10 @@ export function DeleteConfirmDialog({
 					<div className={styles.progressSection}>
 						<MessageBar intent="info">
 							<MessageBarBody>
-								<MessageBarTitle>Deleting records...</MessageBarTitle>
+								<BarTitle>Deleting records…</BarTitle>
 								{progress && (
 									<>
-										Processing batch {progress.batchesCompleted} of{" "}
-										{progress.totalBatches}
+										Batch {progress.batchesCompleted} of {progress.totalBatches}
 									</>
 								)}
 							</MessageBarBody>
@@ -297,7 +311,7 @@ export function DeleteConfirmDialog({
 								}}
 							>
 								<Spinner size="small" />
-								<Text>Deleting...</Text>
+								<Text>Deleting records…</Text>
 							</div>
 						)}
 					</div>
@@ -310,8 +324,8 @@ export function DeleteConfirmDialog({
 							<CheckmarkCircle20Regular />
 							<Text weight="semibold">
 								{result
-									? `Successfully deleted ${result.succeeded} record(s)!`
-									: "Record(s) deleted successfully!"}
+									? `Deleted ${result.succeeded} ${result.succeeded === 1 ? "record" : "records"}.`
+									: "Record deleted."}
 							</Text>
 						</div>
 					</>
@@ -322,7 +336,7 @@ export function DeleteConfirmDialog({
 					<>
 						<MessageBar intent="warning">
 							<MessageBarBody>
-								<MessageBarTitle>Partial success</MessageBarTitle>
+								<BarTitle>Partial success</BarTitle>
 								{result && (
 									<>
 										{result.succeeded} of {result.succeeded + result.failed}{" "}
@@ -345,7 +359,7 @@ export function DeleteConfirmDialog({
 								))}
 								{result.errors.length > 5 && (
 									<Text size={200} className={styles.errorMessage}>
-										...and {result.errors.length - 5} more errors
+										…and {result.errors.length - 5} more
 									</Text>
 								)}
 							</div>
@@ -375,7 +389,7 @@ export function DeleteConfirmDialog({
 								))}
 								{result.errors.length > 5 && (
 									<Text size={200} className={styles.errorMessage}>
-										...and {result.errors.length - 5} more errors
+										…and {result.errors.length - 5} more
 									</Text>
 								)}
 							</div>
@@ -390,31 +404,36 @@ export function DeleteConfirmDialog({
 			case "confirm":
 				return (
 					<>
-						<Button appearance="secondary" onClick={handleClose}>
+						{/* The safe action is focused first (owner, #279) */}
+						<Button appearance="secondary" ref={cancelRef} onClick={handleClose}>
 							Cancel
 						</Button>
-						<Button
-							appearance="primary"
-							onClick={handleConfirm}
-							disabled={!scopeConfirmed}
-						>
-							Delete
-						</Button>
+						{withReason(
+							<Button
+								appearance="primary"
+								onClick={handleConfirm}
+								disabledFocusable={!scope.confirmed}
+							>
+								Delete
+							</Button>,
+							scope.reason,
+						)}
 					</>
 				);
 
 			case "deleting":
-				return (
-					<Button appearance="secondary" disabled>
+				return withReason(
+					<Button ref={runningRef} appearance="secondary" disabledFocusable>
 						Cancel
-					</Button>
+					</Button>,
+					"Wait for the delete to finish",
 				);
 
 			case "success":
 			case "partial":
 			case "error":
 				return (
-					<Button appearance="primary" onClick={handleClose}>
+					<Button ref={closeRef} appearance="primary" onClick={handleClose}>
 						Close
 					</Button>
 				);

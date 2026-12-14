@@ -6,34 +6,30 @@
  * entity source and Advanced Find only. The selection is remembered per environment (#25).
  */
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, type ReactNode } from "react";
 import {
 	Combobox,
 	Option,
 	makeStyles,
-	Button,
 	Spinner,
 	Text,
 	useId,
 	tokens,
-	Tooltip,
 	useComboboxFilter,
 	type ComboboxProps,
 } from "@fluentui/react-components";
-import { Add20Regular, LockClosed20Regular } from "@fluentui/react-icons";
+import { LockClosed20Regular } from "@fluentui/react-icons";
 import { useAccessMode } from "../../../../shared/hooks/useAccessMode";
 import type { EntityScopeMode } from "../../model/displaySettings";
 import { isEntityInScope } from "../../state/metadataScope";
-import { metadataCache } from "../../state/cache";
 import { usePublisherFilter } from "../../../../shared/hooks/usePublisherFilter";
 import { useSolutionFilter } from "../../../../shared/hooks/useSolutionFilter";
 import { useLazyMetadata } from "../../../../shared/hooks/useLazyMetadata";
 import { useRememberedScope } from "../../../../shared/hooks/useRememberedScope";
 import { useScopeTip } from "../../../../shared/hooks/useScopeTip";
 import type { RememberedScope } from "../../model/scopeSelection";
-import { LoadViewPicker } from "./LoadViewPicker";
 import { ScopeChip } from "./ScopeChip";
-import type { EntityMetadata, LoadedViewInfo } from "../../api/pptbClient";
+import type { EntityMetadata } from "../../api/pptbClient";
 
 const useStyles = makeStyles({
 	container: {
@@ -44,12 +40,17 @@ const useStyles = makeStyles({
 		borderBottom: `1px solid ${tokens.colorNeutralStroke1}`,
 		containerType: "inline-size",
 	},
-	// The scope chip and New (#227)
+	// The scope chip (#227)
 	header: {
 		display: "flex",
 		alignItems: "center",
 		gap: "6px",
 		minWidth: 0,
+	},
+	// The builder pane's own command (Collapse, or Pin in a peek, #234), at the header's end
+	headerAction: {
+		marginLeft: "auto",
+		flexShrink: 0,
 	},
 	// Fluent's Combobox has a built-in minimum width (~250px); in a narrow left pane it drew over the
 	// "New" button (#53). The comboboxes shrink with the pane instead.
@@ -60,22 +61,6 @@ const useStyles = makeStyles({
 	comboboxInput: {
 		minWidth: 0,
 		width: "100%",
-	},
-	// In a narrow pane (< 300px) "New" keeps only its icon (#53); the tooltip and label still say "New query"
-	newButton: {
-		flexShrink: 0,
-		marginLeft: "auto",
-		"@container (max-width: 299px)": {
-			minWidth: "28px",
-			maxWidth: "28px",
-			paddingLeft: "3px",
-			paddingRight: "3px",
-		},
-	},
-	newButtonLabel: {
-		"@container (max-width: 299px)": {
-			display: "none",
-		},
 	},
 	field: {
 		display: "flex",
@@ -114,19 +99,11 @@ const useStyles = makeStyles({
 		fontSize: "14px",
 		textAlign: "center",
 	},
-	viewPickerRow: {
-		display: "flex",
-		gap: "12px",
-		alignItems: "flex-end",
-	},
 });
 
 interface EntitySelectorProps {
 	selectedEntity: string | null;
 	onEntityChange: (entityLogicalName: string) => void;
-	onNewQuery: () => void;
-	/** Callback when a saved view should be loaded - provides full view info for execution optimization */
-	onViewLoad?: (viewInfo: LoadedViewInfo) => void;
 	/** User-preferred entity scope mode (may be clamped to privilege ceiling) */
 	entityScopeMode: EntityScopeMode;
 	/** Change the entity source (#227: the scope chip's popover) */
@@ -134,21 +111,33 @@ interface EntitySelectorProps {
 	/** Limit entities and attributes to Advanced Find–eligible ones */
 	advancedFindOnly: boolean;
 	onAdvancedFindOnlyChange: (value: boolean) => void;
+	/** A command beside the scope chip: the builder pane's Collapse or Pin (#234) */
+	headerAction?: ReactNode;
 }
 
 export function EntitySelector({
 	selectedEntity,
 	onEntityChange,
-	onNewQuery,
-	onViewLoad,
 	entityScopeMode,
 	onEntityScopeModeChange,
 	advancedFindOnly,
 	onAdvancedFindOnlyChange,
+	headerAction,
 }: EntitySelectorProps) {
 	const styles = useStyles();
+	const action = headerAction ? <div className={styles.headerAction}>{headerAction}</div> : null;
+	// While the chip isn't shown yet (checking access, no access), the action still is. The row has
+	// the loaded header's shape (an empty slot where the chip goes), so the action isn't remounted
+	// when access has been checked: focus on it (Collapse, Pin) stays.
+	const actionRow = action ? (
+		<div className={styles.header}>
+			{null}
+			{action}
+		</div>
+	) : null;
 	const entityComboId = useId("entity-combobox");
 	const entityHintId = useId("entity-hint");
+	const entityErrorId = useId("entity-error");
 
 	// Access mode detection
 	const { accessSummary, loading: accessLoading, noAccessMode } = useAccessMode();
@@ -213,36 +202,6 @@ export function EntitySelector({
 		solutionFilter.entities,
 		allEntities,
 	]);
-
-	// Get full entity metadata for the selected entity (needed for LoadViewPicker). An entity outside
-	// the selected solutions (from Parse to Tree, a file, a view) comes from the full entity list (#57).
-	const selectedEntityMetadata = useMemo(() => {
-		if (!selectedEntity) return null;
-		return (
-			availableEntities.find((e) => e.LogicalName === selectedEntity) ??
-			metadataCache.getAllEntityMetadata()?.find((e) => e.LogicalName === selectedEntity) ??
-			allEntities.find((e) => e.LogicalName === selectedEntity) ??
-			null
-		);
-	}, [selectedEntity, availableEntities, allEntities]);
-
-	// Handle view selection from LoadViewPicker
-	const handleViewSelect = useCallback(
-		(viewInfo: LoadedViewInfo) => {
-			if (onViewLoad) {
-				onViewLoad(viewInfo);
-			}
-		},
-		[onViewLoad],
-	);
-
-	// Handle view clear from LoadViewPicker - resets tree to default entity state
-	const handleViewClear = useCallback(() => {
-		// Re-set the same entity to reset tree to fresh state while keeping entity selected
-		if (selectedEntity) {
-			onEntityChange(selectedEntity);
-		}
-	}, [selectedEntity, onEntityChange]);
 
 	// Get current solutions based on mode
 	const currentSolutions =
@@ -388,6 +347,7 @@ export function EntitySelector({
 	if (accessLoading) {
 		return (
 			<div className={styles.container}>
+				{actionRow}
 				<div className={styles.loadingContainer}>
 					<Spinner size="small" label="Checking access permissions…" />
 				</div>
@@ -399,6 +359,7 @@ export function EntitySelector({
 	if (noAccessMode) {
 		return (
 			<div className={styles.container}>
+				{actionRow}
 				<div className={styles.noAccessMessage}>
 					<LockClosed20Regular style={{ marginBottom: "8px" }} />
 					<div>You don't have permission to read metadata (prvReadCustomization).</div>
@@ -433,7 +394,7 @@ export function EntitySelector({
 
 	return (
 		<div className={styles.container}>
-			{/* The scope chip (#227) and New */}
+			{/* The scope chip (#227); New is in the app bar (#278) */}
 			<div className={styles.header}>
 				<ScopeChip
 					mode={effectiveScopeMode}
@@ -461,17 +422,7 @@ export function EntitySelector({
 					showTip={showScopeTip}
 					onTipDismiss={scopeTip.dismiss}
 				/>
-				<Tooltip content="New query" relationship="label">
-					<Button
-						className={styles.newButton}
-						appearance="primary"
-						size="small"
-						icon={<Add20Regular />}
-						onClick={onNewQuery}
-					>
-						<span className={styles.newButtonLabel}>New</span>
-					</Button>
-				</Tooltip>
+				{action}
 			</div>
 
 			{/* Entity selector (all modes) */}
@@ -483,7 +434,9 @@ export function EntitySelector({
 					className={styles.combobox}
 					input={{ className: styles.comboboxInput }}
 					aria-labelledby={entityComboId}
-					aria-describedby={entityHintId}
+					aria-describedby={
+						entityError ? `${entityHintId} ${entityErrorId}` : entityHintId
+					}
 					placeholder={entityPlaceholder}
 					value={entityQuery}
 					onOptionSelect={onEntitySelect}
@@ -502,23 +455,24 @@ export function EntitySelector({
 					)}
 				</Combobox>
 				<Text id={entityHintId} className={styles.note}>
-					{!entityLoading && availableEntities.length > 0
-						? `${availableEntities.length.toLocaleString()} ${availableEntities.length === 1 ? "entity" : "entities"} in scope`
-						: ""}
+					{/* While the picker can't be used, the hint says why (#279) */}
+					{entityLoading
+						? "Loading entities…"
+						: availableEntities.length > 0
+							? `${availableEntities.length.toLocaleString()} ${availableEntities.length === 1 ? "entity" : "entities"} in scope`
+							: !hasScope
+								? "Choose a scope to list entities"
+								: // A failed load says so below
+									entityError
+									? ""
+									: "No entities in this scope"}
 				</Text>
-				{entityError && <div className={styles.errorText}>{entityError}</div>}
+				{entityError && (
+					<div id={entityErrorId} className={styles.errorText}>
+						{entityError}
+					</div>
+				)}
 			</div>
-
-			{/* Load View Picker - only show when entity is selected */}
-			{selectedEntityMetadata && onViewLoad && (
-				<div className={styles.viewPickerRow}>
-					<LoadViewPicker
-						selectedEntityMetadata={selectedEntityMetadata}
-						onViewSelect={handleViewSelect}
-						onViewClear={handleViewClear}
-					/>
-				</div>
-			)}
 		</div>
 	);
 }

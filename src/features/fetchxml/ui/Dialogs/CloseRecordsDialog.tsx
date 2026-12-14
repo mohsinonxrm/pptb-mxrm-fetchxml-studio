@@ -22,7 +22,6 @@ import {
 	Link,
 	MessageBar,
 	MessageBarBody,
-	MessageBarTitle,
 	Option,
 	ProgressBar,
 	SpinButton,
@@ -32,6 +31,7 @@ import {
 	makeStyles,
 	tokens,
 } from "@fluentui/react-components";
+import { BarTitle } from "../../../../shared/components/BarTitle";
 import { DatePicker } from "@fluentui/react-datepicker-compat";
 import { CheckmarkCircle20Regular } from "@fluentui/react-icons";
 import type {
@@ -55,6 +55,9 @@ import {
 } from "../../model/closeActions";
 import { TargetScope } from "../../../../shared/components/TargetScope";
 import { UndoNote } from "../../../../shared/components/UndoNote";
+import { withReason } from "../../../../shared/components/WithReason";
+import { useTargetConfirmation } from "../../../../shared/hooks/useTargetConfirmation";
+import { useFocusWhen } from "../../../../shared/hooks/useFocusWhen";
 
 const useStyles = makeStyles({
 	surface: {
@@ -143,7 +146,12 @@ export function CloseRecordsDialog({
 	const [progress, setProgress] = useState<BatchDeleteProgress | null>(null);
 	const [result, setResult] = useState<BatchDeleteResult | null>(null);
 	// Type-to-confirm for Production or more than 100 records (#69)
-	const [scopeConfirmed, setScopeConfirmed] = useState(false);
+	const scope = useTargetConfirmation();
+	// Cancel first (owner, #279): after Fluent's own first focus, which a parent's effect follows
+	const cancelRef = useFocusWhen(open && (phase === "loading" || phase === "confirm"));
+	// Focus follows the buttons: the running Cancel, then Close (#279)
+	const runningRef = useFocusWhen(phase === "running");
+	const closeRef = useFocusWhen(phase === "done" || phase === "error");
 
 	// Values
 	const [status, setStatus] = useState<number | undefined>();
@@ -184,7 +192,7 @@ export function CloseRecordsDialog({
 		getEntityStateModel(entityLogicalName)
 			.then((model) => {
 				if (!current) return;
-				if (!model) throw new Error("This entity has no Status (statecode) column.");
+				if (!model) throw new Error("This entity has no Status (statecode) attribute.");
 				const next = closeStatusChoices(model, action);
 				setChoices(next);
 				setStatus(next.preselected);
@@ -246,7 +254,6 @@ export function CloseRecordsDialog({
 		[status, revenue, date, description, competitor, resolution, billable],
 	);
 	const errors = action && values ? validateCloseValues(action, values) : {};
-	const valid = !!values && Object.keys(errors).length === 0;
 
 	const handleRun = useCallback(async () => {
 		if (!values || !action) return;
@@ -283,7 +290,7 @@ export function CloseRecordsDialog({
 			return (
 				<MessageBar intent="warning" layout="multiline">
 					<MessageBarBody>
-						<MessageBarTitle>Nothing to choose</MessageBarTitle>
+						<BarTitle>Nothing to choose</BarTitle>
 						The target Status has no status reasons in metadata.
 					</MessageBarBody>
 				</MessageBar>
@@ -292,7 +299,8 @@ export function CloseRecordsDialog({
 		if (choices.choices.length === 1) {
 			return (
 				<Text>
-					Sets Status to <strong>{stateLabel}</strong> and {statusLabel} to{" "}
+					Sets the status to <strong>{stateLabel}</strong> and the{" "}
+					{statusLabel.charAt(0).toLowerCase() + statusLabel.slice(1)} to{" "}
 					<strong>{choices.choices[0].label}</strong>.
 				</Text>
 			);
@@ -359,7 +367,7 @@ export function CloseRecordsDialog({
 						<DatePicker
 							value={date}
 							onSelectDate={(d) => setDate(d ?? null)}
-							placeholder="Select a date..."
+							placeholder="Select a date…"
 							allowTextInput
 						/>
 					</Field>
@@ -385,7 +393,7 @@ export function CloseRecordsDialog({
 						hint="Optional. Naming a competitor selects Out-Sold unless you chose a status reason."
 					>
 						<Combobox
-							placeholder="Search competitors..."
+							placeholder="Search competitors…"
 							value={competitorText}
 							selectedOptions={competitor ? [competitor.id] : []}
 							freeform
@@ -403,7 +411,7 @@ export function CloseRecordsDialog({
 						>
 							{competitorsLoading && competitors.length === 0 ? (
 								<Option disabled value="__loading__" text="">
-									Searching...
+									Searching…
 								</Option>
 							) : competitors.length === 0 ? (
 								<Option disabled value="__none__" text="">
@@ -482,7 +490,7 @@ export function CloseRecordsDialog({
 				))}
 				{result.errors.length > 5 && (
 					<Text size={200} className={styles.errorText}>
-						...and {result.errors.length - 5} more
+						…and {result.errors.length - 5} more
 					</Text>
 				)}
 			</div>
@@ -494,7 +502,7 @@ export function CloseRecordsDialog({
 				return (
 					<div className={styles.row}>
 						<Spinner size="small" />
-						<Text>Reading the status options...</Text>
+						<Text>Loading the status options…</Text>
 					</div>
 				);
 			case "confirm":
@@ -505,7 +513,7 @@ export function CloseRecordsDialog({
 							entityLogicalName={entityLogicalName}
 							entityDisplayName={entityDisplayName}
 							scope={{ kind: "records", count }}
-							onConfirmationChange={setScopeConfirmed}
+							onConfirmationChange={scope.onConfirmationChange}
 						/>
 						{/* The way back (#69): Activate reopens closed opportunities, cases and orders (verified,
 						    see CLOSE_MESSAGE_ENTITIES); it doesn't apply to quotes */}
@@ -538,7 +546,7 @@ export function CloseRecordsDialog({
 					<>
 						<MessageBar intent="info">
 							<MessageBarBody>
-								<MessageBarTitle>Running {action.message}...</MessageBarTitle>
+								<BarTitle>Closing {action.nouns[1]}…</BarTitle>
 								{progress &&
 									`Batch ${progress.batchesCompleted} of ${progress.totalBatches}`}
 							</MessageBarBody>
@@ -554,7 +562,7 @@ export function CloseRecordsDialog({
 						) : (
 							<div className={styles.row}>
 								<Spinner size="small" />
-								<Text>Closing...</Text>
+								<Text>Closing {action.nouns[1]}…</Text>
 							</div>
 						)}
 					</>
@@ -564,7 +572,7 @@ export function CloseRecordsDialog({
 					<>
 						<MessageBar intent="warning" layout="multiline">
 							<MessageBarBody>
-								<MessageBarTitle>Partly done</MessageBarTitle>
+								<BarTitle>Partly done</BarTitle>
 								{result.succeeded} of {result.succeeded + result.failed}{" "}
 								{action.nouns[1]} closed. {result.failed} failed.
 							</MessageBarBody>
@@ -588,7 +596,7 @@ export function CloseRecordsDialog({
 					<>
 						<MessageBar intent="error" layout="multiline">
 							<MessageBarBody>
-								<MessageBarTitle>{action.label} failed</MessageBarTitle>
+								<BarTitle>{action.label} failed</BarTitle>
 								{error}
 							</MessageBarBody>
 						</MessageBar>
@@ -598,34 +606,47 @@ export function CloseRecordsDialog({
 		}
 	};
 
+	/** Why the action can't run yet (#279): the first field to fix, then the confirmation */
+	const runReason =
+		phase !== "confirm"
+			? "Loading the status options…"
+			: !values
+				? `Choose a ${statusLabel.charAt(0).toLowerCase()}${statusLabel.slice(1)}`
+				: (Object.values(errors).find(Boolean) ?? scope.reason);
+
 	const renderActions = () => {
 		switch (phase) {
 			case "loading":
 			case "confirm":
 				return (
 					<>
-						<Button appearance="secondary" onClick={handleClose}>
+						{/* The safe action is focused first (owner, #279) */}
+						<Button appearance="secondary" ref={cancelRef} onClick={handleClose}>
 							Cancel
 						</Button>
-						<Button
-							appearance="primary"
-							onClick={handleRun}
-							disabled={phase !== "confirm" || !valid || !scopeConfirmed}
-						>
-							{action.label}
-						</Button>
+						{withReason(
+							<Button
+								appearance="primary"
+								onClick={handleRun}
+								disabledFocusable={!!runReason || !scope.confirmed}
+							>
+								{action.label}
+							</Button>,
+							runReason,
+						)}
 					</>
 				);
 			case "running":
-				return (
-					<Button appearance="secondary" disabled>
+				return withReason(
+					<Button ref={runningRef} appearance="secondary" disabledFocusable>
 						Cancel
-					</Button>
+					</Button>,
+					"Wait for the change to finish",
 				);
 			case "done":
 			case "error":
 				return (
-					<Button appearance="primary" onClick={handleClose}>
+					<Button ref={closeRef} appearance="primary" onClick={handleClose}>
 						Close
 					</Button>
 				);

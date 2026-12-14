@@ -19,7 +19,6 @@ import {
 	Field,
 	MessageBar,
 	MessageBarBody,
-	MessageBarTitle,
 	Option,
 	OptionGroup,
 	ProgressBar,
@@ -28,6 +27,7 @@ import {
 	makeStyles,
 	tokens,
 } from "@fluentui/react-components";
+import { BarTitle } from "../../../../shared/components/BarTitle";
 import { CheckmarkCircle20Regular } from "@fluentui/react-icons";
 import type { BatchDeleteProgress, BatchDeleteResult } from "../../api/pptbClient";
 import { getEntityStateModel, getRecordStatuses } from "../../api/pptbClient";
@@ -43,6 +43,9 @@ import {
 import { planCloseStateChange, type CloseStateAction } from "../../model/closeActions";
 import { TargetScope } from "../../../../shared/components/TargetScope";
 import { UndoNote } from "../../../../shared/components/UndoNote";
+import { withReason } from "../../../../shared/components/WithReason";
+import { useTargetConfirmation } from "../../../../shared/hooks/useTargetConfirmation";
+import { useFocusWhen } from "../../../../shared/hooks/useFocusWhen";
 
 const useStyles = makeStyles({
 	content: {
@@ -120,7 +123,12 @@ export function SetStateDialog({
 	const [progress, setProgress] = useState<BatchDeleteProgress | null>(null);
 	const [result, setResult] = useState<BatchDeleteResult | null>(null);
 	// Type-to-confirm for Production or more than 100 records (#69)
-	const [scopeConfirmed, setScopeConfirmed] = useState(false);
+	const scope = useTargetConfirmation();
+	// Cancel first (owner, #279): after Fluent's own first focus, which a parent's effect follows
+	const cancelRef = useFocusWhen(open && (phase === "loading" || phase === "confirm"));
+	// Focus follows the buttons: the running Cancel, then Close (#279)
+	const runningRef = useFocusWhen(phase === "running");
+	const closeRef = useFocusWhen(phase === "done" || phase === "error");
 
 	// Read when planning, so a metadata reload while the result shows doesn't plan again
 	const primaryIdRef = useRef(primaryIdAttribute);
@@ -155,7 +163,7 @@ export function SetStateDialog({
 			if (!model)
 				return {
 					kind: "none",
-					reason: "This entity has no Status (statecode) column.",
+					reason: "This entity has no Status (statecode) attribute.",
 				} as StatePlan;
 			const primaryId = primaryIdRef.current;
 			const statuses =
@@ -225,7 +233,7 @@ export function SetStateDialog({
 				))}
 				{result.errors.length > 5 && (
 					<Text size={200} className={styles.errorText}>
-						...and {result.errors.length - 5} more
+						…and {result.errors.length - 5} more
 					</Text>
 				)}
 			</div>
@@ -237,7 +245,7 @@ export function SetStateDialog({
 				return (
 					<div className={styles.row}>
 						<Spinner size="small" />
-						<Text>Reading the status options...</Text>
+						<Text>Loading the status options…</Text>
 					</div>
 				);
 			case "confirm":
@@ -248,7 +256,7 @@ export function SetStateDialog({
 							entityLogicalName={entityLogicalName}
 							entityDisplayName={entityDisplayName}
 							scope={{ kind: "records", count }}
-							onConfirmationChange={setScopeConfirmed}
+							onConfirmationChange={scope.onConfirmationChange}
 						/>
 						{plan &&
 							plan.kind !== "none" &&
@@ -274,15 +282,15 @@ export function SetStateDialog({
 						{plan?.kind === "none" && (
 							<MessageBar intent="warning" layout="multiline">
 								<MessageBarBody>
-									<MessageBarTitle>Nothing to change</MessageBarTitle>
+									<BarTitle>Nothing to change</BarTitle>
 									{plan.reason}
 								</MessageBarBody>
 							</MessageBar>
 						)}
 						{plan?.kind === "simple" && (
 							<Text>
-								Sets Status to <strong>{plan.stateLabel}</strong> and Status Reason
-								to <strong>{plan.statusLabel}</strong>.
+								Sets the status to <strong>{plan.stateLabel}</strong> and the status
+								reason to <strong>{plan.statusLabel}</strong>.
 							</Text>
 						)}
 						{plan?.kind === "choose" && (
@@ -352,7 +360,7 @@ export function SetStateDialog({
 					<>
 						<MessageBar intent="info">
 							<MessageBarBody>
-								<MessageBarTitle>Updating records...</MessageBarTitle>
+								<BarTitle>Updating records…</BarTitle>
 								{progress &&
 									`Batch ${progress.batchesCompleted} of ${progress.totalBatches}`}
 							</MessageBarBody>
@@ -368,7 +376,7 @@ export function SetStateDialog({
 						) : (
 							<div className={styles.row}>
 								<Spinner size="small" />
-								<Text>Updating...</Text>
+								<Text>Updating records…</Text>
 							</div>
 						)}
 					</>
@@ -378,7 +386,7 @@ export function SetStateDialog({
 					<>
 						<MessageBar intent="warning" layout="multiline">
 							<MessageBarBody>
-								<MessageBarTitle>Partly done</MessageBarTitle>
+								<BarTitle>Partly done</BarTitle>
 								{result.succeeded} of {result.succeeded + result.failed} records
 								updated. {result.failed} failed.
 							</MessageBarBody>
@@ -400,7 +408,7 @@ export function SetStateDialog({
 					<>
 						<MessageBar intent="error" layout="multiline">
 							<MessageBarBody>
-								<MessageBarTitle>{verb} failed</MessageBarTitle>
+								<BarTitle>{verb} failed</BarTitle>
 								{error}
 							</MessageBarBody>
 						</MessageBar>
@@ -410,39 +418,49 @@ export function SetStateDialog({
 		}
 	};
 
+	/** Why the action can't run yet (#279) */
+	const runReason =
+		phase !== "confirm"
+			? "Loading the status options…"
+			: plan?.kind === "none"
+				? plan.reason
+				: !target
+					? "Choose a status reason"
+					: scope.reason;
+
 	const renderActions = () => {
 		switch (phase) {
 			case "loading":
 			case "confirm":
 				return (
 					<>
-						<Button appearance="secondary" onClick={handleClose}>
+						{/* The safe action is focused first (owner, #279) */}
+						<Button appearance="secondary" ref={cancelRef} onClick={handleClose}>
 							Cancel
 						</Button>
-						<Button
-							appearance="primary"
-							onClick={handleRun}
-							disabled={
-								phase !== "confirm" ||
-								!target ||
-								plan?.kind === "none" ||
-								!scopeConfirmed
-							}
-						>
-							{verb}
-						</Button>
+						{withReason(
+							<Button
+								appearance="primary"
+								onClick={handleRun}
+								disabledFocusable={!!runReason || !scope.confirmed}
+							>
+								{verb}
+							</Button>,
+							runReason,
+						)}
 					</>
 				);
 			case "running":
-				return (
-					<Button appearance="secondary" disabled>
+				return withReason(
+					<Button ref={runningRef} appearance="secondary" disabledFocusable>
 						Cancel
-					</Button>
+					</Button>,
+					"Wait for the change to finish",
 				);
 			case "done":
 			case "error":
 				return (
-					<Button appearance="primary" onClick={handleClose}>
+					<Button ref={closeRef} appearance="primary" onClick={handleClose}>
 						Close
 					</Button>
 				);

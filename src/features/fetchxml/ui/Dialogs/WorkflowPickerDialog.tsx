@@ -21,14 +21,17 @@ import {
 	tokens,
 	MessageBar,
 	MessageBarBody,
-	MessageBarTitle,
 } from "@fluentui/react-components";
+import { BarTitle } from "../../../../shared/components/BarTitle";
 import { Play20Regular, CheckmarkCircle20Regular, Warning20Regular } from "@fluentui/react-icons";
 import type { WorkflowInfo, WorkflowBatchProgress } from "../../api/pptbClient";
 import { throttleWaitMessage } from "../../api/throttleRetry";
 import { formatDataverseError } from "../../api/dataverseErrors";
 import { TargetScope } from "../../../../shared/components/TargetScope";
 import { UndoNote } from "../../../../shared/components/UndoNote";
+import { withReason } from "../../../../shared/components/WithReason";
+import { useTargetConfirmation } from "../../../../shared/hooks/useTargetConfirmation";
+import { useFocusWhen } from "../../../../shared/hooks/useFocusWhen";
 
 const useStyles = makeStyles({
 	content: {
@@ -142,7 +145,12 @@ export function WorkflowPickerDialog({
 	const [error, setError] = useState<string | null>(null);
 	const [progress, setProgress] = useState<WorkflowBatchProgress | null>(null);
 	// Type-to-confirm for Production or more than 100 records (#69)
-	const [scopeConfirmed, setScopeConfirmed] = useState(false);
+	const scope = useTargetConfirmation();
+	// Cancel first (owner, #279): after Fluent's own first focus, which a parent's effect follows
+	const cancelRef = useFocusWhen(open && (state === "loading" || state === "select"));
+	// Focus follows the buttons: the running one, then Close (#279)
+	const runningRef = useFocusWhen(state === "executing");
+	const closeRef = useFocusWhen(state === "complete" || state === "error");
 	const [result, setResult] = useState<{
 		succeeded: number;
 		failed: number;
@@ -266,7 +274,7 @@ export function WorkflowPickerDialog({
 				return (
 					<div className={styles.loadingState}>
 						<Spinner size="small" />
-						<Text>Loading available workflows...</Text>
+						<Text>Loading workflows…</Text>
 					</div>
 				);
 
@@ -290,7 +298,7 @@ export function WorkflowPickerDialog({
 							entityLogicalName={entityLogicalName}
 							entityDisplayName={entityDisplayName}
 							scope={{ kind: "records", count: recordCount }}
-							onConfirmationChange={setScopeConfirmed}
+							onConfirmationChange={scope.onConfirmationChange}
 						/>
 						<UndoNote undo="none">
 							There's no undo: whatever the workflow changes stays changed.
@@ -326,11 +334,15 @@ export function WorkflowPickerDialog({
 					<div className={styles.progressSection}>
 						<MessageBar intent="info">
 							<MessageBarBody>
-								<MessageBarTitle>Running workflow...</MessageBarTitle>
-								Executing <strong>{selectedWorkflow?.name}</strong> on {recordCount}{" "}
-								records
-								{progress &&
-									` (batch ${progress.batchesCompleted} of ${progress.totalBatches})`}
+								<BarTitle>Running the workflow…</BarTitle>
+								<strong>{selectedWorkflow?.name}</strong> on {recordCount}{" "}
+								{recordCount === 1 ? "record" : "records"}
+								{progress && (
+									<>
+										<br />
+										Batch {progress.batchesCompleted} of {progress.totalBatches}
+									</>
+								)}
 							</MessageBarBody>
 						</MessageBar>
 						{progress ? (
@@ -342,7 +354,7 @@ export function WorkflowPickerDialog({
 								/>
 								<div className={styles.progressStats}>
 									<Text size={200}>
-										{progress.completed} of {progress.total} completed (
+										{progress.completed} of {progress.total} (
 										{progress.succeeded} succeeded, {progress.failed} failed)
 									</Text>
 									{/* While Dataverse throttles, the wait instead of the estimate (#183) */}
@@ -369,7 +381,7 @@ export function WorkflowPickerDialog({
 								}}
 							>
 								<Spinner size="small" />
-								<Text>Starting workflow execution...</Text>
+								<Text>Starting the workflow…</Text>
 							</div>
 						)}
 					</div>
@@ -400,7 +412,7 @@ export function WorkflowPickerDialog({
 								{result.errors.length > 0 && (
 									<MessageBar intent="error">
 										<MessageBarBody>
-											<MessageBarTitle>Errors:</MessageBarTitle>
+											<BarTitle>Errors:</BarTitle>
 											{result.errors.slice(0, 5).map((err, i) => (
 												<Text key={i} size={200} block>
 													{err}
@@ -408,7 +420,7 @@ export function WorkflowPickerDialog({
 											))}
 											{result.errors.length > 5 && (
 												<Text size={200}>
-													...and {result.errors.length - 5} more
+													…and {result.errors.length - 5} more
 												</Text>
 											)}
 										</MessageBarBody>
@@ -423,7 +435,7 @@ export function WorkflowPickerDialog({
 				return (
 					<MessageBar intent="error">
 						<MessageBarBody>
-							<MessageBarTitle>Error</MessageBarTitle>
+							<BarTitle>Error</BarTitle>
 							{error}
 						</MessageBarBody>
 					</MessageBar>
@@ -431,45 +443,52 @@ export function WorkflowPickerDialog({
 		}
 	};
 
+	/** Why Run workflow can't be pressed yet (#279) */
+	const runReason =
+		state === "loading"
+			? "Loading workflows…"
+			: workflows.length === 0
+				? "There are no workflows to run"
+				: !selectedWorkflowId
+					? "Choose a workflow"
+					: scope.reason;
+
 	const renderActions = () => {
 		switch (state) {
 			case "loading":
-				return (
-					<Button appearance="secondary" onClick={handleClose}>
-						Cancel
-					</Button>
-				);
-
 			case "select":
 				return (
 					<>
-						<Button appearance="secondary" onClick={handleClose}>
+						{/* The safe action is focused first (owner, #279); the same buttons while loading */}
+						<Button appearance="secondary" ref={cancelRef} onClick={handleClose}>
 							Cancel
 						</Button>
-						<Button
-							appearance="primary"
-							icon={<Play20Regular />}
-							onClick={handleExecute}
-							disabled={
-								!selectedWorkflowId || workflows.length === 0 || !scopeConfirmed
-							}
-						>
-							Run workflow
-						</Button>
+						{withReason(
+							<Button
+								appearance="primary"
+								icon={<Play20Regular />}
+								onClick={handleExecute}
+								disabledFocusable={!!runReason || !scope.confirmed}
+							>
+								Run workflow
+							</Button>,
+							runReason,
+						)}
 					</>
 				);
 
 			case "executing":
-				return (
-					<Button appearance="secondary" disabled>
-						Running...
-					</Button>
+				return withReason(
+					<Button ref={runningRef} appearance="secondary" disabledFocusable>
+						Running…
+					</Button>,
+					"Wait for the workflow to finish",
 				);
 
 			case "complete":
 			case "error":
 				return (
-					<Button appearance="primary" onClick={handleClose}>
+					<Button ref={closeRef} appearance="primary" onClick={handleClose}>
 						Close
 					</Button>
 				);

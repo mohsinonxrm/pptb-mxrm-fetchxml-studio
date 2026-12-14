@@ -14,6 +14,7 @@ import {
 	useRef,
 	forwardRef,
 	useImperativeHandle,
+	useId,
 } from "react";
 import {
 	createTableColumn,
@@ -36,11 +37,6 @@ import {
 	TagGroup,
 	Tag,
 	SearchBox,
-	Toaster,
-	Toast,
-	ToastTitle,
-	useToastController,
-	useId,
 	type PositioningVirtualElement,
 } from "@fluentui/react-components";
 import {
@@ -104,11 +100,12 @@ import {
 	rawText,
 	rowCountLabel,
 	rowsToTsv,
-	writeClipboard,
 	type CopyColumn,
 	type CopyValueMode,
 } from "./copyResults";
 import { debugLog } from "../../../../shared/utils/debug";
+import { useCopy } from "../../../../shared/feedback/useCopy";
+import { withReason } from "../../../../shared/components/WithReason";
 
 /** Sort change event data passed to parent */
 export interface SortChangeData {
@@ -261,6 +258,11 @@ const useStyles = makeStyles({
 		width: "240px",
 		flexShrink: 1,
 	},
+	// The filter popover's title is its heading (#279)
+	filterTitle: {
+		margin: 0,
+		fontSize: tokens.fontSizeBase300,
+	},
 	filterSurface: {
 		display: "flex",
 		flexDirection: "column",
@@ -388,6 +390,7 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 	ref,
 ) {
 	const styles = useStyles();
+	const filterTitleId = useId();
 	// One density for the grid and the tree (#228)
 	const density = normalizeGridDensity(displaySettings?.gridDensity);
 	const { targetDocument } = useFluent();
@@ -466,6 +469,32 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 		}
 		return map;
 	}, [fetchQuery]);
+
+	/**
+	 * aria-sort for a column header (#186): only the query's first order is announced, as ARIA asks
+	 * for one sorted header at a time; the arrows still show every order. Others say "none".
+	 */
+	const primarySort = useMemo(() => {
+		const first = fetchQuery?.entity
+			? sortedColumns(fetchQuery).entries().next().value
+			: undefined;
+		return first ? { key: first[0], direction: first[1] } : null;
+	}, [fetchQuery]);
+	const ariaSortOf = (columnId: string): "ascending" | "descending" | "none" => {
+		if (!primarySort) return "none";
+		const sort = sortStateMap.get(columnId) ?? sortStateMap.get(queryKeyOf(columnId));
+		const isPrimary =
+			sort &&
+			[columnId, queryKeyOf(columnId)].some(
+				(k) => k === primarySort.key || k === rootLookupKey(primarySort.key),
+			);
+		return isPrimary ? primarySort.direction : "none";
+	};
+	/** A root lookup's result column, _name_value, for its order key */
+	const rootLookupKey = (key: string) => {
+		const column = fetchQuery ? resolveColumn(fetchQuery, key) : undefined;
+		return column?.isRoot && !column.attribute.alias ? `_${column.attribute.name}_value` : key;
+	};
 
 	// Unique, stable row IDs; selection is translated back to real record IDs (#59).
 	const rowIdentity = useMemo(
@@ -1068,8 +1097,6 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 	}, [search, visibleRows, selectedItems, getRowId, handleSelectionChange]);
 
 	// ---- Copy (#50) ----
-	const toasterId = useId("results-toaster");
-	const { dispatchToast } = useToastController(toasterId);
 	const [cellMenu, setCellMenu] = useState<CellMenuState>({ open: false });
 	/** The cell with keyboard focus, for Ctrl+C */
 	const focusedCellRef = useRef<{ item: Record<string, unknown>; columnId: string } | null>(null);
@@ -1084,20 +1111,8 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 		[result, selectedItems, getRowId],
 	);
 
-	const copy = useCallback(
-		async (text: string, what: string) => {
-			const ok = await writeClipboard(text);
-			dispatchToast(
-				<Toast>
-					<ToastTitle>
-						{ok ? `${what} copied` : "Couldn't copy to the clipboard"}
-					</ToastTitle>
-				</Toast>,
-				{ intent: ok ? "success" : "error", timeout: ok ? 2000 : 4000 },
-			);
-		},
-		[dispatchToast],
-	);
+	// "Copied {what}" or "Couldn't copy to the clipboard", in the app's Toaster (#277)
+	const copy = useCopy();
 
 	const copyRecords = useCallback(
 		(records: Record<string, unknown>[], mode: CopyValueMode) => {
@@ -1117,8 +1132,17 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 	);
 
 	const openCellMenu = useCallback(
-		(e: React.MouseEvent<HTMLElement>, item: Record<string, unknown>, columnId: string) => {
+		(
+			e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>,
+			item: Record<string, unknown>,
+			columnId: string,
+		) => {
 			e.preventDefault();
+			// Shift+F10 or the menu key on a focused cell (#186): at the cell
+			if (!("clientX" in e)) {
+				setCellMenu({ open: true, target: e.currentTarget, item, columnId });
+				return;
+			}
 			// Open at the mouse; the context menu key reports (0, 0), so open at the cell instead
 			const { clientX: x, clientY: y } = e;
 			const target: PositioningVirtualElement | HTMLElement =
@@ -1341,6 +1365,17 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 						onContextMenu={(e: React.MouseEvent<HTMLElement>) =>
 							openCellMenu(e, item, String(columnId))
 						}
+						onKeyDown={(e: React.KeyboardEvent<HTMLElement>) => {
+							// Shift+F10 or the menu key opens the cell menu, as right-click does (#186)
+							const menuKey =
+								e.key === "ContextMenu" ||
+								(e.key === "F10" &&
+									e.shiftKey &&
+									!e.ctrlKey &&
+									!e.altKey &&
+									!e.metaKey);
+							if (menuKey) openCellMenu(e, item, String(columnId));
+						}}
 						onFocus={() => {
 							focusedCellRef.current = { item, columnId: String(columnId) };
 						}}
@@ -1499,9 +1534,7 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 	}
 
 	if (!result) {
-		return withFilterBar(
-			<div className={styles.emptyState}>Click Execute to run the query</div>,
-		);
+		return withFilterBar(<div className={styles.emptyState}>Select Run to see results</div>);
 	}
 
 	if (result.rows.length === 0) {
@@ -1526,7 +1559,11 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 					<GridDensityContext.Provider value={density}>
 						<SearchHighlightContext.Provider value={search}>
 							<DataGrid
-								aria-label={result?.entityLogicalName ?? "Results"}
+								aria-label={
+									result?.entityLogicalName
+										? `Results: ${result.entityLogicalName}`
+										: "Results"
+								}
 								size={density}
 								items={visibleRows}
 								columns={columns}
@@ -1558,8 +1595,13 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 											maxHeight: HEADER_HEIGHT[density],
 										}}
 									>
-										{({ renderHeaderCell }) => (
-											<DataGridHeaderCell className={styles.headerCell}>
+										{({ renderHeaderCell, columnId }) => (
+											<DataGridHeaderCell
+												className={styles.headerCell}
+												// The query's sort, for screen readers (#186); Fluent's own sort
+												// state is the sentinel above, so it would say "none" for every column
+												aria-sort={ariaSortOf(String(columnId))}
+											>
 												{renderHeaderCell()}
 											</DataGridHeaderCell>
 										)}
@@ -1592,9 +1634,9 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 						{isLoadingMore &&
 							(throttleWaitSeconds
 								? ` (${throttleWaitMessage(throttleWaitSeconds)})`
-								: " (loading more...)")}
+								: " (loading more…)")}
 						{result.executionTimeMs !== undefined &&
-							` | Executed in ${result.executionTimeMs}ms`}
+							` | Ran in ${result.executionTimeMs}ms`}
 						{result.totalRecordCountLimitExceeded && result.entityLogicalName && (
 							<>
 								{" | "}
@@ -1668,12 +1710,16 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 							<MenuItem onClick={() => copyRecords([cellMenuContent.item], "shown")}>
 								Copy row
 							</MenuItem>
-							<MenuItem
-								disabled={selectedItems.size === 0}
-								onClick={() => copyRecords(selectedRecords(), "shown")}
-							>
-								Copy selected rows ({selectedItems.size})
-							</MenuItem>
+							{withReason(
+								<MenuItem
+									disabled={selectedItems.size === 0}
+									onClick={() => copyRecords(selectedRecords(), "shown")}
+								>
+									Copy selected rows ({selectedItems.size})
+								</MenuItem>,
+								selectedItems.size === 0 && "Select rows to copy them",
+								"after",
+							)}
 							<MenuItem
 								onClick={() =>
 									void copy(
@@ -1753,11 +1799,20 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 			>
 				<PopoverSurface
 					className={styles.filterSurface}
-					aria-label={filterFor ? `Filter by ${filterFor.header}` : undefined}
+					aria-labelledby={filterFor ? filterTitleId : undefined}
 				>
+					{filterFor && (
+						<Text
+							as="h2"
+							id={filterTitleId}
+							weight="semibold"
+							className={styles.filterTitle}
+						>
+							Filter by {filterFor.header}
+						</Text>
+					)}
 					{filterFor && draftCondition && fetchQuery && (
 						<>
-							<Text weight="semibold">Filter by {filterFor.header}</Text>
 							<ConditionEditor
 								columnFilter
 								node={draftCondition}
@@ -1774,19 +1829,21 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 							</Text>
 							<div className={styles.filterActions}>
 								<Button onClick={() => setFilterFor(null)}>Cancel</Button>
-								<Button
-									appearance="primary"
-									disabled={!hasRequiredValue(draftCondition)}
-									onClick={applyFilter}
-								>
-									Apply
-								</Button>
+								{withReason(
+									<Button
+										appearance="primary"
+										disabledFocusable={!hasRequiredValue(draftCondition)}
+										onClick={applyFilter}
+									>
+										Apply
+									</Button>,
+									!hasRequiredValue(draftCondition) && "Enter a value",
+								)}
 							</div>
 						</>
 					)}
 				</PopoverSurface>
 			</Popover>
-			<Toaster toasterId={toasterId} position="bottom-end" />
 		</div>
 	);
 });

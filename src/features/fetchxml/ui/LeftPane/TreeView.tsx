@@ -4,8 +4,10 @@
  */
 
 import {
+	Fragment,
 	useState,
 	useEffect,
+	useLayoutEffect,
 	useCallback,
 	useMemo,
 	useRef,
@@ -68,6 +70,7 @@ import {
 } from "../../model/treeLabels";
 import { debugLog, debugWarn } from "../../../../shared/utils/debug";
 import { SelectAttributesDialog } from "../Dialogs/SelectAttributesDialog";
+import { withReason } from "../../../../shared/components/WithReason";
 import { metadataCache } from "../../state/cache";
 import type { AttributeMetadata } from "../../api/pptbClient";
 import {
@@ -79,6 +82,7 @@ import {
 } from "../../model/treeIcons";
 import { TreeNodeIcon } from "./TreeNodeIcon";
 import { loadEntityAttributes } from "../../api/dataverseMetadata";
+import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
 
 /**
  * Format a value for display, avoiding scientific notation for numbers
@@ -134,8 +138,30 @@ const useStyles = makeStyles({
 		"@media (forced-colors: active)": {
 			backgroundColor: "Highlight",
 			color: "HighlightText",
+			// Hovering the selected row keeps the highlight (the hover token above becomes Canvas)
+			":hover": {
+				backgroundColor: "Highlight",
+				color: "HighlightText",
+			},
 			"::before": {
 				backgroundColor: "HighlightText",
+			},
+			// #361: forced colours paint a Canvas backplate behind text, in the text's own colour pair,
+			// so HighlightText on it vanished. The label opts out of the backplate and keeps
+			// HighlightText on Highlight. The opt-out is inherited, so everything inside the label (the
+			// "(no attributes)" hint has its own grey) takes HighlightText too.
+			"& .fui-TreeItemLayout__main, & .fui-TreeItemLayout__main *": {
+				forcedColorAdjust: "none",
+				color: "HighlightText",
+			},
+			// The chevron and the node icon too (a tinted icon sets its colour inline)
+			"& .fui-TreeItemLayout__expandIcon, & .fui-TreeItemLayout__iconBefore svg": {
+				color: "HighlightText !important",
+			},
+			// Add and Delete on the highlighted row. Only their colour: Fluent's own forced-colours
+			// hover and focus styles still draw their borders and the hovered icon.
+			"& .actions button": {
+				color: "HighlightText",
 			},
 		},
 	},
@@ -184,7 +210,8 @@ interface AddItem {
 	key: string;
 	label: string;
 	icon: ReactElement;
-	disabled?: boolean;
+	/** Why it can't be added here: the item is shown disabled, with this in its Tooltip (#279) */
+	disabledReason?: string;
 	onClick: () => void;
 }
 
@@ -321,6 +348,21 @@ export function TreeView({
 	const [openItems, setOpenItems] = useState<Set<NodeId>>(
 		new Set([fetchQuery.id, fetchQuery.entity.id]),
 	);
+	// The query and root entity nodes the user collapsed: a query that comes back (Undo, Redo) keeps
+	// them collapsed (#375 review)
+	const collapsedByUser = useRef<Set<NodeId>>(new Set());
+	// A query that replaces this one (Open view, Parse to tree, Change entity, the editor's sync) brings
+	// new node ids: open its root as a fresh launch does, so its columns, filters and orders show
+	// (#375). Edits in the tree keep the ids, so a root the user collapsed stays collapsed. Before paint,
+	// so the new root never shows a frame collapsed.
+	useLayoutEffect(() => {
+		const roots = [fetchQuery.id, fetchQuery.entity.id].filter(
+			(id) => !collapsedByUser.current.has(id),
+		);
+		setOpenItems((prev) =>
+			roots.every((id) => prev.has(id)) ? prev : new Set([...prev, ...roots]),
+		);
+	}, [fetchQuery.id, fetchQuery.entity.id]);
 
 	// The Add menus render in a portal inside the row, and React events bubble through portals: a
 	// menu click reached the row's onClick and re-selected the row, so the node the menu had just
@@ -481,14 +523,59 @@ export function TreeView({
 		// data.openItems is already the updated Set from Fluent UI
 		// Use it directly to respect user's expand/collapse actions
 		setOpenItems(data.openItems as Set<NodeId>);
+		// Remember a root the user collapsed (or opened again), for a query that comes back (#375)
+		const value = data.value as NodeId;
+		if (value === fetchQuery.id || value === fetchQuery.entity.id) {
+			if (data.open) collapsedByUser.current.delete(value);
+			else collapsedByUser.current.add(value);
+		}
 	};
 
 	// ============ ADD / DELETE (#24) ============
 
+	// After a delete, focus goes to the next row at the same level, else the parent (#186, owner
+	// decision Q1): the deleted row, or the button or menu that deleted it, is gone
+	const focusAfterDelete = useRef<NodeId | null>(null);
+	const rowElement = (id: NodeId) =>
+		treeRef.current?.querySelector<HTMLElement>(
+			`[role="treeitem"][data-fui-tree-item-value="${CSS.escape(id)}"]`,
+		) ?? null;
+	const removeNode = (id: NodeId) => {
+		const item = rowElement(id);
+		const level = item?.parentElement;
+		const siblings = [...(level?.children ?? [])].filter(
+			(el) => el.getAttribute("role") === "treeitem",
+		);
+		const next = item ? siblings[siblings.indexOf(item) + 1] : undefined;
+		const parent = level?.closest('[role="treeitem"]');
+		focusAfterDelete.current =
+			(next ?? parent)?.getAttribute("data-fui-tree-item-value") ?? null;
+		onRemoveNode(id);
+	};
+	useEffect(() => {
+		// This delete's target, taken now: a later change (an undo) cancels it rather than letting it
+		// land late on a row nobody asked for
+		const id = focusAfterDelete.current;
+		if (!id) return;
+		focusAfterDelete.current = null;
+		// Once the confirmation (if any) has closed and the tree has settled
+		let settled = 0;
+		let frame = requestAnimationFrame(function tick() {
+			settled = hasOpenPopup() ? 0 : settled + 1;
+			if (settled < 3) {
+				frame = requestAnimationFrame(tick);
+				return;
+			}
+			rowElement(id)?.focus();
+		});
+		return () => cancelAnimationFrame(frame);
+		// The tree changing (the delete landing) is what starts it
+	}, [fetchQuery]);
+
 	/** Delete a node; one with items inside asks first (#24) */
 	const requestDelete = (target: DeleteTarget) => {
 		if (target.descendants > 0) setPendingDelete(target);
-		else onRemoveNode(target.id);
+		else removeNode(target.id);
 	};
 
 	/** The Add items of an entity or link-entity, in the order of #24 */
@@ -498,40 +585,46 @@ export function TreeView({
 			entity.type === "entity" || !NON_RETURNING_LINK_TYPES.has(entity.linkType);
 		// Only one top-level filter per entity / link-entity
 		const hasFilter = entity.filters.length > 0;
+		const noAttributes = canHaveAttributes
+			? undefined
+			: `This ${entity.type === "link-entity" ? `"${entity.linkType}" ` : ""}link returns no attributes, so it can't have attributes or sorts`;
+		const oneFilter = hasFilter
+			? `This ${entity.type === "link-entity" ? "link-entity" : "entity"} already has a filter. Add conditions to it, or add a sub-filter`
+			: undefined;
 		return [
 			{
 				key: "all",
 				label: "All attributes",
 				icon: <ColumnTriple20Regular />,
-				disabled: !canHaveAttributes,
+				disabledReason: noAttributes,
 				onClick: () => onAddAllAttributes(entity.id),
 			},
 			{
 				key: "select",
 				label: "Select attributes…",
 				icon: <CheckboxChecked20Regular />,
-				disabled: !canHaveAttributes,
+				disabledReason: noAttributes,
 				onClick: () => void handleOpenSelectAttributes(entity),
 			},
 			{
 				key: "blank",
 				label: "Blank attribute",
 				icon: <TextAdd20Regular />,
-				disabled: !canHaveAttributes,
+				disabledReason: noAttributes,
 				onClick: () => onAddAttribute(entity.id),
 			},
 			{
 				key: "order",
 				label: "Order by",
 				icon: <ArrowSort20Regular />,
-				disabled: !canHaveAttributes,
+				disabledReason: noAttributes,
 				onClick: () => onAddOrder(entity.id),
 			},
 			{
 				key: "filter",
 				label: "Filter",
 				icon: <Filter20Regular />,
-				disabled: hasFilter,
+				disabledReason: oneFilter,
 				onClick: () => onAddFilter(entity.id),
 			},
 			{
@@ -566,14 +659,19 @@ export function TreeView({
 
 	const renderMenuItems = (items: AddItem[]) =>
 		items.map((item) => (
-			<MenuItem
-				key={item.key}
-				icon={item.icon}
-				disabled={item.disabled}
-				onClick={item.onClick}
-			>
-				{item.label}
-			</MenuItem>
+			<Fragment key={item.key}>
+				{withReason(
+					<MenuItem
+						icon={item.icon}
+						disabled={!!item.disabledReason}
+						onClick={item.onClick}
+					>
+						{item.label}
+					</MenuItem>,
+					item.disabledReason,
+					"after",
+				)}
+			</Fragment>
 		));
 
 	/** Opens the row's context menu at a point (right-click, Shift+F10 or the context-menu key) */
@@ -626,8 +724,26 @@ export function TreeView({
 					if (e.target !== e.currentTarget) return;
 					// Enter selects the focused node, like a click (#229). Fluent still toggles a branch on Enter.
 					if (e.key === "Enter") onNodeSelect(row.id);
+					// Delete removes it, as the row's Delete button does (#186, owner decision Q1). Only on
+					// the focused row, never while typing (WCAG 2.1.4).
+					if (
+						e.key === "Delete" &&
+						row.deleteTarget &&
+						!e.ctrlKey &&
+						!e.metaKey &&
+						!e.altKey &&
+						!e.shiftKey
+					) {
+						e.preventDefault();
+						// Held down, it would go on deleting the row focus moves to: once per press
+						if (!e.repeat) requestDelete(row.deleteTarget);
+						return;
+					}
 					if (!hasContextMenu) return;
-					if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+					if (
+						e.key === "ContextMenu" ||
+						(e.shiftKey && e.key === "F10" && !e.ctrlKey && !e.altKey && !e.metaKey)
+					) {
 						e.preventDefault();
 						const layout =
 							e.currentTarget.querySelector<HTMLElement>(
@@ -864,7 +980,7 @@ export function TreeView({
 	return (
 		<div ref={treeRef} className={styles.container}>
 			<Tree
-				aria-label="FetchXML Query Structure"
+				aria-label="Query tree"
 				size={size}
 				openItems={openItems}
 				onOpenChange={handleOpenChange}
@@ -930,7 +1046,7 @@ export function TreeView({
 							<Button
 								appearance="primary"
 								onClick={() => {
-									if (pendingDelete) onRemoveNode(pendingDelete.id);
+									if (pendingDelete) removeNode(pendingDelete.id);
 									setPendingDelete(null);
 								}}
 							>

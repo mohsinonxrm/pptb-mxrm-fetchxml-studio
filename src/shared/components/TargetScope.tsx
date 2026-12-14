@@ -15,11 +15,11 @@ import {
 	Input,
 	MessageBar,
 	MessageBarBody,
-	MessageBarTitle,
 	Text,
 	makeStyles,
 	tokens,
 } from "@fluentui/react-components";
+import { BarTitle } from "./BarTitle";
 import { getPrimaryConnection, type Connection } from "../../features/fetchxml/api/host";
 import { metadataCache } from "../../features/fetchxml/state/cache";
 import {
@@ -29,6 +29,8 @@ import {
 	requiresTypedConfirmation,
 	type TargetScopeKind,
 } from "./targetScopeRules";
+
+import { READING_CONNECTION } from "../hooks/useTargetConfirmation";
 
 const useStyles = makeStyles({
 	root: {
@@ -72,9 +74,10 @@ export interface TargetScopeProps {
 	scope: TargetScopeKind;
 	/**
 	 * Enables the type-to-confirm rule (requiresTypedConfirmation): called with whether the action
-	 * may run. False while the connection is being read. Omit to never ask.
+	 * may run, and why not (#279: the primary button's reason). False while the connection is being
+	 * read. Omit to never ask.
 	 */
-	onConfirmationChange?: (confirmed: boolean) => void;
+	onConfirmationChange?: (confirmed: boolean, reason?: string) => void;
 	disabled?: boolean;
 }
 
@@ -118,16 +121,26 @@ export function TargetScope({
 	const confirmed =
 		state.status === "ready" && (!askToType || isTypedConfirmation(typed, expected));
 
+	const reason = confirmed
+		? undefined
+		: state.status === "loading"
+			? READING_CONNECTION
+			: `Type ${expected} to confirm`;
 	useEffect(() => {
-		onConfirmationChange?.(confirmed);
-	}, [confirmed, onConfirmationChange]);
+		onConfirmationChange?.(confirmed, reason);
+	}, [confirmed, reason, onConfirmationChange]);
+	// Gone (the dialog closed): a dialog that opens again isn't confirmed until it reads again (#279)
+	useEffect(
+		() => () => onConfirmationChange?.(false, READING_CONNECTION),
+		[onConfirmationChange],
+	);
 
 	return (
 		<div className={styles.root}>
 			{isProduction && (
 				<MessageBar intent="warning">
 					<MessageBarBody>
-						<MessageBarTitle>Production environment</MessageBarTitle>
+						<BarTitle>Production environment</BarTitle>
 						This changes live data.
 					</MessageBarBody>
 				</MessageBar>
@@ -136,7 +149,7 @@ export function TargetScope({
 				<Text className={styles.label}>Environment</Text>
 				<div className={styles.value}>
 					{state.status === "loading" ? (
-						<Text>Reading the connection...</Text>
+						<Text>{READING_CONNECTION}</Text>
 					) : connection ? (
 						<>
 							<Text weight="semibold">{connection.name}</Text>

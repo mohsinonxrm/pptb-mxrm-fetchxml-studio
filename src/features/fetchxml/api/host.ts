@@ -2,7 +2,7 @@
  * PPTB host API adapter (#70): one place for feature detection and fallbacks, so FetchXML Studio
  * degrades gracefully on hosts that don't expose a newer API.
  *
- * Source for every API here: the @pptb/types 1.2.7 typings (toolboxAPI.d.ts, dataverseAPI.d.ts)
+ * Source for every API here: the @pptb/types 1.2.8 typings (toolboxAPI.d.ts, dataverseAPI.d.ts)
  * and README. https://docs.powerplatformtoolbox.com/tool-development/api-reference/toolbox-api
  */
 
@@ -123,6 +123,14 @@ export function holdClose(): () => void {
 			);
 		}
 	};
+}
+
+/**
+ * Whether FetchXML Studio is holding the host's close warning now (a Retrieve All, a delete…). The
+ * host then asks before it closes the tool, so a delivered Return FetchXML can leave it open (#363).
+ */
+export function isClosePrevented(): boolean {
+	return closeHolds > 0;
 }
 
 /** Runs an operation while holding the host's close warning (see holdClose). */

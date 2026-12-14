@@ -4,7 +4,7 @@
  * popover with the entity source, publishers, solutions and Advanced Find only; changes apply right
  * away. On first run without a scope, a teaching popover points at it.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
 	Button,
 	Caption1,
@@ -65,6 +65,10 @@ const useStyles = makeStyles({
 	},
 	tooltipDetail: {
 		whiteSpace: "pre-line",
+	},
+	// The popover's title is its heading (#279)
+	title: {
+		margin: 0,
 	},
 	surface: {
 		width: "380px",
@@ -134,6 +138,7 @@ export function ScopeChip(props: ScopeChipProps) {
 		onTipDismiss,
 	} = props;
 	const styles = useStyles();
+	const titleId = useId();
 	const [open, setOpen] = useState(false);
 	const [chip, setChip] = useState<HTMLElement | null>(null);
 
@@ -165,7 +170,8 @@ export function ScopeChip(props: ScopeChipProps) {
 		<Button
 			ref={setChip}
 			className={styles.chip}
-			appearance={text.configured ? "outline" : "primary"}
+			// Outline always: Run is the screen's one primary (owner decision 3 on #279)
+			appearance="outline"
 			size="small"
 			icon={<Filter20Regular />}
 			aria-label={text.ariaLabel}
@@ -196,8 +202,14 @@ export function ScopeChip(props: ScopeChipProps) {
 						{chipButton}
 					</Tooltip>
 				</PopoverTrigger>
-				<PopoverSurface className={styles.surface} aria-label="Entity scope">
-					<Text weight="semibold" size={400}>
+				<PopoverSurface className={styles.surface} aria-labelledby={titleId}>
+					<Text
+						as="h2"
+						id={titleId}
+						weight="semibold"
+						size={400}
+						className={styles.title}
+					>
 						Entity scope
 					</Text>
 					<ScopeEditor {...props} />
@@ -298,6 +310,14 @@ function ScopeEditor({
 	);
 	const selectedSolutions = solutions.filter((s) => selectedSolutionIds.includes(s.solutionid));
 	const needsPublisher = mode === "publisher-solution" && selectedPublisherIds.length === 0;
+	const modeHint =
+		[
+			!canUsePublisherSolution &&
+				"Publisher → solution needs prvReadPublisher and prvReadSolution.",
+			!canUseSolutionOnly && "Solution only needs prvReadSolution.",
+		]
+			.filter(Boolean)
+			.join(" ") || undefined;
 	const solutionOption = (s: Solution) => (
 		<TagPickerOption
 			key={s.solutionid}
@@ -311,37 +331,22 @@ function ScopeEditor({
 
 	return (
 		<>
-			<Field label="Show entities from">
+			{/* A disabled radio can't be reached by keyboard: the Field's hint says why (#279) */}
+			<Field label="Show entities from" hint={modeHint}>
 				<RadioGroup
 					value={mode}
 					onChange={(_, d) => onModeChange(d.value as EntityScopeMode)}
 				>
-					<Tooltip
-						content={
-							canUsePublisherSolution
-								? ""
-								: "Requires prvReadPublisher and prvReadSolution"
-						}
-						relationship="description"
-						positioning="before"
-					>
-						<Radio
-							value="publisher-solution"
-							label="Publisher → solution (default)"
-							disabled={!canUsePublisherSolution}
-						/>
-					</Tooltip>
-					<Tooltip
-						content={canUseSolutionOnly ? "" : "Requires prvReadSolution"}
-						relationship="description"
-						positioning="before"
-					>
-						<Radio
-							value="solution-only"
-							label="Solution only"
-							disabled={!canUseSolutionOnly}
-						/>
-					</Tooltip>
+					<Radio
+						value="publisher-solution"
+						label="Publisher → solution (default)"
+						disabled={!canUsePublisherSolution}
+					/>
+					<Radio
+						value="solution-only"
+						label="Solution only"
+						disabled={!canUseSolutionOnly}
+					/>
 					<Radio value="all" label="All entities" />
 				</RadioGroup>
 			</Field>

@@ -14,20 +14,26 @@ import {
 	makeStyles,
 	tokens,
 	Text,
-	Toolbar,
-	ToolbarButton,
 } from "@fluentui/react-components";
+import { OverflowToolbar, type BarCommand } from "../../../../shared/components/commandBar";
 import {
 	Dismiss24Regular,
 	ArrowUp20Regular,
 	ArrowDown20Regular,
 	Delete20Regular,
+	Add20Filled,
 	Add20Regular,
+	ArrowReset20Filled,
 	ArrowReset20Regular,
+	bundleIcon,
 	ReOrder16Regular,
 } from "@fluentui/react-icons";
 import type { LayoutColumn } from "../../model/layoutxml";
 import { mergeColumns } from "./mergeColumns";
+import { withReason } from "../../../../shared/components/WithReason";
+
+const AddIcon = bundleIcon(Add20Filled, Add20Regular);
+const ResetIcon = bundleIcon(ArrowReset20Filled, ArrowReset20Regular);
 
 const useStyles = makeStyles({
 	drawer: {
@@ -290,25 +296,34 @@ export function EditColumnsPanel({
 				</DrawerHeaderTitle>
 			</DrawerHeader>
 			<DrawerBody>
-				<Toolbar size="small">
-					<ToolbarButton
-						icon={<Add20Regular />}
-						onClick={onAddColumns}
-						aria-label="Add columns"
-						disabled={!!addColumnsDisabledReason}
-					>
-						Add columns
-					</ToolbarButton>
-					{onResetToDefault && (
-						<ToolbarButton
-							icon={<ArrowReset20Regular />}
-							onClick={onResetToDefault}
-							aria-label="Reset to default"
-						>
-							Reset to default
-						</ToolbarButton>
-					)}
-				</Toolbar>
+				{/* Add columns keeps its reason as text below too, where the drawer has room (#232) */}
+				<OverflowToolbar
+					ariaLabel="Column commands"
+					size="small"
+					commands={[
+						{
+							id: "add",
+							label: "Add columns",
+							icon: AddIcon,
+							kind: "button",
+							priority: 20,
+							disabledReason: addColumnsDisabledReason,
+							onClick: onAddColumns,
+						},
+						...(onResetToDefault
+							? [
+									{
+										id: "reset",
+										label: "Reset to default",
+										icon: ResetIcon,
+										kind: "button",
+										priority: 10,
+										onClick: onResetToDefault,
+									} satisfies BarCommand,
+								]
+							: []),
+					]}
+				/>
 
 				{addColumnsDisabledReason && (
 					<Text size={200} className={styles.hint}>
@@ -319,7 +334,9 @@ export function EditColumnsPanel({
 				{localColumns.length === 0 ? (
 					<div className={styles.emptyState}>
 						<Text>No columns selected</Text>
-						<Text size={200}>Click "Add columns" to add columns to the view</Text>
+						<Text size={200}>
+							Select <strong>Add columns</strong> to add columns to the view
+						</Text>
 					</div>
 				) : (
 					<div className={styles.columnList}>
@@ -356,30 +373,38 @@ export function EditColumnsPanel({
 										{column.displayName || column.name}
 									</span>
 									<div className={styles.columnActions}>
-										<Button
-											appearance="subtle"
-											size="small"
-											icon={<ArrowUp20Regular />}
-											disabled={index === 0}
-											onClick={(e) => {
-												e.stopPropagation();
-												moveColumn(index, "up");
-											}}
-											title="Move up"
-											aria-label="Move up"
-										/>
-										<Button
-											appearance="subtle"
-											size="small"
-											icon={<ArrowDown20Regular />}
-											disabled={index === localColumns.length - 1}
-											onClick={(e) => {
-												e.stopPropagation();
-												moveColumn(index, "down");
-											}}
-											title="Move down"
-											aria-label="Move down"
-										/>
+										{/* At the ends they stay focusable, so moving a column to the top keeps focus (#279) */}
+										{withReason(
+											<Button
+												appearance="subtle"
+												size="small"
+												icon={<ArrowUp20Regular />}
+												disabledFocusable={index === 0}
+												onClick={(e) => {
+													e.stopPropagation();
+													moveColumn(index, "up");
+												}}
+												aria-label="Move up"
+											/>,
+											index === 0 && "It's already the first column",
+										)}
+										{withReason(
+											<Button
+												appearance="subtle"
+												size="small"
+												icon={<ArrowDown20Regular />}
+												disabledFocusable={
+													index === localColumns.length - 1
+												}
+												onClick={(e) => {
+													e.stopPropagation();
+													moveColumn(index, "down");
+												}}
+												aria-label="Move down"
+											/>,
+											index === localColumns.length - 1 &&
+												"It's already the last column",
+										)}
 										<Button
 											appearance="subtle"
 											size="small"
@@ -409,13 +434,18 @@ export function EditColumnsPanel({
 					<Button appearance="secondary" onClick={onClose}>
 						Cancel
 					</Button>
-					<Button
-						appearance="primary"
-						onClick={handleApply}
-						disabled={columns.length > 0 && localColumns.length === 0}
-					>
-						Apply
-					</Button>
+					{withReason(
+						<Button
+							appearance="primary"
+							onClick={handleApply}
+							disabledFocusable={columns.length > 0 && localColumns.length === 0}
+						>
+							Apply
+						</Button>,
+						columns.length > 0 &&
+							localColumns.length === 0 &&
+							"Keep at least one column",
+					)}
 				</div>
 			</DrawerBody>
 		</OverlayDrawer>
