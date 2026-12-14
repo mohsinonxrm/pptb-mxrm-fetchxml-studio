@@ -430,14 +430,15 @@ describe("Save view: the default view changed since the view was loaded (#409)",
 			id: VIEW,
 			name: "Active contacts",
 		});
-		vi.mocked(api.isActiveDefaultView).mockResolvedValue(false);
+		vi.mocked(api.isActiveDefaultView).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 		const onSaveComplete = await save();
 		expect(dialogText()).toContain("This is the default view.");
 		expect(checkbox()?.checked).toBe(true);
 		expect(checkbox()?.disabled).toBe(true);
 		await click(button(/^Save/));
 		await flush(10);
-		expect(api.isActiveDefaultView).toHaveBeenCalledWith(VIEW);
+		expect(api.isActiveDefaultView).toHaveBeenCalledTimes(2);
+		expect(api.isActiveDefaultView).toHaveBeenLastCalledWith(VIEW);
 		expect(api.clearOtherDefaultPublicViews).not.toHaveBeenCalled();
 		expect(onSaveComplete).toHaveBeenCalledWith(
 			VIEW,
@@ -514,5 +515,99 @@ describe("Save view: the default view changed since the view was loaded (#409)",
 		expect(dialogText()).toContain(
 			'Replaces "Active accounts" as the default public view for Account.',
 		);
+	});
+
+	it("two defaults left by older versions: the loaded one shows as the default, and Save keeps it the only one (review)", async () => {
+		installHost();
+		// The entity-wide read happens to name the other default; the view's own record says it's one too
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue(OTHER_DEFAULT);
+		vi.mocked(api.isActiveDefaultView).mockResolvedValue(true);
+		const onSaveComplete = await save();
+		expect(dialogText()).toContain("This is the default view.");
+		expect(dialogText()).not.toContain("Replaces");
+		expect(checkbox()?.checked).toBe(true);
+		await click(button(/^Save/));
+		await flush(10);
+		expect(api.clearOtherDefaultPublicViews).toHaveBeenCalledWith("contact", VIEW);
+		expect(onSaveComplete).toHaveBeenCalledWith(
+			VIEW,
+			"system",
+			"Active contacts",
+			expect.objectContaining({ isDefault: true }),
+		);
+	});
+
+	it("ticking Set as default view on another public view makes it the default and clears the old one (review)", async () => {
+		installHost();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue(OTHER_DEFAULT);
+		vi.mocked(api.isActiveDefaultView).mockResolvedValue(false);
+		const onSaveComplete = vi.fn();
+		await render(
+			createElement(SaveViewDialog, {
+				...props(systemView({ isDefault: false })),
+				onSaveComplete,
+			}),
+		);
+		await flush(5);
+		expect(checkbox()?.checked).toBe(false);
+		await click(checkbox());
+		await click(button(/^Save/));
+		await flush(10);
+		expect(api.updateSavedQuery).toHaveBeenCalledWith(
+			VIEW,
+			expect.objectContaining({ isdefault: true }),
+		);
+		expect(api.clearOtherDefaultPublicViews).toHaveBeenCalledWith("contact", VIEW);
+		expect(onSaveComplete).toHaveBeenCalledWith(
+			VIEW,
+			"system",
+			"Active contacts",
+			expect.objectContaining({ isDefault: true }),
+		);
+	});
+
+	it("a tick made before the reads return is dropped when the view turns out to be the default (review)", async () => {
+		installHost();
+		const opening = deferred<boolean | undefined>();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue(OTHER_DEFAULT);
+		vi.mocked(api.isActiveDefaultView)
+			.mockReturnValueOnce(opening.promise)
+			.mockResolvedValueOnce(false);
+		await render(createElement(SaveViewDialog, props(systemView({ isDefault: false }))));
+		await flush(5);
+		await click(checkbox());
+		expect(checkbox()?.checked).toBe(true);
+		opening.resolve(true);
+		await flush(5);
+		expect(checkbox()?.disabled).toBe(true);
+		// No longer the default when Save writes: the dropped tick doesn't make it one
+		await click(button(/^Save/));
+		await flush(10);
+		expect(api.updateSavedQuery).toHaveBeenCalledWith(
+			VIEW,
+			expect.not.objectContaining({ isdefault: expect.anything() }),
+		);
+		expect(api.clearOtherDefaultPublicViews).not.toHaveBeenCalled();
+	});
+
+	it("Save as and personal views don't read the view's default record", async () => {
+		installHost();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue(OTHER_DEFAULT);
+		await render(
+			createElement(SaveViewDialog, { ...props(systemView()), mode: "saveAs" as const }),
+		);
+		await flush(5);
+		cleanup();
+		writeAccess.mockResolvedValue(true);
+		await render(
+			createElement(
+				SaveViewDialog,
+				props({ id: VIEW, type: "personal", name: "My contacts", ownerId: ME }),
+			),
+		);
+		await flush(5);
+		await click(button(/^Save/));
+		await flush(10);
+		expect(api.isActiveDefaultView).not.toHaveBeenCalled();
 	});
 });

@@ -360,6 +360,10 @@ export function SaveViewDialog({
 	const [currentDefaultView, setCurrentDefaultView] = useState<
 		{ id: string; name: string } | null | undefined
 	>(undefined);
+	// Whether the view being overwritten is an active default, read from its own record when the
+	// dialog opened (the same read Save makes); undefined until then or when it can't be read. The
+	// entity-wide read above can name another default when two were left by older versions (#409 review).
+	const [loadedIsDefaultNow, setLoadedIsDefaultNow] = useState<boolean | undefined>(undefined);
 
 	// Check if this is a "Save" to existing view
 	const isOverwriteRequest = mode === "save" && loadedView !== null;
@@ -379,15 +383,17 @@ export function SaveViewDialog({
 	const showDefaultOption =
 		!isOverwriteBlocked &&
 		(isOverwriteMode && loadedView ? canSetDefaultView(loadedView) : viewType === "system");
-	// Whether the view being overwritten is the default: from the read made when the dialog opened,
-	// since the loaded view's own value can be out of date (#409); until that read returns, or if it
-	// can't, the loaded value. Save checks again just before it writes.
+	// Whether the view being overwritten is the default: from the reads made when the dialog opened,
+	// since the loaded view's own value can be out of date (#409). Its own record first, then the
+	// entity's default; until they return, or if they can't, the loaded value. Save checks again
+	// just before it writes.
 	const isAlreadyDefault =
 		isOverwriteMode &&
 		loadedView !== null &&
-		(currentDefaultView === undefined
-			? loadedView.isDefault === true
-			: sameGuid(currentDefaultView?.id, loadedView.id));
+		(loadedIsDefaultNow ??
+			(currentDefaultView === undefined
+				? loadedView.isDefault === true
+				: sameGuid(currentDefaultView?.id, loadedView.id)));
 	// The view this save writes over: the loaded view only when overwriting it. Save as (or a copy)
 	// makes a new view, so a default that is the loaded view is still replaced, and the hint says so
 	// (#371).
@@ -478,15 +484,27 @@ export function SaveViewDialog({
 	// entity's default never shows while this one's is read (#409).
 	useEffect(() => {
 		setCurrentDefaultView(undefined);
+		setLoadedIsDefaultNow(undefined);
 		if (!open || !showDefaultOption || !entityLogicalName) return;
 		let active = true;
 		void getDefaultPublicView(entityLogicalName).then((view) => {
 			if (active) setCurrentDefaultView(view);
 		});
+		if (overwrittenViewId) {
+			void isActiveDefaultView(overwrittenViewId).then((isDefault) => {
+				if (active) setLoadedIsDefaultNow(isDefault);
+			});
+		}
 		return () => {
 			active = false;
 		};
-	}, [open, showDefaultOption, entityLogicalName]);
+	}, [open, showDefaultOption, entityLogicalName, overwrittenViewId]);
+
+	// A tick made before the reads returned can't be taken back once the view turns out to be the
+	// default (the box locks): drop it, so the dialog doesn't count it as an unsaved edit (#409 review)
+	useEffect(() => {
+		if (isAlreadyDefault) setMakeDefault(false);
+	}, [isAlreadyDefault]);
 
 	// Check privileges when dialog opens
 	useEffect(() => {
