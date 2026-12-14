@@ -1937,13 +1937,14 @@ export function getSolutionLabel(
 /**
  * The entity's default public view (savedquery isdefault, querytype 0), named in the "Set as
  * default view" hint (#142). There's one: "You can set only one active public view as the default
- * view" (verified live: one default per query type). Null when there's none or it can't be read.
+ * view" (verified live: one default per query type). Null when there's none; undefined when it
+ * can't be read, so a caller can fall back to what it already knew (#409).
  * https://learn.microsoft.com/power-apps/developer/model-driven-apps/customize-entity-views#set-a-public-view-as-the-default-view
  */
 export async function getDefaultPublicView(
 	entityLogicalName: string,
-): Promise<{ id: string; name: string } | null> {
-	if (!isDataverseAvailable()) return null;
+): Promise<{ id: string; name: string } | null | undefined> {
+	if (!isDataverseAvailable()) return undefined;
 	try {
 		const result = await window.dataverseAPI!.queryData(
 			`savedqueries?$select=savedqueryid,name&$filter=returnedtypecode eq '${odataString(entityLogicalName)}' and querytype eq 0 and isdefault eq true and statecode eq 0&$top=1`,
@@ -1952,7 +1953,26 @@ export async function getDefaultPublicView(
 		return view ? { id: view.savedqueryid as string, name: view.name as string } : null;
 	} catch (error) {
 		console.warn(`getDefaultPublicView(${entityLogicalName}) failed:`, error);
-		return null;
+		return undefined;
+	}
+}
+
+/**
+ * Whether a public system view is an active default view now, read from Dataverse (#409). Save view
+ * asks right before it overwrites a view, so a default changed elsewhere since the view was loaded
+ * (for example in Power Apps) is seen. Undefined when it can't be read.
+ */
+export async function isActiveDefaultView(viewId: string): Promise<boolean | undefined> {
+	if (!isDataverseAvailable() || !isGuid(viewId)) return undefined;
+	try {
+		// A single record: the response is the record itself, not a collection
+		const view = (await window.dataverseAPI!.queryData(
+			`savedqueries(${normalizeGuid(viewId)})?$select=isdefault,statecode`,
+		)) as unknown as Record<string, unknown>;
+		return view.isdefault === true && view.statecode === 0;
+	} catch (error) {
+		console.warn(`isActiveDefaultView(${viewId}) failed:`, error);
+		return undefined;
 	}
 }
 

@@ -5,11 +5,11 @@
 | Version | Supported |
 |---|---|
 | The current stable release (npm `latest`) | ✅ Fixes and security fixes |
-| The previous minor release | ✅ Critical and security fixes for 30 days after the next minor ships (npm `support-X.Y`) |
+| The previous minor release, when the next minor needs a newer Power Platform ToolBox | ✅ Critical and security fixes for 30 days after the next minor ships (npm `support-X.Y`) |
 | Betas (npm `beta`) | Fixed in the next beta |
 | Anything older | ❌ |
 
-**1.5.x** gets critical and security fixes until 2026-12-22, 30 days after 1.6.0 shipped, through `support/1.5` (npm `support-1.5`), which is created only if a fix is needed. **1.4.x** is no longer supported (ended 2026-11-07, and 1.4.6 is deprecated on npm). Use 1.6.0 or later, which needs Power Platform ToolBox 1.2.7. See [RELEASING.md](RELEASING.md) → *Supported versions*.
+**1.6.x** gets critical and security fixes until 2027-01-12, 30 days after 1.7.0 shipped, because 1.7 needs Power Platform ToolBox 1.2.8 where 1.6 needs 1.2.7. A fix would come through `support/1.6` (npm `support-1.6`), which is created only if one is needed. **1.5.x** keeps its window until 2026-12-22, through `support/1.5` (npm `support-1.5`). **1.4.x** is no longer supported (ended 2026-11-07, and 1.4.6 is deprecated on npm). Use 1.7.0 or later, which needs Power Platform ToolBox 1.2.8. See [RELEASING.md](RELEASING.md) → *Supported versions*.
 
 ## Reporting a Vulnerability
 

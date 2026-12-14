@@ -163,8 +163,11 @@ Before promoting a beta to `latest`:
 
 - **The current stable release** (`main`) gets fixes as hotfixes.
 - **The previous minor release** gets **critical and security fixes for 30 days** after
-  the next minor ships. FetchXML Studio 1.5 requires PPTB 1.2.7, so 1.4.x stays
-  available for users who can't update PPTB yet. When such a fix is needed, create
+  the next minor ships, **only when the next minor requires a newer PPTB** (the same rule as
+  Command Bar Studio and Dataverse Request Studio, adopted at 1.7.0). Otherwise users can always
+  update, and the previous minor is deprecated when the next one ships. FetchXML Studio 1.5
+  required PPTB 1.2.7, so 1.4.x stayed available for users who couldn't update PPTB yet. When
+  such a fix is needed, create
   `support/1.4` from the last `v1.4.*` tag
   (`git switch -c support/1.4 v1.4.2 && git push -u origin support/1.4`), PR the fix into
   it with the version, its CHANGELOG section and `npm run badges -- --support` (automatic when
@@ -172,6 +175,11 @@ Before promoting a beta to `latest`:
   `v1.4.4` there. When the support window ends, keep `support/1.4`, frozen: its releases'
   `readmeUrl` reads from it (#379). It publishes to the npm `support-1.4` tag, never `latest`,
   and isn't marked as the latest GitHub Release.
+- **1.5.x** keeps the window it got at 1.6.0, until 2026-12-22 (1.6.0 needed the same PPTB, so
+  under the rule above 1.5.x would end at 1.6.0; the window already promised stands).
+- **1.6.x gets a support window at 1.7.0** (2026-12-13, by the rule above): 1.7.0 needs PPTB
+  1.2.8, where 1.6 needs 1.2.7, so 1.6.x gets critical and security fixes until 2027-01-12, on
+  `support/1.6` if one is needed.
 - Older versions aren't supported. `SECURITY.md` lists the supported versions.
 
 ## Milestones and tracking
