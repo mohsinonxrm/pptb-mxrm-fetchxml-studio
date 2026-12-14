@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔧 Changed
+
+- **The scope chip is in the builder pane's bar, above the tree (#281).** The chip and **Collapse the builder pane** (or **Pin** in a peek) are now one toolbar, as in Dataverse Request Studio and Command Bar Studio: Tab reaches it once and the arrow keys move between the two. When the pane is too narrow for the chip's text, it becomes an icon-only chip that opens the same **Entity scope** popover; its tooltip and its screen reader name give the scope. Collapse never moves out of view. The empty "Query scope" section in Settings is gone (owner decision), and the rail shows nothing for scope: it's in the bar of the pane and the peek (owner decision).
+
+### 🏗️ Technical
+
+- **`BuilderPaneBar` (#281):** a Fluent `Toolbar` in `Overflow` with the scope chip and the pane's command. It uses `Overflow` directly rather than `OverflowToolbar` (#232), because the chip has two looks that share one popover and the first-run tip. The chip's popover is controlled and anchored to the visible look, with no `PopoverTrigger`; `aria-haspopup` and `aria-expanded` are set on both looks. `ScopeChip.test.ts` is the chip's first test file.
+
 ## [1.7.0] - 2026-12-13
 
 FetchXML Studio 1.7 is the first wave of the Fluent 2 overhaul (#276): an app bar with Run first and the loaded view's name, command bars that fit any width, notifications next to what they're about, Undo and Redo in the query builder, keyboard shortcuts, a builder pane you can collapse and resize from the keyboard, controls that say why they can't be used, and one wording throughout. It also fixes Save view's default-view handling, the tree after Open view, high contrast and the Entity picker's start-up, and updates DOMPurify in the editor. It was tested as 1.7.0-beta.1; its section below has the detail. **Power Platform ToolBox 1.2.8 or later is now required.**

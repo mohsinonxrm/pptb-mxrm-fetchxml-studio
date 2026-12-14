@@ -1,8 +1,8 @@
 /**
  * The scope chip (#227, variant A, shared with Dataverse Request Studio and Command Bar Studio):
- * one button above the entity picker that always shows the scope you're working in. It opens a
- * popover with the entity source, publishers, solutions and Advanced Find only; changes apply right
- * away. On first run without a scope, a teaching popover points at it.
+ * one button in the builder pane's bar, above the tree (#281), that always shows the scope you're
+ * working in. It opens a popover with the entity source, publishers, solutions and Advanced Find
+ * only; changes apply right away. On first run without a scope, a teaching popover points at it.
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
@@ -10,8 +10,8 @@ import {
 	Caption1,
 	Field,
 	Popover,
+	OverflowItem,
 	PopoverSurface,
-	PopoverTrigger,
 	Radio,
 	RadioGroup,
 	Switch,
@@ -33,6 +33,7 @@ import {
 	Tooltip,
 	makeStyles,
 	tokens,
+	useIsOverflowItemVisible,
 } from "@fluentui/react-components";
 import { ChevronDown16Regular, Filter20Regular, LockClosed16Regular } from "@fluentui/react-icons";
 import type { EntityScopeMode } from "../../model/displaySettings";
@@ -45,10 +46,15 @@ import {
 import type { Publisher, Solution } from "../../api/pptbClient";
 
 const useStyles = makeStyles({
-	chip: {
-		flex: "1 1 auto",
+	// The full chip's OverflowItem: as wide as its label, up to 420 px (#281)
+	chipSlot: {
+		display: "inline-flex",
 		minWidth: 0,
 		maxWidth: "420px",
+	},
+	chip: {
+		minWidth: 0,
+		maxWidth: "100%",
 		justifyContent: "flex-start",
 	},
 	chipLabel: {
@@ -98,6 +104,9 @@ const useStyles = makeStyles({
 	},
 });
 
+/** The full chip's id in the builder pane bar's Overflow (#281) */
+export const SCOPE_CHIP_OVERFLOW_ID = "scope";
+
 export const SCOPE_TIP_TITLE = "Choose where entities come from";
 export const SCOPE_TIP_BODY =
 	"Pick a publisher and one or more solutions to list their entities, or switch to All entities to see everything.";
@@ -127,6 +136,11 @@ export interface ScopeChipProps {
 	onTipDismiss: () => void;
 }
 
+/**
+ * The chip, inside the builder pane's bar (#281, BuilderPaneBar): the full chip is an OverflowItem;
+ * when the bar is too narrow for it, an icon-only chip takes its place. Both open one popover,
+ * anchored to whichever is shown, so its state (and the first-run tip) is the same for both.
+ */
 export function ScopeChip(props: ScopeChipProps) {
 	const {
 		mode,
@@ -140,7 +154,11 @@ export function ScopeChip(props: ScopeChipProps) {
 	const styles = useStyles();
 	const titleId = useId();
 	const [open, setOpen] = useState(false);
-	const [chip, setChip] = useState<HTMLElement | null>(null);
+	const fullVisible = useIsOverflowItemVisible(SCOPE_CHIP_OVERFLOW_ID);
+	const [fullChip, setFullChip] = useState<HTMLElement | null>(null);
+	const [iconChip, setIconChip] = useState<HTMLElement | null>(null);
+	// The look that's shown: the popover, the tip and focus after closing go to it
+	const anchor = fullVisible ? fullChip : iconChip;
 
 	const selectedPublishers = useMemo(
 		() => publishers.filter((p) => selectedPublisherIds.includes(p.publisherid)),
@@ -166,42 +184,73 @@ export function ScopeChip(props: ScopeChipProps) {
 		return () => observer.disconnect();
 	}, [text.label]);
 
-	const chipButton = (
-		<Button
-			ref={setChip}
-			className={styles.chip}
-			// Outline always: Run is the screen's one primary (owner decision 3 on #279)
-			appearance="outline"
-			size="small"
-			icon={<Filter20Regular />}
-			aria-label={text.ariaLabel}
-		>
-			<span ref={labelRef} className={styles.chipLabel}>
-				{text.label}
-			</span>
-			<ChevronDown16Regular className={styles.chevron} />
-		</Button>
-	);
+	// Back to the chip after Escape or Done (a popover without a trigger doesn't restore focus)
+	const focusAnchor = () => requestAnimationFrame(() => anchor?.focus());
+	// A popover attributes, as PopoverTrigger gave the chip before (#281)
+	const popupProps = {
+		"aria-haspopup": "dialog" as const,
+		"aria-expanded": open,
+		onClick: () => setOpen((o) => !o),
+	};
 
 	return (
 		<>
-			<Popover
-				open={open}
-				onOpenChange={(_, d) => setOpen(d.open)}
-				positioning="below-start"
-				trapFocus
-				withArrow
-			>
-				<PopoverTrigger disableButtonEnhancement>
+			<OverflowItem id={SCOPE_CHIP_OVERFLOW_ID} priority={100}>
+				<span className={styles.chipSlot}>
 					<Tooltip
 						content={<span className={styles.tooltipDetail}>{text.detail}</span>}
 						relationship="description"
 						visible={truncated && tooltipVisible && !open}
 						onVisibleChange={(_, d) => setTooltipVisible(d.visible)}
 					>
-						{chipButton}
+						<Button
+							ref={setFullChip}
+							className={styles.chip}
+							// Outline always: Run is the screen's one primary (owner decision 3 on #279)
+							appearance="outline"
+							size="small"
+							icon={<Filter20Regular />}
+							aria-label={text.ariaLabel}
+							{...popupProps}
+						>
+							<span ref={labelRef} className={styles.chipLabel}>
+								{text.label}
+							</span>
+							<ChevronDown16Regular className={styles.chevron} />
+						</Button>
 					</Tooltip>
-				</PopoverTrigger>
+				</span>
+			</OverflowItem>
+			{!fullVisible && (
+				<Tooltip content={text.ariaLabel} relationship="label">
+					<Button
+						ref={setIconChip}
+						appearance="outline"
+						size="small"
+						icon={<Filter20Regular />}
+						{...popupProps}
+					/>
+				</Tooltip>
+			)}
+
+			<Popover
+				open={open && !!anchor}
+				onOpenChange={(event, d) => {
+					// A click on the chip itself toggles it (its onClick), not this outside click
+					if (
+						!d.open &&
+						anchor &&
+						event?.target instanceof Node &&
+						anchor.contains(event.target)
+					)
+						return;
+					setOpen(d.open);
+					if (!d.open && event?.type === "keydown") focusAnchor();
+				}}
+				positioning={{ target: anchor, position: "below", align: "start" }}
+				trapFocus
+				withArrow
+			>
 				<PopoverSurface className={styles.surface} aria-labelledby={titleId}>
 					<Text
 						as="h2"
@@ -219,8 +268,7 @@ export function ScopeChip(props: ScopeChipProps) {
 							appearance="primary"
 							onClick={() => {
 								setOpen(false);
-								// Back to the chip, as Escape does (a programmatic close doesn't restore focus)
-								requestAnimationFrame(() => chip?.focus());
+								focusAnchor();
 							}}
 						>
 							Done
@@ -229,11 +277,11 @@ export function ScopeChip(props: ScopeChipProps) {
 				</PopoverSurface>
 			</Popover>
 
-			{chip && (
+			{anchor && (
 				<TeachingPopover
 					open={showTip && !open}
 					onOpenChange={(_, d) => !d.open && onTipDismiss()}
-					positioning={{ target: chip, position: "below", align: "start" }}
+					positioning={{ target: anchor, position: "below", align: "start" }}
 				>
 					<TeachingPopoverSurface style={{ maxWidth: 320 }}>
 						<TeachingPopoverHeader>Tip</TeachingPopoverHeader>

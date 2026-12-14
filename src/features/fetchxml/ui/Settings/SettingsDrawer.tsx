@@ -16,7 +16,6 @@ import {
 	Switch,
 	Dropdown,
 	Option,
-	Divider,
 	Radio,
 	RadioGroup,
 } from "@fluentui/react-components";
@@ -130,22 +129,9 @@ export function SettingsDrawer({ open, settings, onClose, onSettingsChange }: Se
 				</DrawerHeaderTitle>
 			</DrawerHeader>
 			<DrawerBody>
-				{/* ── Query Scope Section ──────────────────────────────── */}
-				<div className={styles.section}>
-					<Text as="h3" className={styles.sectionTitle}>
-						Query scope
-					</Text>
-
-					<Text className={styles.settingDescription} block>
-						Set where entities come from (publisher, solutions, all entities) and
-						Advanced Find only from the scope button above the entity picker.
-					</Text>
-				</div>
-
-				<Divider />
-
+				{/* Scope is set with the scope chip above the tree; Settings has no scope section (#281) */}
 				{/* ── Display Section ──────────────────────────────────── */}
-				<div className={styles.section} style={{ marginTop: tokens.spacingVerticalL }}>
+				<div className={styles.section}>
 					<Text as="h3" className={styles.sectionTitle}>
 						Display
 					</Text>

@@ -89,7 +89,9 @@ describe("app: headings and names", () => {
 				);
 			await app.waitFor(() => !!settingsDrawer());
 			const drawer = settingsDrawer()!;
-			expect(texts("h3", drawer)).toEqual(expect.arrayContaining(["Query scope", "Display"]));
+			expect(texts("h3", drawer)).toEqual(expect.arrayContaining(["Display"]));
+			// Scope is set with the chip above the tree: Settings has no scope section (#281)
+			expect(texts("h3", drawer)).not.toContain("Query scope");
 			expect(labelOf(drawer.querySelector('[role="switch"]'))).toBe("Use logical names");
 			const dropdown = [...drawer.querySelectorAll('[role="combobox"]')].find(
 				(c) => labelOf(c) === "Value display mode",
