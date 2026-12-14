@@ -124,6 +124,9 @@ export function EntityPicker({
 			onOpenChange={(_, data) => {
 				if (!data.open) setQuery(selectedText(value));
 			}}
+			// Below the field, as tall as the room there: with ~2,000 entities the list is taller than the
+			// window, and Fluent would otherwise move it beside the field (PPTB check)
+			positioning={{ position: "below", align: "start", autoSize: "height" }}
 			autoFocus={autoFocus}
 			defaultOpen={defaultOpen}
 		>
