@@ -57,6 +57,7 @@ import {
 	checkUserQueryWriteAccess,
 	getSolutionLabel,
 	getDefaultPublicView,
+	isActiveDefaultView,
 	whoAmI,
 	COMPONENT_TYPE_SAVEDQUERY,
 	type ValidatorIssue,
@@ -64,6 +65,7 @@ import {
 } from "../../api/pptbClient";
 import { formatDataverseError } from "../../api/dataverseErrors";
 import { holdClose } from "../../api/host";
+import { sameGuid } from "../../api/recordSearch";
 import { SolutionPicker } from "./SolutionPicker";
 import {
 	canOverwriteView,
@@ -353,10 +355,11 @@ export function SaveViewDialog({
 	const [makeDefault, setMakeDefault] = useState(false);
 	// The fields as the dialog opened, to tell edits apart (#264)
 	const [initialForm, setInitialForm] = useState<string | null>(null);
-	const [currentDefaultView, setCurrentDefaultView] = useState<{
-		id: string;
-		name: string;
-	} | null>(null);
+	// The entity's default public view as read when the dialog opened: null when there's none,
+	// undefined until it's read or when it can't be (#409)
+	const [currentDefaultView, setCurrentDefaultView] = useState<
+		{ id: string; name: string } | null | undefined
+	>(undefined);
 
 	// Check if this is a "Save" to existing view
 	const isOverwriteRequest = mode === "save" && loadedView !== null;
@@ -376,7 +379,15 @@ export function SaveViewDialog({
 	const showDefaultOption =
 		!isOverwriteBlocked &&
 		(isOverwriteMode && loadedView ? canSetDefaultView(loadedView) : viewType === "system");
-	const isAlreadyDefault = isOverwriteMode && loadedView?.isDefault === true;
+	// Whether the view being overwritten is the default: from the read made when the dialog opened,
+	// since the loaded view's own value can be out of date (#409); until that read returns, or if it
+	// can't, the loaded value. Save checks again just before it writes.
+	const isAlreadyDefault =
+		isOverwriteMode &&
+		loadedView !== null &&
+		(currentDefaultView === undefined
+			? loadedView.isDefault === true
+			: sameGuid(currentDefaultView?.id, loadedView.id));
 	// The view this save writes over: the loaded view only when overwriting it. Save as (or a copy)
 	// makes a new view, so a default that is the loaded view is still replaced, and the hint says so
 	// (#371).
@@ -396,7 +407,9 @@ export function SaveViewDialog({
 							name: loadedView.name,
 							description: loadedView.description ?? "",
 							viewType: loadedView.type,
-							makeDefault: loadedView.isDefault === true,
+							// The box shows a view that already is the default as ticked; this is only the
+							// user's request to make it the default, so a stale value can't send it (#409)
+							makeDefault: false,
 						}
 					: {
 							name: "",
@@ -461,8 +474,10 @@ export function SaveViewDialog({
 		};
 	}, [open, isManagedOverwrite, loadedView]);
 
-	// The current default public view, named in the hint (#142)
+	// The current default public view, named in the hint (#142). Forgotten each time, so another
+	// entity's default never shows while this one's is read (#409).
 	useEffect(() => {
+		setCurrentDefaultView(undefined);
 		if (!open || !showDefaultOption || !entityLogicalName) return;
 		let active = true;
 		void getDefaultPublicView(entityLogicalName).then((view) => {
@@ -669,7 +684,14 @@ export function SaveViewDialog({
 			// Set as default view: sent only to make a view the default. Only one active public view can
 			// be the default, but Dataverse doesn't clear the previous one, so it's cleared below (#307).
 			// https://learn.microsoft.com/power-apps/developer/model-driven-apps/customize-entity-views#set-a-public-view-as-the-default-view
-			const setAsDefault = showDefaultOption && makeDefault && !isAlreadyDefault;
+			// Overwriting a public view: is it the default now? Read again just before writing, so a
+			// default changed elsewhere since the dialog opened isn't cleared (#409, owner decision).
+			// If it can't be read, what the dialog showed.
+			let isDefaultNow = isAlreadyDefault;
+			if (viewType === "system" && isOverwriteMode && loadedView && showDefaultOption) {
+				isDefaultNow = (await isActiveDefaultView(loadedView.id)) ?? isAlreadyDefault;
+			}
+			const setAsDefault = showDefaultOption && makeDefault && !isDefaultNow;
 			let defaultsNotCleared: DefaultViewNotCleared[] = [];
 
 			if (viewType === "personal") {
@@ -704,7 +726,7 @@ export function SaveViewDialog({
 				// views are cleared (#307). Also when the view already was the default, which repairs two
 				// defaults left by earlier versions. A view that stays a default is reported, not a failed save.
 				const clearOtherDefaults = async (savedViewId: string) => {
-					if (!setAsDefault && !(isAlreadyDefault && showDefaultOption)) return;
+					if (!setAsDefault && !(isDefaultNow && showDefaultOption)) return;
 					try {
 						defaultsNotCleared = await clearOtherDefaultPublicViews(
 							entityLogicalName,
@@ -754,7 +776,7 @@ export function SaveViewDialog({
 
 			const details: SavedViewDetails = {
 				description: savedDescription || undefined,
-				isDefault: viewType === "system" ? setAsDefault || isAlreadyDefault : undefined,
+				isDefault: viewType === "system" ? setAsDefault || isDefaultNow : undefined,
 				published: viewType === "system" ? shouldPublish : undefined,
 				ownerId:
 					viewType === "personal" && !(isOverwriteMode && loadedView)
@@ -1056,14 +1078,19 @@ export function SaveViewDialog({
 											isAlreadyDefault
 												? "This is the default view. To change the default, set another public view as default."
 												: currentDefaultView &&
-													  currentDefaultView.id !== overwrittenViewId
+													  !sameGuid(
+															currentDefaultView.id,
+															overwrittenViewId,
+													  )
 													? `Replaces "${currentDefaultView.name}" as the default public view for ${entityDisplayName || entityLogicalName}.`
 													: undefined
 										}
 									>
 										<Checkbox
 											label="Set as default view"
-											checked={makeDefault}
+											// Ticked for the view that is the default now; only the user's own tick makes a
+											// view the default (#409)
+											checked={makeDefault || isAlreadyDefault}
 											disabled={formLocked || isAlreadyDefault}
 											onChange={(_, data) =>
 												setMakeDefault(data.checked === true)

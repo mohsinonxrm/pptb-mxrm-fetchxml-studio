@@ -37,6 +37,8 @@ vi.mock("../../api/pptbClient", async (importOriginal) => ({
 	validateFetchXmlExpression: vi.fn(async () => ({ ValidationResults: { Messages: [] } })),
 	getUnmanagedSolutions: vi.fn(async () => []),
 	getDefaultPublicView: vi.fn(async () => null),
+	// Undefined: couldn't be read, so Save goes by what the dialog showed (#409)
+	isActiveDefaultView: vi.fn(async () => undefined),
 	getSolutionLabel: vi.fn(async () => null),
 	validateSavedQuery: vi.fn(async () => undefined),
 	updateSavedQuery: vi.fn(async () => undefined),
@@ -160,6 +162,13 @@ describe("Save view: overwriting your own view (#69)", () => {
 describe("Save view: a default view that couldn't be cleared (#307, #277)", () => {
 	it("is a warning toast that stays, not a host notification; the view is reported unpublished", async () => {
 		const host = installHost({ connection: { name: "CRM279420" } });
+		// The view is the default when the dialog opens and when Save writes (#409)
+		const { getDefaultPublicView, isActiveDefaultView } = await import("../../api/pptbClient");
+		vi.mocked(getDefaultPublicView).mockResolvedValueOnce({
+			id: VIEW,
+			name: "Active contacts",
+		});
+		vi.mocked(isActiveDefaultView).mockResolvedValueOnce(true);
 		const onSaveComplete = vi.fn();
 		await render(
 			createElement(SaveViewDialog, {
@@ -341,6 +350,169 @@ describe("Save view: replacing the default public view (#371)", () => {
 		await flush(5);
 		expect(hint()).toContain(
 			'Replaces "Active contacts" as the default public view for Contact.',
+		);
+	});
+});
+
+describe("Save view: the default view changed since the view was loaded (#409)", () => {
+	const OTHER_DEFAULT = {
+		id: "66666666-6666-6666-6666-666666666666",
+		name: "My active contacts",
+	};
+	const systemView = (extra: Record<string, unknown> = {}) => ({
+		id: VIEW,
+		type: "system" as const,
+		name: "Active contacts",
+		queryType: 0,
+		isCustomizable: true,
+		isManaged: false,
+		isDefault: true,
+		...extra,
+	});
+	const checkbox = () =>
+		[...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((c) =>
+			c.closest(".fui-Checkbox")?.textContent?.includes("Set as default view"),
+		);
+	let api: typeof import("../../api/pptbClient");
+
+	beforeEach(async () => {
+		api = await import("../../api/pptbClient");
+		vi.mocked(api.getDefaultPublicView).mockReset();
+		vi.mocked(api.isActiveDefaultView).mockReset();
+		vi.mocked(api.clearOtherDefaultPublicViews).mockReset();
+		vi.mocked(api.clearOtherDefaultPublicViews).mockResolvedValue([]);
+		vi.mocked(api.updateSavedQuery).mockClear();
+	});
+
+	const save = async (onSaveComplete = vi.fn()) => {
+		await render(createElement(SaveViewDialog, { ...props(systemView()), onSaveComplete }));
+		await flush(5);
+		return onSaveComplete;
+	};
+
+	it("a view loaded as the default, that isn't any more, isn't shown as the default", async () => {
+		installHost();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue(OTHER_DEFAULT);
+		await save();
+		expect(dialogText()).not.toContain("This is the default view.");
+		expect(dialogText()).toContain(
+			'Replaces "My active contacts" as the default public view for Contact.',
+		);
+		expect(checkbox()?.disabled).toBe(false);
+		// Not ticked from the stale value: Save would make it the default again and clear the real one
+		expect(checkbox()?.checked).toBe(false);
+	});
+
+	it("overwriting it leaves the other default alone, and doesn't report it as the default", async () => {
+		installHost();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue(OTHER_DEFAULT);
+		vi.mocked(api.isActiveDefaultView).mockResolvedValue(false);
+		const onSaveComplete = await save();
+		await click(button(/^Save/));
+		await flush(10);
+		expect(api.clearOtherDefaultPublicViews).not.toHaveBeenCalled();
+		expect(api.updateSavedQuery).toHaveBeenCalledWith(
+			VIEW,
+			expect.not.objectContaining({ isdefault: expect.anything() }),
+		);
+		expect(onSaveComplete).toHaveBeenCalledWith(
+			VIEW,
+			"system",
+			"Active contacts",
+			expect.objectContaining({ isDefault: false }),
+		);
+	});
+
+	it("checks again at Save: a default changed while the dialog was open isn't cleared", async () => {
+		installHost();
+		// The default when the dialog opened, not any more when Save writes
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue({
+			id: VIEW,
+			name: "Active contacts",
+		});
+		vi.mocked(api.isActiveDefaultView).mockResolvedValue(false);
+		const onSaveComplete = await save();
+		expect(dialogText()).toContain("This is the default view.");
+		expect(checkbox()?.checked).toBe(true);
+		expect(checkbox()?.disabled).toBe(true);
+		await click(button(/^Save/));
+		await flush(10);
+		expect(api.isActiveDefaultView).toHaveBeenCalledWith(VIEW);
+		expect(api.clearOtherDefaultPublicViews).not.toHaveBeenCalled();
+		expect(onSaveComplete).toHaveBeenCalledWith(
+			VIEW,
+			"system",
+			"Active contacts",
+			expect.objectContaining({ isDefault: false }),
+		);
+	});
+
+	it("still the default at Save: other defaults are cleared, as before (#307)", async () => {
+		installHost();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue({
+			id: VIEW,
+			name: "Active contacts",
+		});
+		vi.mocked(api.isActiveDefaultView).mockResolvedValue(true);
+		const onSaveComplete = await save();
+		await click(button(/^Save/));
+		await flush(10);
+		expect(api.clearOtherDefaultPublicViews).toHaveBeenCalledWith("contact", VIEW);
+		expect(onSaveComplete).toHaveBeenCalledWith(
+			VIEW,
+			"system",
+			"Active contacts",
+			expect.objectContaining({ isDefault: true }),
+		);
+	});
+
+	it("when neither read works, Save goes by the loaded view, as before", async () => {
+		installHost();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue(undefined);
+		vi.mocked(api.isActiveDefaultView).mockResolvedValue(undefined);
+		await save();
+		expect(dialogText()).toContain("This is the default view.");
+		await click(button(/^Save/));
+		await flush(10);
+		expect(api.clearOtherDefaultPublicViews).toHaveBeenCalledWith("contact", VIEW);
+	});
+
+	it("the same id with braces or in upper case is the same view", async () => {
+		installHost();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValue({
+			id: `{${VIEW.toUpperCase()}}`,
+			name: "Active contacts",
+		});
+		await save();
+		expect(dialogText()).toContain("This is the default view.");
+		expect(dialogText()).not.toContain("Replaces");
+	});
+
+	it("reopened for another entity, the previous entity's default isn't shown while it reads", async () => {
+		installHost();
+		vi.mocked(api.getDefaultPublicView).mockResolvedValueOnce(OTHER_DEFAULT);
+		const other = "77777777-7777-7777-7777-777777777777";
+		const view = systemView({ id: other, name: "Inactive contacts", isDefault: false });
+		await render(createElement(SaveViewDialog, props(view)));
+		await flush(5);
+		expect(dialogText()).toContain('Replaces "My active contacts"');
+		await render(createElement(SaveViewDialog, { ...props(view), open: false }));
+		await flush(5);
+		const pending = deferred<{ id: string; name: string } | null | undefined>();
+		vi.mocked(api.getDefaultPublicView).mockReturnValueOnce(pending.promise);
+		await render(
+			createElement(SaveViewDialog, {
+				...props(view),
+				entityLogicalName: "account",
+				entityDisplayName: "Account",
+			}),
+		);
+		await flush(5);
+		expect(dialogText()).not.toContain("My active contacts");
+		pending.resolve({ id: "88888888-8888-8888-8888-888888888888", name: "Active accounts" });
+		await flush(5);
+		expect(dialogText()).toContain(
+			'Replaces "Active accounts" as the default public view for Account.',
 		);
 	});
 });

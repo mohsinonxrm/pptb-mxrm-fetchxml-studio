@@ -53,3 +53,7 @@ export const isGuid = (value: string): boolean => GUID.test(value.trim());
 
 /** The GUID without braces or surrounding spaces. */
 export const normalizeGuid = (value: string): string => value.trim().replace(/^\{|\}$/g, "");
+
+/** Whether two ids name the same record: braces, spaces and case don't count (#409). */
+export const sameGuid = (a: string | null | undefined, b: string | null | undefined): boolean =>
+	!!a && !!b && normalizeGuid(a).toLowerCase() === normalizeGuid(b).toLowerCase();

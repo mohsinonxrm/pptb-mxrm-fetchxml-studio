@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔧 Fixed
+
+- **Saving a view that's no longer the default doesn't leave the entity without one (#409).** Save view took "is this the default?" from the view as it was loaded. When another view had become the default since, for example in Power Apps, overwriting the old one cleared the new default, so the entity had none, while FetchXML Studio said the saved view was the default. The dialog now reads the entity's default when it opens, and Save checks again right before it writes (owner decision), so only a view that is the default now, or that you tick **Set as default view** for, clears the others. **Set as default view** is ticked only for the view that is the default now, not from the loaded value. The default view named in the hint is forgotten when the dialog closes, so another entity's never shows, and view IDs match whatever their braces or case.
+
 ## [1.7.0-beta.1] - 2026-11-26
 
 ### ⚠️ Requires Power Platform ToolBox 1.2.8

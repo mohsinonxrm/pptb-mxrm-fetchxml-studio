@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearOtherDefaultPublicViews } from "./pptbClient";
+import {
+	clearOtherDefaultPublicViews,
+	getDefaultPublicView,
+	isActiveDefaultView,
+} from "./pptbClient";
 
 // #307: only one active public view can be the default, but Dataverse doesn't clear the previous
 // default when another view is created or updated with isdefault (verified on a sandbox,
@@ -73,5 +77,36 @@ describe("clearOtherDefaultPublicViews (#307)", () => {
 		await expect(
 			clearOtherDefaultPublicViews("territory", "not-a-guid) or (1 eq 1"),
 		).rejects.toThrow(/Not a view ID/);
+	});
+});
+
+describe("Reading the default public view (#409)", () => {
+	it("isActiveDefaultView reads the view itself: an active default, or not", async () => {
+		api.queryData.mockResolvedValueOnce({ isdefault: true, statecode: 0 });
+		expect(await isActiveDefaultView(`{${NEW_VIEW.toUpperCase()}}`)).toBe(true);
+		expect(api.queryData.mock.calls[0][0]).toBe(
+			`savedqueries(${NEW_VIEW.toUpperCase()})?$select=isdefault,statecode`,
+		);
+		api.queryData.mockResolvedValueOnce({ isdefault: false, statecode: 0 });
+		expect(await isActiveDefaultView(NEW_VIEW)).toBe(false);
+		// A default that's been deactivated isn't the default
+		api.queryData.mockResolvedValueOnce({ isdefault: true, statecode: 1 });
+		expect(await isActiveDefaultView(NEW_VIEW)).toBe(false);
+	});
+
+	it("says it doesn't know (undefined) when the view can't be read, or the ID isn't one", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		api.queryData.mockRejectedValueOnce(new Error("HTTP 403"));
+		expect(await isActiveDefaultView(NEW_VIEW)).toBeUndefined();
+		expect(await isActiveDefaultView("not-a-guid) or (1 eq 1")).toBeUndefined();
+		expect(api.queryData).toHaveBeenCalledTimes(1);
+	});
+
+	it("getDefaultPublicView: null when there's none, undefined when it can't be read", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		api.queryData.mockResolvedValueOnce({ value: [] });
+		expect(await getDefaultPublicView("territory")).toBeNull();
+		api.queryData.mockRejectedValueOnce(new Error("HTTP 500"));
+		expect(await getDefaultPublicView("territory")).toBeUndefined();
 	});
 });
