@@ -14,7 +14,11 @@ import {
 	render,
 	typeInto,
 } from "../../../../shared/testing/ui";
-import { EntityScopeContextProvider, type EntityScopeValue } from "../../state/entityScopeContext";
+import {
+	EntityScopeContextProvider,
+	entityPickerHint,
+	type EntityScopeValue,
+} from "../../state/entityScopeContext";
 import { EntityPicker } from "./EntityPicker";
 import type { EntityMetadata } from "../../api/pptbClient";
 import { rootHasContent } from "../../../../app/hooks/useChangeEntity";
@@ -68,9 +72,9 @@ describe("the entity picker (#280)", () => {
 		await click(input());
 		await flush(3);
 		expect(options()).toEqual([
-			"Accountaccount · accounts",
-			"Contactcontact · contacts",
-			"Projectcr8a1_project · cr8a1_projects",
+			"Account account · accounts",
+			"Contact contact · contacts",
+			"Project cr8a1_project · cr8a1_projects",
 		]);
 	});
 
@@ -81,10 +85,10 @@ describe("the entity picker (#280)", () => {
 		await click(input());
 		await typeInto(input(), "projects");
 		await flush(3);
-		expect(options()).toEqual(["Projectcr8a1_project · cr8a1_projects"]);
+		expect(options()).toEqual(["Project cr8a1_project · cr8a1_projects"]);
 		await typeInto(input(), "CONT");
 		await flush(3);
-		expect(options()).toEqual(["Contactcontact · contacts"]);
+		expect(options()).toEqual(["Contact contact · contacts"]);
 	});
 
 	it("shows the query's entity by display name, and an entity outside the scope by logical name (#57)", async () => {
@@ -131,6 +135,20 @@ describe("the entity picker (#280)", () => {
 		await click(input());
 		await flush(3);
 		expect(options()).toEqual(["Not connected"]);
+	});
+});
+
+describe("a list that couldn't load (#280 review)", () => {
+	it("says so in the list and in the hint, instead of 'No entities found'", async () => {
+		installHost();
+		await show(null, vi.fn(), { entities: [], entitiesError: "HTTP 403" });
+		await flush(5);
+		await click(input());
+		await flush(3);
+		expect(options()).toEqual(["Couldn't load the entities"]);
+		expect(entityPickerHint(scope({ entities: [], entitiesError: "HTTP 403" }))).toBe(
+			"Couldn't load the entities: HTTP 403",
+		);
 	});
 });
 

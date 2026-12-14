@@ -241,6 +241,11 @@ interface RowSpec {
 	caption?: string;
 	/** A row command before Add (the root entity's Change entity…, #280) */
 	extraAction?: ReactNode;
+	/**
+	 * Set on the root row only: its commands' visibility is controlled, and kept on while this is true
+	 * (a popover of theirs is open; Fluent hides them on mouse-out)
+	 */
+	keepActions?: boolean;
 	badges?: NodeBadge[];
 	addItems?: AddItem[];
 	/** Omitted for rows that can't be deleted (the root entity) */
@@ -298,8 +303,18 @@ interface TreeViewProps {
 	onAddLinkEntity: (parentId: NodeId) => void;
 	onRemoveNode: (nodeId: NodeId) => void;
 	onUpdateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
-	/** The root row's Change entity… command (#280) */
-	renderChangeEntity?: (entityName: string) => ReactNode;
+	/** The root row's Change entity… command (#280), with its popover's open state */
+	renderChangeEntity?: (
+		entityName: string,
+		popover: { open: boolean; onOpenChange: (open: boolean) => void },
+	) => ReactNode;
+	/**
+	 * After an entity change (or a cancelled one), whether focus should go to the root row: the
+	 * picker that had focus is gone (#280 review). Consumed once.
+	 */
+	consumeRootFocus?: () => false | HTMLElement | null;
+	/** Bumped when consumeRootFocus has something for a tree that didn't change (a cancel) */
+	rootFocusSeq?: number;
 }
 
 export function TreeView({
@@ -320,6 +335,8 @@ export function TreeView({
 	onRemoveNode,
 	onUpdateAttributes,
 	renderChangeEntity,
+	consumeRootFocus,
+	rootFocusSeq = 0,
 }: TreeViewProps) {
 	const styles = useStyles();
 
@@ -553,6 +570,43 @@ export function TreeView({
 
 	// ============ ADD / DELETE (#24) ============
 
+	// The root row's Change entity… popover (#280). Its row's commands stay while it's open: Fluent
+	// unmounts a row's actions on mouse-out, which took the popover and its search with it (review).
+	const [entityPickerOpen, setEntityPickerOpen] = useState(false);
+	const [rootActionsVisible, setRootActionsVisible] = useState(false);
+
+	// After an entity change, focus goes to the root row once the tree has settled: the picker or
+	// the dialog that had it is gone (#280 review)
+	const latestRootId = useRef<NodeId | null>(null);
+	latestRootId.current = fetchQuery.entity.id;
+	useEffect(() => {
+		const target = consumeRootFocus?.();
+		if (target === undefined || target === false) return;
+		let settled = 0;
+		let frame = requestAnimationFrame(function tick() {
+			settled = hasOpenPopup() ? 0 : settled + 1;
+			if (settled < 3) {
+				frame = requestAnimationFrame(tick);
+				return;
+			}
+			// Back where the change started when that's still there (the Properties picker)
+			if (target?.isConnected) {
+				target.focus();
+				return;
+			}
+			const id = latestRootId.current;
+			if (id)
+				treeRef.current
+					?.querySelector<HTMLElement>(
+						`[role="treeitem"][data-fui-tree-item-value="${CSS.escape(id)}"]`,
+					)
+					?.focus();
+		});
+		return () => cancelAnimationFrame(frame);
+		// A new root (a change) or a bump (a cancel) is what starts it
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [fetchQuery.entity.id, rootFocusSeq]);
+
 	// After a delete, focus goes to the next row at the same level, else the parent (#186, owner
 	// decision Q1): the deleted row, or the button or menu that deleted it, is gone
 	const focusAfterDelete = useRef<NodeId | null>(null);
@@ -778,40 +832,55 @@ export function TreeView({
 					className={mergeClasses(row.id === selectedNodeId && styles.selected)}
 					iconBefore={row.icon}
 					actions={
-						row.addItems || row.deleteTarget || row.extraAction ? (
-							<div className="actions">
-								{row.extraAction}
-								{row.addItems && (
-									<Menu>
-										<MenuTrigger disableButtonEnhancement>
-											<Button
-												appearance="subtle"
-												size="small"
-												icon={<Add20Regular />}
-												title="Add…"
-												aria-label="Add…"
-											/>
-										</MenuTrigger>
-										<MenuPopover onClick={stopRowSelect}>
-											<MenuList>{renderMenuItems(row.addItems)}</MenuList>
-										</MenuPopover>
-									</Menu>
-								)}
-								{row.deleteTarget && (
-									<Button
-										appearance="subtle"
-										size="small"
-										icon={<Delete20Regular />}
-										onClick={(e) => {
-											e.stopPropagation();
-											requestDelete(row.deleteTarget!);
-										}}
-										title="Delete"
-										aria-label="Delete"
-									/>
-								)}
-							</div>
-						) : undefined
+						row.addItems || row.deleteTarget || row.extraAction
+							? {
+									// The root row's are always controlled (Fluent fixes that on the first render): shown
+									// on hover or focus as usual, and kept while its Change entity… popover is open
+									...(row.keepActions !== undefined && {
+										visible: row.keepActions || rootActionsVisible,
+										onVisibilityChange: (
+											_: unknown,
+											data: { visible: boolean },
+										) => setRootActionsVisible(data.visible),
+									}),
+									children: (
+										<div className="actions">
+											{row.extraAction}
+											{row.addItems && (
+												<Menu>
+													<MenuTrigger disableButtonEnhancement>
+														<Button
+															appearance="subtle"
+															size="small"
+															icon={<Add20Regular />}
+															title="Add…"
+															aria-label="Add…"
+														/>
+													</MenuTrigger>
+													<MenuPopover onClick={stopRowSelect}>
+														<MenuList>
+															{renderMenuItems(row.addItems)}
+														</MenuList>
+													</MenuPopover>
+												</Menu>
+											)}
+											{row.deleteTarget && (
+												<Button
+													appearance="subtle"
+													size="small"
+													icon={<Delete20Regular />}
+													onClick={(e) => {
+														e.stopPropagation();
+														requestDelete(row.deleteTarget!);
+													}}
+													title="Delete"
+													aria-label="Delete"
+												/>
+											)}
+										</div>
+									),
+								}
+							: undefined
 					}
 					aside={renderBadges(row.id, row.badges)}
 					onClick={() => onNodeSelect(row.id)}
@@ -831,7 +900,8 @@ export function TreeView({
 					}
 				>
 					{row.label}
-					{row.caption && <span className={styles.caption}>{row.caption}</span>}
+					{/* A space, so the row reads "Account account", not "Accountaccount" (review) */}
+					{row.caption && <span className={styles.caption}> {row.caption}</span>}
 					{row.hint && <span className={styles.hint}>{row.hint}</span>}
 				</TreeItemLayout>
 
@@ -879,7 +949,11 @@ export function TreeView({
 			icon: nodeIcon(NODE_ICONS.entity),
 			label: displayName ?? entity.name,
 			caption: displayName && displayName !== entity.name ? entity.name : undefined,
-			extraAction: renderChangeEntity?.(entity.name),
+			extraAction: renderChangeEntity?.(entity.name, {
+				open: entityPickerOpen,
+				onOpenChange: setEntityPickerOpen,
+			}),
+			keepActions: entityPickerOpen,
 			addItems: entityAddItems(entity),
 			children: containerChildren(entity),
 		});

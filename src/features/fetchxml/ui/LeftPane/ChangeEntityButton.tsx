@@ -3,7 +3,6 @@
  * The popover is portalled, but React events still bubble through the Tree: keys and clicks stop at
  * the surface so the Tree's arrow keys, Enter and row selection don't act on them.
  */
-import { useState } from "react";
 import {
 	Button,
 	Popover,
@@ -23,10 +22,19 @@ const useStyles = makeStyles({
 	},
 });
 
-export function ChangeEntityButton({ entityName }: { entityName: string }) {
+export function ChangeEntityButton({
+	entityName,
+	open,
+	onOpenChange,
+}: {
+	entityName: string;
+	/** Held by the tree, which keeps the row's commands shown while it's open (#280 review) */
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
 	const styles = useStyles();
 	const { changeEntity } = useEntityScope();
-	const [open, setOpen] = useState(false);
+	const setOpen = onOpenChange;
 	return (
 		<Popover
 			open={open}
@@ -40,6 +48,9 @@ export function ChangeEntityButton({ entityName }: { entityName: string }) {
 						appearance="subtle"
 						size="small"
 						icon={<ArrowSwap20Regular />}
+						// Named like the row's Add and Delete (review)
+						aria-label="Change entity…"
+						aria-haspopup="dialog"
 						onClick={(e) => e.stopPropagation()}
 					/>
 				</Tooltip>

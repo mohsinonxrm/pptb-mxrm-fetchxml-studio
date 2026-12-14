@@ -170,7 +170,7 @@ export function AppShell() {
 	);
 }
 
-/** Focus moving into a peek (#234): the selected tree item, else the first field (the Entity picker,
+/** Focus moving into a peek (#234): the selected tree item, else the first field (the first-run entity picker,
  * or the first property, not a field's info button), else the first control. The Properties peek is
  * searched from its properties, below its Pin. */
 function focusInside(container: HTMLElement | null) {
@@ -640,14 +640,26 @@ function AppContent({
 						onAddLinkEntity={builder.addLinkEntity}
 						onRemoveNode={builder.removeNode}
 						onUpdateAttributes={builder.updateAttributes}
-						renderChangeEntity={(entityName) => (
-							<ChangeEntityButton entityName={entityName} />
+						renderChangeEntity={(entityName, popover) => (
+							<ChangeEntityButton
+								entityName={entityName}
+								open={popover.open}
+								onOpenChange={popover.onOpenChange}
+							/>
 						)}
+						consumeRootFocus={changeEntity.consumeRootFocus}
+						rootFocusSeq={changeEntity.rootFocusSeq}
 					/>
 				</PaneErrorBoundary>
 			) : (
 				// First run: the top of the tree is the entity picker (#280)
-				<FirstRunPicker iconStyle={displaySettings.treeIconStyle} />
+				<PaneErrorBoundary
+					where="Entity picker"
+					title="The entity picker couldn't be shown"
+					resetKey={connectionKey}
+				>
+					<FirstRunPicker iconStyle={displaySettings.treeIconStyle} />
+				</PaneErrorBoundary>
 			)}
 		</>
 	);

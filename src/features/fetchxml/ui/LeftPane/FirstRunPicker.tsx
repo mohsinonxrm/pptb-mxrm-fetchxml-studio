@@ -7,6 +7,7 @@ import { TreeNodeIcon } from "./TreeNodeIcon";
 import { NODE_ICONS, type TreeIconStyle } from "../../model/treeIcons";
 import { entityPickerHint, useEntityScope } from "../../state/entityScopeContext";
 import { EntityPicker } from "./EntityPicker";
+import { usePptbContext } from "../../../../shared/hooks/usePptbContext";
 
 const useStyles = makeStyles({
 	container: {
@@ -37,6 +38,7 @@ const useStyles = makeStyles({
 export function FirstRunPicker({ iconStyle }: { iconStyle?: TreeIconStyle }) {
 	const styles = useStyles();
 	const scope = useEntityScope();
+	const { connected } = usePptbContext();
 	const hintId = useId("first-run-hint");
 	return (
 		<div className={styles.container}>
@@ -59,11 +61,11 @@ export function FirstRunPicker({ iconStyle }: { iconStyle?: TreeIconStyle }) {
 			{/* The pane bar above says when access is being checked or missing (ScopeBar) */}
 			{!scope.accessLoading && !scope.noAccessMode && (
 				<Text id={hintId} className={styles.hint}>
-					{entityPickerHint(scope)}
+					{connected ? entityPickerHint(scope) : "Not connected"}
 				</Text>
 			)}
 			<Text className={styles.text}>
-				Choose an entity at the top of the tree to start the query.
+				Choose an entity at the top of the tree to start a query.
 			</Text>
 		</div>
 	);

@@ -82,27 +82,46 @@ export function EntityPicker({
 
 	const search = query.trim().toLowerCase();
 	const showsSelection = query === selectedText(value);
-	const filtered =
-		!search || showsSelection
-			? options
-			: options.filter(
-					(o) =>
-						o.text.toLowerCase().includes(search) ||
-						o.caption.toLowerCase().includes(search),
-				);
+	const filtered = useMemo(
+		() =>
+			!search || showsSelection
+				? options
+				: options.filter(
+						(o) =>
+							o.text.toLowerCase().includes(search) ||
+							o.caption.toLowerCase().includes(search),
+					),
+		[options, search, showsSelection],
+	);
+	// ~2,000 Options, built once per list or search, not on every render while the picker has focus
+	// (Fluent renders the listbox while the field is focused) (review). The space keeps the option's
+	// name readable: "Account account · accounts".
+	const optionNodes = useMemo(
+		() =>
+			filtered.map((o) => (
+				<Option key={o.value} value={o.value} text={o.text}>
+					<span className={styles.option}>
+						<span>{o.text}</span> <span className={styles.caption}>{o.caption}</span>
+					</span>
+				</Option>
+			)),
+		[filtered, styles.option, styles.caption],
+	);
 
 	const unavailable = !connected
 		? "Not connected"
 		: scope.accessLoading
 			? "Checking access permissions…"
 			: scope.noAccessMode
-				? "No permission to read entities"
+				? "You don't have permission to read metadata"
 				: scope.entitiesLoading
 					? "Loading…"
 					: options.length === 0
-						? !scope.hasScope
-							? "Choose a scope to list entities"
-							: "No entities found"
+						? scope.entitiesError
+							? "Couldn't load the entities"
+							: !scope.hasScope
+								? "Choose a scope to list entities"
+								: "No entities found"
 						: null;
 
 	return (
@@ -117,7 +136,9 @@ export function EntityPicker({
 			selectedOptions={value ? [value] : []}
 			onChange={(e) => setQuery(e.target.value)}
 			onOptionSelect={(_, data) => {
-				if (data.optionValue && data.optionValue !== value) onPick(data.optionValue);
+				// Any pick: the same entity changes nothing (Change entity ignores it), but the row's
+				// popover still closes (review)
+				if (data.optionValue) onPick(data.optionValue);
 				// The picker shows the query's entity; a change that's cancelled leaves it as it was
 				setQuery(selectedText(value));
 			}}
@@ -131,8 +152,9 @@ export function EntityPicker({
 				position: "below",
 				align: "start",
 				autoSize: "height",
+				// Never beside the field: below, and as tall as fits
+				pinned: true,
 				overflowBoundary: "window",
-				flipBoundary: "window",
 			}}
 			autoFocus={autoFocus}
 			defaultOpen={defaultOpen}
@@ -146,14 +168,7 @@ export function EntityPicker({
 					No entities found
 				</Option>
 			) : (
-				filtered.map((o) => (
-					<Option key={o.value} value={o.value} text={o.text}>
-						<span className={styles.option}>
-							<span>{o.text}</span>
-							<span className={styles.caption}>{o.caption}</span>
-						</span>
-					</Option>
-				))
+				optionNodes
 			)}
 		</Combobox>
 	);

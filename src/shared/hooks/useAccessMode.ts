@@ -33,7 +33,7 @@ export function useAccessMode() {
 					// Preload the entity metadata cache for the publisher-solution and solution-only
 					// modes (getEntitiesByNames waits for it, #358; the picker applies "Advanced
 					// Find only" locally, #57).
-					// The "All Entities" cache is loaded lazily by EntitySelector when that
+					// The "All Entities" cache is loaded lazily by the entity scope provider when that
 					// scope mode is actually selected — no need to fetch it unconditionally.
 					if (summary && !summary.noAccessMode) {
 						debugLog("metadataAPI", "[useAccessMode] Preloading entity metadata...");

@@ -16,7 +16,7 @@ A powerful, modern FetchXML query builder and data explorer for [Power Platform 
 ## ✨ Features
 
 ### 🔧 Visual Query Builder
-- **The tree's root is the entity picker** — The root node shows the entity ("Account", with its logical name `account` beside it). Its **Change entity…** button, or the picker in its properties, changes the entity: the query starts over for the new entity, after asking when it has attributes, sorts, filters or link-entities, and a toast offers **Undo**. On first run the top of the tree is the picker itself; each entity is listed by display name, then logical name and entity set, and typing matches any of them. Properties show the entity's display name, logical name and entity set
+- **The tree's root is the entity picker** — The root node shows the entity ("Account", with its logical name `account` beside it). Its **Change entity…** button, or the picker in its properties, changes the entity: the query starts over for the new entity. When it has attributes, sorts, filters or link-entities, FetchXML Studio asks first, and a toast then offers **Undo**; an empty root changes at once. On first run the top of the tree is the picker itself; each entity is listed by display name, then logical name and entity set, and typing matches any of them. Properties show the entity's display name, logical name and entity set
 - **Tree-based hierarchy** — Build FetchXML queries visually with entities, attributes, filters, orders, and link-entities. The root entity opens whenever a query is loaded (at launch, Open view, Parse to tree or Change entity), so its nodes show straight away; one you collapse stays collapsed, also across Undo and Redo
   - **Icons by node type and column type** — Color shows what a node does: entities blue, attributes teal, criteria orange, sort grape, the query in the brand color. The icon shows what it is; attributes show their Dataverse column type (text, number, currency, date, choice, lookup, owner, key for the primary key…), and calculated, rollup and formula columns get a badge. **Settings › Tree icons** switches between tinted icons (default) and Fluent's multicolor Color icons
   - **Selected node** — The node shown in the properties panel is highlighted (selected background and indicator bar, `aria-selected`; in Windows high contrast, the system highlight colours). Click a row or press Enter to select it; arrow keys move between rows and expand or collapse branches
@@ -395,7 +395,7 @@ src/
 │       │       └── useEditorMetadata.ts # Attribute / entity metadata hooks
 │       ├── RightPane/            # Monaco editor, LayoutXML viewer, results grid,
 │       │                         # code generation panel, Power Automate pane
-│       ├── Toolbar/              # Entity selector, save button,
+│       ├── Toolbar/              # Scope bar and chip, save button,
 │       │                         # send-to-tool button
 
 │       ├── Dialogs/              # Save view, select attributes, delete, bulk

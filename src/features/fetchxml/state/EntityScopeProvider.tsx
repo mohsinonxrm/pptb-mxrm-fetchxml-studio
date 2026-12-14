@@ -33,6 +33,8 @@ interface EntityScopeProviderProps {
 	children?: ReactNode;
 }
 
+const NO_ENTITIES: readonly EntityMetadata[] = [];
+
 export function EntityScopeProvider({
 	entityScopeMode,
 	onEntityScopeModeChange,
@@ -65,12 +67,18 @@ export function EntityScopeProvider({
 	const { loadEntities } = useLazyMetadata();
 	const [allEntities, setAllEntities] = useState<EntityMetadata[]>([]);
 	const [allEntitiesLoading, setAllEntitiesLoading] = useState(false);
+	// A failed load says so in the pickers, instead of "No entities found" (#280 review)
+	const [allEntitiesError, setAllEntitiesError] = useState<string | null>(null);
 	useEffect(() => {
 		if (effectiveScopeMode !== "all") return;
 		setAllEntitiesLoading(true);
+		setAllEntitiesError(null);
 		loadEntities()
 			.then((entities) => setAllEntities(entities))
-			.catch((err) => console.error("Failed to load entities:", err))
+			.catch((err) => {
+				console.error("Failed to load entities:", err);
+				setAllEntitiesError(err instanceof Error ? err.message : String(err));
+			})
 			.finally(() => setAllEntitiesLoading(false));
 	}, [effectiveScopeMode, loadEntities]);
 
@@ -192,7 +200,7 @@ export function EntityScopeProvider({
 			? publisherFilter.entitiesError
 			: effectiveScopeMode === "solution-only"
 				? solutionFilter.entitiesError
-				: null) ?? null;
+				: allEntitiesError) ?? null;
 
 	const chip: ScopeChipProps | null =
 		accessLoading || noAccessMode
@@ -226,7 +234,8 @@ export function EntityScopeProvider({
 		accessLoading,
 		noAccessMode,
 		chip,
-		entities: accessLoading || noAccessMode ? [] : entities,
+		// The same empty list each time, so the pickers don't reset what's typed while access is checked
+		entities: accessLoading || noAccessMode ? NO_ENTITIES : entities,
 		entitiesLoading: !accessLoading && !noAccessMode && entitiesLoading,
 		entitiesError,
 		hasScope,

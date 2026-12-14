@@ -31,6 +31,15 @@ export interface ChangeEntity {
 	pendingTarget: string | null;
 	confirm: (displayName: string) => void;
 	cancel: () => void;
+	/**
+	 * After a change or a cancel, where focus should go (#280 review), consumed once: false for
+	 * nothing pending; else the control the change started from, when it's still there (the
+	 * Properties picker), or null for the new root row (the row's popover and the first-run picker
+	 * are gone).
+	 */
+	consumeRootFocus: () => false | HTMLElement | null;
+	/** Bumped on a cancel, when the tree itself doesn't change */
+	rootFocusSeq: number;
 }
 
 export function useChangeEntity(options: {
@@ -41,6 +50,16 @@ export function useChangeEntity(options: {
 	const { fetchQuery, setEntity, history } = options;
 	const { notify } = useNotify();
 	const [pendingTarget, setPendingTarget] = useState<string | null>(null);
+	const rootFocus = useRef(false);
+	const focusOrigin = useRef<HTMLElement | null>(null);
+	const [rootFocusSeq, setRootFocusSeq] = useState(0);
+	const consumeRootFocus = useCallback((): false | HTMLElement | null => {
+		if (!rootFocus.current) return false;
+		rootFocus.current = false;
+		const origin = focusOrigin.current;
+		focusOrigin.current = null;
+		return origin?.isConnected ? origin : null;
+	}, []);
 
 	// The toast's Undo needs the change's own undo step, which exists after the next render
 	const toastFor = useRef<{ name: string; before: number | null } | null>(null);
@@ -59,8 +78,16 @@ export function useChangeEntity(options: {
 	const request = useCallback(
 		(logicalName: string) => {
 			if (!logicalName || logicalName === fetchQuery?.entity.name) return;
+			focusOrigin.current =
+				document.activeElement instanceof HTMLElement &&
+				document.activeElement !== document.body
+					? document.activeElement
+					: null;
 			if (rootHasContent(fetchQuery)) setPendingTarget(logicalName);
-			else setEntity(logicalName);
+			else {
+				rootFocus.current = true;
+				setEntity(logicalName);
+			}
 		},
 		[fetchQuery, setEntity],
 	);
@@ -69,12 +96,17 @@ export function useChangeEntity(options: {
 		(displayName: string) => {
 			if (!pendingTarget) return;
 			toastFor.current = { name: displayName, before: lastEntryId };
+			rootFocus.current = true;
 			setEntity(pendingTarget);
 			setPendingTarget(null);
 		},
 		[pendingTarget, setEntity, lastEntryId],
 	);
-	const cancel = useCallback(() => setPendingTarget(null), []);
+	const cancel = useCallback(() => {
+		setPendingTarget(null);
+		rootFocus.current = true;
+		setRootFocusSeq((n) => n + 1);
+	}, []);
 
-	return { request, pendingTarget, confirm, cancel };
+	return { request, pendingTarget, confirm, cancel, consumeRootFocus, rootFocusSeq };
 }

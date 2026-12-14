@@ -100,17 +100,22 @@ describe("the root entity is the picker (#280)", () => {
 			const picker = document.querySelector<HTMLElement>('[aria-label="Choose an entity"]');
 			expect(picker).toBeTruthy();
 			expect(document.body.textContent).toContain(
-				"Choose an entity at the top of the tree to start the query.",
+				"Choose an entity at the top of the tree to start a query.",
 			);
+			// A real click focuses the field; jsdom's click() doesn't
 			await click(picker);
+			picker?.focus();
 			await app.waitFor(() => !!option("Contact"));
 			// Each option names the entity, then its logical name and entity set
 			expect(option("Contact")?.textContent).toContain("contact · contacts");
 			await click(option("Contact"));
 			await app.waitFor(() => rowText(rootRow()).startsWith("Contact"));
 			expect(alert()).toBeNull();
+			// The picker is gone: focus goes to the new root row (review)
+			await app.waitFor(() => document.activeElement === rootRow());
 			// The root: display name, then the logical name as caption
-			expect(rowText(rootRow())).toBe("Contactcontact");
+			// Read as two words (review)
+			expect(rowText(rootRow())).toBe("Contact contact");
 		},
 		FLOW_TIMEOUT,
 	);
@@ -170,14 +175,17 @@ describe("the root entity is the picker (#280)", () => {
 				...document.querySelectorAll<HTMLInputElement>('[role="combobox"]'),
 			].find((c) => c.value === "Account");
 			expect(picker).toBeTruthy();
+			// A real click focuses the field; jsdom's click() doesn't
 			await click(picker);
+			picker?.focus();
 			await app.waitFor(() => !!option("Contact"));
 			await click(option("Contact"));
 			await app.waitFor(() => !!alert());
 			await click(alertButton("Cancel"));
 			await flush(5);
-			// Cancelled: the picker shows the query's entity again
+			// Cancelled: the picker shows the query's entity again, and has focus back (review)
 			expect(picker?.value).toBe("Account");
+			await app.waitFor(() => document.activeElement === picker);
 		},
 		FLOW_TIMEOUT,
 	);
@@ -222,6 +230,51 @@ describe("the root entity is the picker (#280)", () => {
 			await app.waitFor(() => !!alert());
 			await click(alertButton("Change entity"));
 			await app.waitFor(() => identity() === "New query");
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"the row's popover stays while the mouse moves across the tree (review)",
+		async () => {
+			const app = await renderApp({ launch: { fetchXml: accountQuery } });
+			await chooseAllEntities(app);
+			await app.waitFor(() => rowText(rootRow()).startsWith("Account"));
+			rootRow()
+				?.querySelector(".fui-TreeItemLayout")
+				?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+			await flush(3);
+			await click(
+				rootRow()?.querySelector<HTMLElement>('button[aria-label="Change entity…"]'),
+			);
+			await app.waitFor(
+				() => !!document.querySelector(".fui-PopoverSurface [role=combobox]"),
+			);
+			// From one child row to another, as a mouse crossing the tree does
+			const rows = [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+			rows[2].dispatchEvent(
+				new MouseEvent("mouseout", { bubbles: true, relatedTarget: rows[3] }),
+			);
+			rootRow()?.dispatchEvent(
+				new MouseEvent("mouseout", { bubbles: true, relatedTarget: rows[3] }),
+			);
+			await flush(5);
+			expect(document.querySelector(".fui-PopoverSurface [role=combobox]")).toBeTruthy();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"focus goes to the new root after a change, and after a first pick (review)",
+		async () => {
+			const app = await renderApp({ launch: { fetchXml: accountQuery } });
+			await chooseAllEntities(app);
+			await app.waitFor(() => rowText(rootRow()).startsWith("Account"));
+			await changeFromRow(app, "Contact");
+			await app.waitFor(() => !!alert());
+			await click(alertButton("Change entity"));
+			await app.waitFor(() => rowText(rootRow()).startsWith("Contact"));
+			await app.waitFor(() => document.activeElement === rootRow());
 		},
 		FLOW_TIMEOUT,
 	);

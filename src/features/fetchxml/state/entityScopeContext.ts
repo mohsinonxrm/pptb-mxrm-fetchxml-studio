@@ -53,7 +53,9 @@ export function entityPickerHint(scope: EntityScopeValue): string {
 	if (scope.entities.length > 0)
 		return `${scope.entities.length.toLocaleString()} ${scope.entities.length === 1 ? "entity" : "entities"} in scope`;
 	if (!scope.hasScope) return "Choose a scope to list entities";
-	return scope.entitiesError ? "" : "No entities in this scope";
+	return scope.entitiesError
+		? `Couldn't load the entities: ${scope.entitiesError}`
+		: "No entities in this scope";
 }
 
 /** "Account", or the logical name when there's no display name */

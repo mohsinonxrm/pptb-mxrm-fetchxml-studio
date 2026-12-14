@@ -288,7 +288,7 @@ export function AdvisoriesPanel(props: AdvisoriesPanelProps) {
 
 	let empty: ReactNode = null;
 	if (props.noQuery) {
-		empty = <Text>Choose an entity to start a query.</Text>;
+		empty = <Text>Choose an entity at the top of the tree to start a query.</Text>;
 	} else if (props.editorInvalid) {
 		empty = <Text>The editor's FetchXML isn't valid FetchXML. Validate shows why.</Text>;
 	} else if (advisories.length === 0) {
