@@ -108,7 +108,8 @@ describe("the scope chip in the pane bar (#281)", () => {
 		expect(fullChip()?.className).toContain("fui-Button");
 		expect(fullChip()?.className).not.toMatch(/primary/i);
 		const toolbar = document.querySelector('[role="toolbar"]');
-		expect(toolbar?.getAttribute("aria-label")).toBe("Builder pane");
+		// Not "Builder pane": the rail's nav has that name, and both show in a peek (review)
+		expect(toolbar?.getAttribute("aria-label")).toBe("Builder pane bar");
 		const order = [...(toolbar?.querySelectorAll("button") ?? [])].map((b) => b.id || "chip");
 		expect(order).toEqual(["chip", "pane-action"]);
 	});
@@ -177,12 +178,16 @@ describe("the scope chip in the pane bar (#281)", () => {
 		const widths = stubOverflowWidths({ container: 120, item: 200 });
 		await render(createElement(Harness));
 		await flush(5);
+		expect(fullChip()).toBeTruthy();
 		expect(isHidden(fullChip())).toBe(true);
 		const icon = iconChip();
 		expect(icon).toBeTruthy();
 		expect(icon?.getAttribute("aria-label")).toBe("Entity scope: All entities");
-		// The pane command never overflows
-		expect(document.getElementById("pane-action")).toBeTruthy();
+		// The pane command never overflows: it isn't in the chip's Overflow area
+		const action = document.getElementById("pane-action");
+		expect(action).toBeTruthy();
+		expect(document.querySelector(".fui-Overflow")?.contains(action)).toBe(false);
+		expect(isHidden(action)).toBe(false);
 
 		await click(icon);
 		await flush(5);
@@ -232,5 +237,40 @@ describe("the scope chip in the pane bar (#281)", () => {
 		await flush(5);
 		expect(document.getElementById("pane-action")).toBeTruthy();
 		expect(fullChip()).toBeUndefined();
+	});
+});
+
+describe("the scope chip's looks (#281 review)", () => {
+	it("before Overflow has measured, only the full chip shows (no frame with both)", async () => {
+		// No widths stubbed: jsdom measures 0, so Overflow never measures
+		await render(createElement(Harness));
+		await flush(5);
+		expect(fullChip()).toBeTruthy();
+		expect(isHidden(fullChip())).toBe(false);
+		expect(iconChip()).toBeUndefined();
+	});
+
+	it("focus moves to the other look when the bar narrows or widens under it", async () => {
+		const widths = stubOverflowWidths({ container: 400, item: 200 });
+		await render(createElement(Harness));
+		await flush(5);
+		fullChip()?.focus();
+		expect(document.activeElement).toBe(fullChip());
+		await widths.resize({ container: 120 });
+		await flush(5);
+		expect(document.activeElement).toBe(iconChip());
+		await widths.resize({ container: 400 });
+		await flush(5);
+		expect(document.activeElement).toBe(fullChip());
+	});
+
+	it("doesn't take focus when the chip didn't have it", async () => {
+		const widths = stubOverflowWidths({ container: 400, item: 200 });
+		await render(createElement(Harness));
+		await flush(5);
+		document.getElementById("pane-action")?.focus();
+		await widths.resize({ container: 120 });
+		await flush(5);
+		expect(document.activeElement?.id).toBe("pane-action");
 	});
 });

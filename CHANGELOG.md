@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔧 Changed
 
-- **The scope chip is in the builder pane's bar, above the tree (#281).** The chip and **Collapse the builder pane** (or **Pin** in a peek) are now one toolbar, as in Dataverse Request Studio and Command Bar Studio: Tab reaches it once and the arrow keys move between the two. When the pane is narrow, the chip's text is cut off (its tooltip gives the whole scope), and when there's less than 160 px for it, it becomes an icon-only chip that opens the same **Entity scope** popover; its tooltip and its screen reader name give the scope. Collapse never moves out of view. The empty "Query scope" section in Settings is gone (owner decision), and the rail shows nothing for scope: it's in the bar of the pane and the peek (owner decision).
+- **The scope chip is in the builder pane's bar, above the tree (#281).** The chip and **Collapse the builder pane** (or **Pin** in a peek) are now one toolbar, as in Dataverse Request Studio and Command Bar Studio: Tab reaches it once and the arrow keys move between the two. When the pane is narrow, the chip's text is cut off (its tooltip gives the whole scope), and when there's less than 160 px for it, it becomes an icon-only chip that opens the same **Entity scope** popover; its tooltip and its screen reader name give the scope. If the chip has focus when it changes look, focus moves with it. Collapse never moves out of view. The empty "Query scope" section in Settings is gone (owner decision), and the rail shows nothing for scope: it's in the bar of the pane and the peek (owner decision).
 
 ### 🏗️ Technical
 

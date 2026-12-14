@@ -4,7 +4,7 @@
  * working in. It opens a popover with the entity source, publishers, solutions and Advanced Find
  * only; changes apply right away. On first run without a scope, a teaching popover points at it.
  */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FocusEvent } from "react";
 import {
 	Button,
 	Caption1,
@@ -33,7 +33,7 @@ import {
 	Tooltip,
 	makeStyles,
 	tokens,
-	useIsOverflowItemVisible,
+	useOverflowVisibility,
 } from "@fluentui/react-components";
 import { ChevronDown16Regular, Filter20Regular, LockClosed16Regular } from "@fluentui/react-icons";
 import type { EntityScopeMode } from "../../model/displaySettings";
@@ -156,11 +156,35 @@ export function ScopeChip(props: ScopeChipProps) {
 	const styles = useStyles();
 	const titleId = useId();
 	const [open, setOpen] = useState(false);
-	const fullVisible = useIsOverflowItemVisible(SCOPE_CHIP_OVERFLOW_ID);
+	// Visible until Overflow has measured it: before the first measurement the item isn't in the
+	// snapshot yet, and counting that as hidden showed both looks for a frame (#281 review)
+	const { itemVisibility } = useOverflowVisibility();
+	const fullVisible =
+		!(SCOPE_CHIP_OVERFLOW_ID in itemVisibility) || itemVisibility[SCOPE_CHIP_OVERFLOW_ID];
 	const [fullChip, setFullChip] = useState<HTMLElement | null>(null);
 	const [iconChip, setIconChip] = useState<HTMLElement | null>(null);
 	// The look that's shown: the popover, the tip and focus after closing go to it
 	const anchor = fullVisible ? fullChip : iconChip;
+
+	// When the bar narrows or widens under a focused chip, the look that had focus is hidden: focus
+	// moves to the other look instead of the page (#281 review, as OverflowToolbar does for More)
+	const chipHadFocus = useRef(false);
+	useEffect(() => {
+		if (!chipHadFocus.current || !anchor) return;
+		const active = document.activeElement;
+		if (active === anchor) return;
+		if (!active || active === document.body || active === fullChip || active === iconChip)
+			anchor.focus();
+	}, [anchor, fullChip, iconChip]);
+	const focusTracking = {
+		onFocus: () => {
+			chipHadFocus.current = true;
+		},
+		// Focus that moved somewhere else (not lost to a hidden look) stops the tracking
+		onBlur: (e: FocusEvent) => {
+			if (e.relatedTarget) chipHadFocus.current = false;
+		},
+	};
 
 	const selectedPublishers = useMemo(
 		() => publishers.filter((p) => selectedPublisherIds.includes(p.publisherid)),
@@ -193,6 +217,7 @@ export function ScopeChip(props: ScopeChipProps) {
 		"aria-haspopup": "dialog" as const,
 		"aria-expanded": open,
 		onClick: () => setOpen((o) => !o),
+		...focusTracking,
 	};
 
 	return (

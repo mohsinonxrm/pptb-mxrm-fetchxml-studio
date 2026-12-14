@@ -29,7 +29,6 @@ const useStyles = makeStyles({
 		alignItems: "center",
 		flex: "1 1 auto",
 		minWidth: 0,
-		overflow: "hidden",
 	},
 	// The pane command, at the end
 	end: {
@@ -42,20 +41,17 @@ const useStyles = makeStyles({
 export interface BuilderPaneBarProps {
 	/** The chip, once access has been checked; null while it's checked or when there's no access */
 	chip: ScopeChipProps | null;
-	/** The pane's own command: Collapse, or Pin in a peek (#234) */
+	/** The pane's own command: Collapse, or Pin in a peek (#234). Outside the chip's Overflow area,
+	 * so it keeps its element (and focus) when the chip appears after the access check. */
 	action?: ReactNode;
 }
 
 export function BuilderPaneBar({ chip, action }: BuilderPaneBarProps) {
 	const styles = useStyles();
 	return (
-		<Toolbar size="small" aria-label="Builder pane" className={styles.tools}>
+		<Toolbar size="small" aria-label="Builder pane bar" className={styles.tools}>
 			<Overflow padding={0}>
-				<div className={styles.chipArea}>
-					{/* The same slot with or without the chip, so the pane command keeps its element
-					    (and focus) when access has been checked (#234) */}
-					{chip ? <ScopeChip {...chip} /> : <span />}
-				</div>
+				<div className={styles.chipArea}>{chip ? <ScopeChip {...chip} /> : null}</div>
 			</Overflow>
 			{action ? <span className={styles.end}>{action}</span> : null}
 		</Toolbar>
