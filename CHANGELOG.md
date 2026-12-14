@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 Security
+
+- **DOMPurify 3.5.0 in the editor (#429, GHSA-hrxw-jjj6-2g2j, high).** Monaco's DOMPurify was 3.4.17, which has the SAFE_FOR_TEMPLATES bypass where a template expression reassembles when sanitized output is parsed again. The `overrides` entry now sets 3.5.0, and the release build checks that the bundle carries it. Neither Monaco nor FetchXML Studio turns on SAFE_FOR_TEMPLATES, so the tool wasn't exposed, but `npm audit` flagged every published version. 3.5.0, not the newer 3.5.1: 3.5.1 is under the project's 14-day minimum age for packages.
+- **unzipper 0.12.5 for exceljs (GHSA-2756-j7rr-9464, high, found while fixing #429).** exceljs 4.4.0 depends on unzipper 0.10.14, which has a Zip Slip file write when extracting. An npm override sets 0.12.5. The tool never had it in its code: it uses exceljs's prebuilt browser build, which doesn't include unzipper, and only writes Excel files. `npm audit --omit=dev --audit-level=high` reports 0 again, which the release workflow requires; 5 moderate findings remain in exceljs's zip-writing chain (`glob` 7), which isn't in the browser build either.
+
 ## [1.7.0-beta.1] - 2026-11-26
 
 ### ⚠️ Requires Power Platform ToolBox 1.2.8
