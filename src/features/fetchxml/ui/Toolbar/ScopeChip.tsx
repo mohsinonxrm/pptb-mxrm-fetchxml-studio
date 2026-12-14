@@ -46,10 +46,12 @@ import {
 import type { Publisher, Solution } from "../../api/pptbClient";
 
 const useStyles = makeStyles({
-	// The full chip's OverflowItem: as wide as its label, up to 420 px (#281)
+	// The full chip's OverflowItem: as wide as its label, up to 420 px; it truncates (with the
+	// tooltip) down to 160 px, and below that Overflow swaps in the icon-only chip (#281)
 	chipSlot: {
 		display: "inline-flex",
-		minWidth: 0,
+		flex: "0 1 auto",
+		minWidth: "160px",
 		maxWidth: "420px",
 	},
 	chip: {

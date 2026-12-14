@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔧 Changed
 
-- **The scope chip is in the builder pane's bar, above the tree (#281).** The chip and **Collapse the builder pane** (or **Pin** in a peek) are now one toolbar, as in Dataverse Request Studio and Command Bar Studio: Tab reaches it once and the arrow keys move between the two. When the pane is too narrow for the chip's text, it becomes an icon-only chip that opens the same **Entity scope** popover; its tooltip and its screen reader name give the scope. Collapse never moves out of view. The empty "Query scope" section in Settings is gone (owner decision), and the rail shows nothing for scope: it's in the bar of the pane and the peek (owner decision).
+- **The scope chip is in the builder pane's bar, above the tree (#281).** The chip and **Collapse the builder pane** (or **Pin** in a peek) are now one toolbar, as in Dataverse Request Studio and Command Bar Studio: Tab reaches it once and the arrow keys move between the two. When the pane is narrow, the chip's text is cut off (its tooltip gives the whole scope), and when there's less than 160 px for it, it becomes an icon-only chip that opens the same **Entity scope** popover; its tooltip and its screen reader name give the scope. Collapse never moves out of view. The empty "Query scope" section in Settings is gone (owner decision), and the rail shows nothing for scope: it's in the bar of the pane and the peek (owner decision).
 
 ### 🏗️ Technical
 
-- **`BuilderPaneBar` (#281):** a Fluent `Toolbar` in `Overflow` with the scope chip and the pane's command. It uses `Overflow` directly rather than `OverflowToolbar` (#232), because the chip has two looks that share one popover and the first-run tip. The chip's popover is controlled and anchored to the visible look, with no `PopoverTrigger`; `aria-haspopup` and `aria-expanded` are set on both looks. `ScopeChip.test.ts` is the chip's first test file.
+- **`BuilderPaneBar` (#281):** a Fluent `Toolbar` with the scope chip and the pane's command; `Overflow` wraps only the chip's area, so the command never overflows and no width is reserved for it. It uses `Overflow` directly rather than `OverflowToolbar` (#232), because the chip has two looks that share one popover and the first-run tip. The chip's popover is controlled and anchored to the visible look, with no `PopoverTrigger`; `aria-haspopup` and `aria-expanded` are set on both looks. `ScopeChip.test.ts` is the chip's first test file.
 
 ## [1.7.0] - 2026-12-13
 
