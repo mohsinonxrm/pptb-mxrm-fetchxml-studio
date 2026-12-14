@@ -130,7 +130,8 @@ describe("app: Delete on a tree row", () => {
 			await click(button("Delete"));
 			await app.waitFor(() => !filter());
 			// The filter was the last row of the entity: focus goes to the entity
-			await app.waitFor(() => rowLabel(active())?.startsWith("account") === true);
+			// The root shows the display name, with the logical name as caption (#280)
+			await app.waitFor(() => rowLabel(active())?.startsWith("Account") === true);
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,

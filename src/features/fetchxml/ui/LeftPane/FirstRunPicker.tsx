@@ -1,0 +1,67 @@
+/**
+ * First run (#280): before there's a query, the top of the tree is the entity picker, with the
+ * entity icon where the root will be. Picking an entity starts the query.
+ */
+import { Text, makeStyles, tokens, useId } from "@fluentui/react-components";
+import { TreeNodeIcon } from "./TreeNodeIcon";
+import { NODE_ICONS, type TreeIconStyle } from "../../model/treeIcons";
+import { entityPickerHint, useEntityScope } from "../../state/entityScopeContext";
+import { EntityPicker } from "./EntityPicker";
+
+const useStyles = makeStyles({
+	container: {
+		display: "flex",
+		flexDirection: "column",
+		gap: tokens.spacingVerticalS,
+		padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}`,
+	},
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: tokens.spacingHorizontalS,
+		minWidth: 0,
+	},
+	picker: {
+		flex: 1,
+		minWidth: 0,
+	},
+	hint: {
+		color: tokens.colorNeutralForeground3,
+		fontSize: tokens.fontSizeBase200,
+	},
+	text: {
+		color: tokens.colorNeutralForeground2,
+	},
+});
+
+export function FirstRunPicker({ iconStyle }: { iconStyle?: TreeIconStyle }) {
+	const styles = useStyles();
+	const scope = useEntityScope();
+	const hintId = useId("first-run-hint");
+	return (
+		<div className={styles.container}>
+			<div className={styles.row}>
+				<TreeNodeIcon
+					role={NODE_ICONS.entity.role}
+					icon={NODE_ICONS.entity.icon}
+					iconStyle={iconStyle ?? "tinted"}
+				/>
+				<div className={styles.picker}>
+					<EntityPicker
+						value={null}
+						ariaLabel="Choose an entity"
+						ariaDescribedBy={hintId}
+						placeholder="Choose an entity…"
+						onPick={scope.changeEntity}
+					/>
+				</div>
+			</div>
+			<Text id={hintId} className={styles.hint}>
+				{entityPickerHint(scope)}
+			</Text>
+			<Text className={styles.text}>
+				Choose an entity at the top of the tree to start the query.
+			</Text>
+		</div>
+	);
+}

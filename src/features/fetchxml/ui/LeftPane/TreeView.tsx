@@ -190,6 +190,12 @@ const useStyles = makeStyles({
 		marginLeft: "6px",
 		fontStyle: "italic",
 	},
+	// The root entity's logical name after its display name (#280)
+	caption: {
+		marginLeft: tokens.spacingHorizontalXS,
+		color: tokens.colorNeutralForeground3,
+		fontSize: tokens.fontSizeBase200,
+	},
 	// Delete in the context menu (#24)
 	danger: {
 		color: tokens.colorPaletteRedForeground1,
@@ -231,6 +237,10 @@ interface RowSpec {
 	label: ReactNode;
 	/** Grey italic text after the label */
 	hint?: string;
+	/** Smaller secondary text after the label (the root entity's logical name, #280) */
+	caption?: string;
+	/** A row command before Add (the root entity's Change entity…, #280) */
+	extraAction?: ReactNode;
 	badges?: NodeBadge[];
 	addItems?: AddItem[];
 	/** Omitted for rows that can't be deleted (the root entity) */
@@ -244,6 +254,13 @@ interface ContextMenuState {
 	addItems?: AddItem[];
 	deleteTarget?: DeleteTarget;
 }
+
+/** An entity's display name, from the cached metadata (#280) */
+const entityDisplayNameOf = (logicalName: string): string | undefined =>
+	(
+		metadataCache.getEntityMetadata(logicalName) ??
+		metadataCache.getAllEntityMetadata()?.find((e) => e.LogicalName === logicalName)
+	)?.DisplayName?.UserLocalizedLabel?.Label || undefined;
 
 /** The primary key of an entity, from the cached metadata */
 const primaryIdOf = (logicalName: string): string | undefined =>
@@ -281,6 +298,8 @@ interface TreeViewProps {
 	onAddLinkEntity: (parentId: NodeId) => void;
 	onRemoveNode: (nodeId: NodeId) => void;
 	onUpdateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
+	/** The root row's Change entity… command (#280) */
+	renderChangeEntity?: (entityName: string) => ReactNode;
 }
 
 export function TreeView({
@@ -300,6 +319,7 @@ export function TreeView({
 	onAddLinkEntity,
 	onRemoveNode,
 	onUpdateAttributes,
+	renderChangeEntity,
 }: TreeViewProps) {
 	const styles = useStyles();
 
@@ -758,8 +778,9 @@ export function TreeView({
 					className={mergeClasses(row.id === selectedNodeId && styles.selected)}
 					iconBefore={row.icon}
 					actions={
-						row.addItems || row.deleteTarget ? (
+						row.addItems || row.deleteTarget || row.extraAction ? (
 							<div className="actions">
+								{row.extraAction}
 								{row.addItems && (
 									<Menu>
 										<MenuTrigger disableButtonEnhancement>
@@ -810,6 +831,7 @@ export function TreeView({
 					}
 				>
 					{row.label}
+					{row.caption && <span className={styles.caption}>{row.caption}</span>}
 					{row.hint && <span className={styles.hint}>{row.hint}</span>}
 				</TreeItemLayout>
 
@@ -848,15 +870,20 @@ export function TreeView({
 		...container.links.map((link) => renderLinkEntityNode(link, container.name)),
 	];
 
-	// The root entity: no Delete (New query replaces it)
-	const renderEntityNode = (entity: EntityNode) =>
-		renderRow({
+	// The root entity is the entity picker (#280): its display name with the logical name as caption,
+	// and Change entity… beside Add. No Delete (New query replaces it).
+	const renderEntityNode = (entity: EntityNode) => {
+		const displayName = entityDisplayNameOf(entity.name);
+		return renderRow({
 			id: entity.id,
 			icon: nodeIcon(NODE_ICONS.entity),
-			label: entity.name,
+			label: displayName ?? entity.name,
+			caption: displayName && displayName !== entity.name ? entity.name : undefined,
+			extraAction: renderChangeEntity?.(entity.name),
 			addItems: entityAddItems(entity),
 			children: containerChildren(entity),
 		});
+	};
 
 	const renderAllAttributesNode = (node: AllAttributesNode) =>
 		renderRow({

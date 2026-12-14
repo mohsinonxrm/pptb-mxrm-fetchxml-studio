@@ -102,7 +102,8 @@ describe("the builder pane's layout", () => {
 				document.querySelector<HTMLElement>('[role="region"][aria-label="Selected node"]');
 			expect(bar()).toBeTruthy();
 
-			await click(treeItem("account"));
+			// The root shows the display name, with the logical name as caption (#280)
+			await click(treeItem("Account"));
 			await app.waitFor(() => !!bar()?.textContent?.includes("Entity · account"));
 			const edit = button("Edit properties", bar() ?? undefined);
 			expect(edit?.getAttribute("aria-disabled")).not.toBe("true");

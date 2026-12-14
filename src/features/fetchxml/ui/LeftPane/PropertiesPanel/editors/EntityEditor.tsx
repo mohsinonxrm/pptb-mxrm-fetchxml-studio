@@ -1,6 +1,7 @@
 /**
- * Property editor for the root <entity>: its logical name (changed with the Entity picker) and the
- * report prefiltering attributes (#90b).
+ * Property editor for the root <entity>: the entity picker (#280: changing it starts the query over,
+ * after asking when the query has content), the entity's names, and the report prefiltering
+ * attributes (#90b).
  * https://learn.microsoft.com/power-apps/developer/data-platform/fetchxml/reference/entity
  */
 
@@ -11,13 +12,14 @@ import {
 	AccordionPanel,
 	Badge,
 	Input,
-	Text,
 } from "@fluentui/react-components";
 import type { EntityNode } from "../../../../model/nodes";
 import { DOCS } from "../docLinks";
 import { useEditorStyles } from "../editorStyles";
 import { Info, InfoCheckbox, InfoField } from "../fields";
 import { useEntityInfo } from "../useEditorMetadata";
+import { EntityPicker } from "../../EntityPicker";
+import { useEntityScope } from "../../../../state/entityScopeContext";
 import { MetadataLoadWarning } from "../MetadataLoadWarning";
 
 interface EntityEditorProps {
@@ -29,6 +31,7 @@ export function EntityEditor({ node, onUpdate }: EntityEditorProps) {
 	const styles = useEditorStyles();
 	const { metadata } = useEntityInfo(node.name);
 	const displayName = metadata?.DisplayName?.UserLocalizedLabel?.Label;
+	const scope = useEntityScope();
 	const parameterName = node.prefilterParameterName ?? "";
 	const prefilteringSet = !!node.enablePrefiltering || parameterName !== "";
 
@@ -39,19 +42,19 @@ export function EntityEditor({ node, onUpdate }: EntityEditorProps) {
 			<div className={styles.section}>
 				<InfoField
 					label="Entity"
-					hint="Change it with the Entity picker above the tree."
-					info={
-						<Info
-							text="The logical name of the entity the query is based on."
-							href={DOCS.entity}
-						/>
-					}
+					hint="Changing it starts the query over for that entity. You can undo it."
+					info={<Info text="The entity the query is based on." href={DOCS.entity} />}
 				>
-					<Text className={styles.readOnly}>
-						{node.name}
-						{displayName && <span className={styles.secondary}> ({displayName})</span>}
-					</Text>
+					<EntityPicker value={node.name} onPick={scope.changeEntity} />
 				</InfoField>
+				<dl className={styles.facts}>
+					<dt>Display name</dt>
+					<dd>{displayName ?? "—"}</dd>
+					<dt>Logical name</dt>
+					<dd className={styles.mono}>{node.name}</dd>
+					<dt>Entity set</dt>
+					<dd className={styles.mono}>{metadata?.EntitySetName ?? "—"}</dd>
+				</dl>
 			</div>
 
 			<Accordion collapsible defaultOpenItems={prefilteringSet ? ["prefilter"] : []}>

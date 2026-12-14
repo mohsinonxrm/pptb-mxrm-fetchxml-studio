@@ -30,7 +30,12 @@ import { RecordActionDialogs } from "./RecordActionDialogs";
 import { useResultsGridEdits } from "./hooks/useResultsGridEdits";
 import { metadataScope, useAdvancedFindOnly } from "../features/fetchxml/state/metadataScope";
 import { PreviewTabs } from "../features/fetchxml/ui/RightPane/PreviewTabs";
-import { EntitySelector } from "../features/fetchxml/ui/Toolbar/EntitySelector";
+import { ScopeBar } from "../features/fetchxml/ui/Toolbar/ScopeBar";
+import { EntityScopeProvider } from "../features/fetchxml/state/EntityScopeProvider";
+import { FirstRunPicker } from "../features/fetchxml/ui/LeftPane/FirstRunPicker";
+import { ChangeEntityButton } from "../features/fetchxml/ui/LeftPane/ChangeEntityButton";
+import { ChangeEntityDialog } from "../features/fetchxml/ui/LeftPane/ChangeEntityDialog";
+import { useChangeEntity } from "./hooks/useChangeEntity";
 import { AppBar } from "../features/fetchxml/ui/AppBar/AppBar";
 import { EditorSyncContext } from "../features/fetchxml/ui/RightPane/editorSync";
 import { useEditorSession } from "./hooks/useEditorSession";
@@ -474,6 +479,12 @@ function AppContent({
 	});
 	// Undo and Redo (#192): the tree toolbar and Ctrl+Z / Ctrl+Y outside text fields, announced
 	const undoRedo = useUndoRedo(builder.history);
+	// Change entity (#280): the tree's root, its properties and the first-run picker all go through it
+	const changeEntity = useChangeEntity({
+		fetchQuery: builder.fetchQuery,
+		setEntity: builder.setEntity,
+		history: builder.history,
+	});
 	// What a run does, for screen readers (#186)
 	useRunAnnouncements(queryExecution);
 
@@ -590,19 +601,7 @@ function AppContent({
 			title="The query scope couldn't be shown"
 			resetKey={connectionKey}
 		>
-			<EntitySelector
-				selectedEntity={builder.fetchQuery?.entity.name || null}
-				onEntityChange={builder.setEntity}
-				entityScopeMode={displaySettings.entityScopeMode}
-				onEntityScopeModeChange={(entityScopeMode) =>
-					setDisplaySettings({ ...displaySettings, entityScopeMode })
-				}
-				advancedFindOnly={displaySettings.advancedFindOnly}
-				onAdvancedFindOnlyChange={(advancedFindOnly) =>
-					setDisplaySettings({ ...displaySettings, advancedFindOnly })
-				}
-				headerAction={action}
-			/>
+			<ScopeBar action={action} />
 		</PaneErrorBoundary>
 	);
 	const { canUndo, canRedo, undoLabel, redoLabel } = builder.history;
@@ -641,10 +640,14 @@ function AppContent({
 						onAddLinkEntity={builder.addLinkEntity}
 						onRemoveNode={builder.removeNode}
 						onUpdateAttributes={builder.updateAttributes}
+						renderChangeEntity={(entityName) => (
+							<ChangeEntityButton entityName={entityName} />
+						)}
 					/>
 				</PaneErrorBoundary>
 			) : (
-				<div className={styles.placeholder}>Select an entity to begin</div>
+				// First run: the top of the tree is the entity picker (#280)
+				<FirstRunPicker iconStyle={displaySettings.treeIconStyle} />
 			)}
 		</>
 	);
@@ -666,312 +669,343 @@ function AppContent({
 	);
 
 	return (
-		<EditorSyncContext.Provider value={editorSession.syncValue}>
-			<div className={styles.shell}>
-				{/* The app bar is the page's banner landmark (#186) */}
-				<header ref={appBarRef} className={styles.appBar}>
-					<AppBar
-						run={{
-							onClick: editorSession.run,
-							busy: editorSession.isRunning,
-							disabledReason: editorSession.runDisabledReason,
-						}}
-						saveView={{
-							fetchXml,
-							layoutXml,
-							entityLogicalName: builder.fetchQuery?.entity?.name || "",
-							entityDisplayName:
-								entityMetadata?.DisplayName?.UserLocalizedLabel?.Label,
-							objectTypeCode: entityMetadata?.ObjectTypeCode || 0,
-							primaryIdAttribute: entityMetadata?.PrimaryIdAttribute || "",
-							// What Save overwrites: the view the query is, kept across edits (#278)
-							targetView: builder.viewIdentity?.view ?? null,
-							onSaveComplete: handleSaveViewComplete,
-							disabled: !fetchXml || !entityMetadata,
-						}}
-						sendToTool={
-							isT2TSupported() && sendToTools.length > 0
-								? {
-										fetchXml,
-										entityLogicalName: builder.fetchQuery?.entity?.name || "",
-										tools: sendToTools,
-										disabled: !fetchXml || !builder.fetchQuery?.entity?.name,
-									}
-								: undefined
-						}
-						isCallee={launch.isCallee}
-						getCurrentXml={editorSession.getCurrentXml}
-						onOpenSettings={() => setSettingsDrawerOpen(true)}
-						viewName={viewIdentity?.name ?? null}
-						unsaved={unsaved}
-						hasUnsavedChanges={hasUnsavedChanges}
-						onNewQuery={startNewQuery}
-						onShowShortcuts={() => setShortcutsOpen(true)}
-						saveShortcutRef={saveShortcutRef}
-						openView={{
-							entityLogicalName: builder.fetchQuery?.entity?.name,
-							entityDisplayName:
-								entityMetadata?.DisplayName?.UserLocalizedLabel?.Label,
-							entitySetName: entityMetadata?.EntitySetName,
-							currentViewId: viewIdentity?.view?.id,
-							onOpen: (viewInfo) => {
-								const loaded = applyLoadedView(viewInfo);
-								// The editor follows the view: its text was the previous query's, saved or
-								// discarded by now. A view that couldn't be loaded leaves everything as it was.
-								if (loaded) editorSession.discardEditor();
-								return loaded;
-							},
-						}}
-					/>
-				</header>
-				<div className={styles.root}>
-					{/* The builder pane (#234): docked, the tree then Properties (or, when narrow, a
+		<EntityScopeProvider
+			entityScopeMode={displaySettings.entityScopeMode}
+			onEntityScopeModeChange={(entityScopeMode) =>
+				setDisplaySettings({ ...displaySettings, entityScopeMode })
+			}
+			advancedFindOnly={displaySettings.advancedFindOnly}
+			onAdvancedFindOnlyChange={(advancedFindOnly) =>
+				setDisplaySettings({ ...displaySettings, advancedFindOnly })
+			}
+			changeEntity={changeEntity.request}
+		>
+			<EditorSyncContext.Provider value={editorSession.syncValue}>
+				<div className={styles.shell}>
+					{/* The app bar is the page's banner landmark (#186) */}
+					<header ref={appBarRef} className={styles.appBar}>
+						<AppBar
+							run={{
+								onClick: editorSession.run,
+								busy: editorSession.isRunning,
+								disabledReason: editorSession.runDisabledReason,
+							}}
+							saveView={{
+								fetchXml,
+								layoutXml,
+								entityLogicalName: builder.fetchQuery?.entity?.name || "",
+								entityDisplayName:
+									entityMetadata?.DisplayName?.UserLocalizedLabel?.Label,
+								objectTypeCode: entityMetadata?.ObjectTypeCode || 0,
+								primaryIdAttribute: entityMetadata?.PrimaryIdAttribute || "",
+								// What Save overwrites: the view the query is, kept across edits (#278)
+								targetView: builder.viewIdentity?.view ?? null,
+								onSaveComplete: handleSaveViewComplete,
+								disabled: !fetchXml || !entityMetadata,
+							}}
+							sendToTool={
+								isT2TSupported() && sendToTools.length > 0
+									? {
+											fetchXml,
+											entityLogicalName:
+												builder.fetchQuery?.entity?.name || "",
+											tools: sendToTools,
+											disabled:
+												!fetchXml || !builder.fetchQuery?.entity?.name,
+										}
+									: undefined
+							}
+							isCallee={launch.isCallee}
+							getCurrentXml={editorSession.getCurrentXml}
+							onOpenSettings={() => setSettingsDrawerOpen(true)}
+							viewName={viewIdentity?.name ?? null}
+							unsaved={unsaved}
+							hasUnsavedChanges={hasUnsavedChanges}
+							onNewQuery={startNewQuery}
+							onShowShortcuts={() => setShortcutsOpen(true)}
+							saveShortcutRef={saveShortcutRef}
+							openView={{
+								entityLogicalName: builder.fetchQuery?.entity?.name,
+								entityDisplayName:
+									entityMetadata?.DisplayName?.UserLocalizedLabel?.Label,
+								entitySetName: entityMetadata?.EntitySetName,
+								currentViewId: viewIdentity?.view?.id,
+								onOpen: (viewInfo) => {
+									const loaded = applyLoadedView(viewInfo);
+									// The editor follows the view: its text was the previous query's, saved or
+									// discarded by now. A view that couldn't be loaded leaves everything as it was.
+									if (loaded) editorSession.discardEditor();
+									return loaded;
+								},
+							}}
+						/>
+					</header>
+					<div className={styles.root}>
+						{/* The builder pane (#234): docked, the tree then Properties (or, when narrow, a
 					    selection bar and the inspector drawer); collapsed, a rail that opens either part in
 					    a peek over the output */}
-					{layout.pane !== "docked" && (
-						<BuilderRail
-							peekPart={layout.peekPart}
-							peekId={BUILDER_PANE_ID}
-							onExpand={dockPane}
-							onTogglePeek={togglePeek}
-							expandRef={expandRef}
-							treeRef={railTreeRef}
-							propertiesRef={railPropertiesRef}
-							navRef={railRef}
-						/>
-					)}
-					{/* One pane in every state, so the tree and the scope keep their state (open
+						{layout.pane !== "docked" && (
+							<BuilderRail
+								peekPart={layout.peekPart}
+								peekId={BUILDER_PANE_ID}
+								onExpand={dockPane}
+								onTogglePeek={togglePeek}
+								expandRef={expandRef}
+								treeRef={railTreeRef}
+								propertiesRef={railPropertiesRef}
+								navRef={railRef}
+							/>
+						)}
+						{/* One pane in every state, so the tree and the scope keep their state (open
 					    branches, the access check): hidden while collapsed, over the output in a peek */}
-					<aside
-						id={BUILDER_PANE_ID}
-						ref={paneRef}
-						aria-label={
-							layout.pane !== "peek"
-								? "Query builder"
-								: layout.peekPart === "props"
-									? "Properties"
-									: "Query tree"
-						}
-						className={
-							layout.pane === "peek"
-								? mergeClasses(styles.leftPane, styles.peek)
-								: styles.leftPane
-						}
-						style={{
-							width: `${layout.pane === "peek" ? layout.peekWidth : layout.builderWidth}px`,
-							display: layout.pane === "collapsed" ? "none" : undefined,
-						}}
-					>
-						<div
-							id={QUERY_TREE_ID}
-							ref={treeRegionRef}
-							className={styles.leftPaneTop}
-							style={
-								layout.peekPart === "props"
-									? { display: "none" }
-									: layout.pane === "docked" && layout.propertiesHost === "docked"
-										? { height: `${layout.treeHeight}px` }
-										: { flex: "1 1 0" }
+						<aside
+							id={BUILDER_PANE_ID}
+							ref={paneRef}
+							aria-label={
+								layout.pane !== "peek"
+									? "Query builder"
+									: layout.peekPart === "props"
+										? "Properties"
+										: "Query tree"
 							}
+							className={
+								layout.pane === "peek"
+									? mergeClasses(styles.leftPane, styles.peek)
+									: styles.leftPane
+							}
+							style={{
+								width: `${layout.pane === "peek" ? layout.peekWidth : layout.builderWidth}px`,
+								display: layout.pane === "collapsed" ? "none" : undefined,
+							}}
 						>
-							{scopeSelector(
-								<>
-									{layout.pane === "peek" ? (
-										<PinButton onClick={dockPane} />
-									) : (
-										<CollapseButton ref={collapseRef} onClick={collapsePane} />
-									)}
-								</>,
-							)}
-							{treeBody}
-						</div>
-						{layout.pane === "docked" ? (
-							layout.propertiesHost === "docked" ? (
-								<>
-									<PaneSplitter
-										orientation="horizontal"
-										value={layout.treeHeight}
-										min={layout.treeHeightLimits.min}
-										max={layout.treeHeightLimits.max}
-										defaultValue={layout.treeHeightLimits.defaultValue}
-										onChange={layout.setTreeHeight}
-										onCommit={layout.commitTreeHeight}
-										label="Resize the query tree (size is remembered)"
-										description="Drag or use arrow keys; double-click resets."
-										controls={QUERY_TREE_ID}
-									/>
-									<div className={styles.leftPaneBottom}>
-										<div className={styles.toolbar}>
-											<h2 className={styles.paneHeading}>Properties</h2>
-										</div>
-										<div className={styles.propertiesContent}>
-											{propertiesPanel}
-										</div>
-									</div>
-								</>
-							) : (
-								<SelectionBar
-									ref={editPropertiesRef}
-									label={selectionLabel(builder.selectedNode)}
-									hasSelection={!!builder.selectedNode}
-									onEdit={() => layout.setInspectorOpen(true)}
-								/>
-							)
-						) : layout.peekPart === "props" ? (
-							<div className={styles.leftPaneBottom}>
-								<div className={mergeClasses(styles.toolbar, styles.peekBar)}>
-									<h2 className={styles.paneHeading}>Properties</h2>
-									<span className={styles.peekBarEnd}>
-										<PinButton onClick={dockPane} />
-									</span>
-								</div>
-								<div ref={peekPropertiesRef} className={styles.propertiesContent}>
-									{propertiesPanel}
-								</div>
+							<div
+								id={QUERY_TREE_ID}
+								ref={treeRegionRef}
+								className={styles.leftPaneTop}
+								style={
+									layout.peekPart === "props"
+										? { display: "none" }
+										: layout.pane === "docked" &&
+											  layout.propertiesHost === "docked"
+											? { height: `${layout.treeHeight}px` }
+											: { flex: "1 1 0" }
+								}
+							>
+								{scopeSelector(
+									<>
+										{layout.pane === "peek" ? (
+											<PinButton onClick={dockPane} />
+										) : (
+											<CollapseButton
+												ref={collapseRef}
+												onClick={collapsePane}
+											/>
+										)}
+									</>,
+								)}
+								{treeBody}
 							</div>
-						) : null}
-					</aside>
-					{layout.pane === "docked" && (
-						<PaneSplitter
-							orientation="vertical"
-							value={layout.builderWidth}
-							min={layout.builderWidthLimits.min}
-							max={layout.builderWidthLimits.max}
-							defaultValue={layout.builderWidthLimits.defaultValue}
-							onChange={layout.setBuilderWidth}
-							onCommit={layout.commitBuilderWidth}
-							label="Resize the builder pane (size is remembered)"
-							description="Drag or use arrow keys; double-click resets."
-							controls={BUILDER_PANE_ID}
-						/>
-					)}
-					<main
-						ref={outputRef}
-						aria-label="Query output"
-						className={styles.rightPane}
-						onPointerDown={layout.pane === "peek" ? layout.closePeek : undefined}
-					>
-						<PreviewTabs
-							bodyOverlay={
-								layout.propertiesHost === "drawer" ? (
-									<InspectorDrawer
-										open={layout.inspectorOpen}
-										title={selectionLabel(builder.selectedNode)}
-										onClose={closeInspector}
+							{layout.pane === "docked" ? (
+								layout.propertiesHost === "docked" ? (
+									<>
+										<PaneSplitter
+											orientation="horizontal"
+											value={layout.treeHeight}
+											min={layout.treeHeightLimits.min}
+											max={layout.treeHeightLimits.max}
+											defaultValue={layout.treeHeightLimits.defaultValue}
+											onChange={layout.setTreeHeight}
+											onCommit={layout.commitTreeHeight}
+											label="Resize the query tree (size is remembered)"
+											description="Drag or use arrow keys; double-click resets."
+											controls={QUERY_TREE_ID}
+										/>
+										<div className={styles.leftPaneBottom}>
+											<div className={styles.toolbar}>
+												<h2 className={styles.paneHeading}>Properties</h2>
+											</div>
+											<div className={styles.propertiesContent}>
+												{propertiesPanel}
+											</div>
+										</div>
+									</>
+								) : (
+									<SelectionBar
+										ref={editPropertiesRef}
+										label={selectionLabel(builder.selectedNode)}
+										hasSelection={!!builder.selectedNode}
+										onEdit={() => layout.setInspectorOpen(true)}
+									/>
+								)
+							) : layout.peekPart === "props" ? (
+								<div className={styles.leftPaneBottom}>
+									<div className={mergeClasses(styles.toolbar, styles.peekBar)}>
+										<h2 className={styles.paneHeading}>Properties</h2>
+										<span className={styles.peekBarEnd}>
+											<PinButton onClick={dockPane} />
+										</span>
+									</div>
+									<div
+										ref={peekPropertiesRef}
+										className={styles.propertiesContent}
 									>
 										{propertiesPanel}
-									</InspectorDrawer>
-								) : null
-							}
-							xml={fetchXml}
-							layoutXml={layoutXml}
-							result={queryResult}
-							isExecuting={queryExecution.isExecuting}
-							isLoadingMore={queryExecution.isLoadingMore}
-							session={editorSession}
-							onExport={resultsExport.exportToExcel}
-							onExportLocal={resultsExport.exportLocal}
-							canExport={resultsExport.canExport}
-							isExporting={resultsExport.exportStatus.isExporting}
-							exportError={resultsExport.exportStatus.error}
-							onDismissExportError={resultsExport.dismissExportError}
-							onRetryExport={resultsExport.retryExport}
-							executeError={executeError}
-							onDismissExecuteError={queryExecution.dismissExecuteError}
-							exportDisabledReason={resultsExport.exportDisabledReason}
-							onParseToTree={builder.loadFetchXml}
-							attributeMetadata={attributeMetadata}
-							fetchQuery={builder.fetchQuery}
-							primaryIdAttribute={entityMetadata?.PrimaryIdAttribute}
-							connectionKey={connectionKey}
-							selectedNodeId={builder.selectedNodeId}
-							onSelectNode={builder.revealNode}
-							onAddOrder={builder.addOrder}
-							columnConfig={builder.columnConfig}
-							onColumnResize={builder.updateColumnWidth}
-							onLoadMore={queryExecution.loadMore}
-							pagingNotice={queryExecution.pagingNotice}
-							pagingWaitSeconds={queryExecution.pagingWaitSeconds}
-							isRetrieveAllInProgress={queryExecution.isRetrieveAllInProgress}
-							onStopRetrieveAll={queryExecution.stopRetrieveAll}
-							onRetryPaging={queryExecution.retryPaging}
-							onDismissPagingNotice={queryExecution.dismissPagingNotice}
-							entityDisplayName={
-								entityMetadata?.DisplayName?.UserLocalizedLabel?.Label ||
-								entityMetadata?.LogicalName
-							}
-							lookupRelationships={lookupRelationships}
-							oneToManyRelationships={oneToManyRelationships}
-							isLoadingRelationships={isLoadingRelationships}
-							onLoadRelatedAttributes={loadAttributes}
-							quickFindTestValue={
-								quickFindPlaceholderCount > 0 ? (
-									<QuickFindTestValue
-										value={quickFindValue}
-										onValueChange={setQuickFindValue}
-										addPercent={quickFindAddPercent}
-										onAddPercentChange={setQuickFindAddPercent}
-										searchValue={quickFindSearchValue}
-										disabled={queryExecution.isExecuting}
-									/>
-								) : undefined
-							}
-							onReorderColumns={gridEdits.reorderColumns}
-							onRemoveColumns={gridEdits.removeColumns}
-							onAddColumn={gridEdits.addColumn}
-							onAddRelatedColumns={gridEdits.addRelatedColumns}
-							columnFilters={gridEdits.columnFilters}
-							onAddColumnFilter={gridEdits.addColumnFilter}
-							onRemoveColumnFilters={gridEdits.removeColumnFilters}
-							onSortChange={gridEdits.sortByColumn}
-							// Record action handlers
-							onOpenRecord={recordActions.openRecord}
-							onCopyRecordUrl={recordActions.copyRecordUrl}
-							onDeleteRecords={recordActions.deleteRecords}
-							onBulkDeleteRecords={recordActions.bulkDeleteRecords}
-							onActivateRecords={recordActions.activateRecords}
-							onDeactivateRecords={recordActions.deactivateRecords}
-							activateDisabledReason={recordActions.activateDisabledReason}
-							deactivateDisabledReason={recordActions.deactivateDisabledReason}
-							closeActions={recordActions.closeActions}
-							closeDisabledReason={recordActions.closeDisabledReason}
-							onCloseRecords={recordActions.closeRecords}
-							onRunSpecificWorkflow={recordActions.runSpecificWorkflow}
-							canDelete={recordActions.canDelete}
-							canBulkDelete={recordActions.canBulkDelete}
-							canRunWorkflow={recordActions.canRunWorkflow}
-							onFetchWorkflows={recordActions.fetchWorkflows}
-							isAggregateQuery={recordActions.isAggregateQuery}
-							deleteDisabledReason={recordActions.deleteDisabledReason}
-							workflowDisabledReason={recordActions.workflowDisabledReason}
-							canChangeState={recordActions.canChangeState}
-							recordActionsDisabledReason={recordActions.recordActionsDisabledReason}
-							deleteAllDisabledReason={recordActions.deleteAllDisabledReason}
-							onSelectionChange={recordActions.onSelectionChange}
-							getSelectedRecordIds={recordActions.getSelectedRecordIds}
-							displaySettings={displaySettings}
-							onGridDensityChange={(gridDensity) =>
-								setDisplaySettings({ ...displaySettings, gridDensity })
-							}
+									</div>
+								</div>
+							) : null}
+						</aside>
+						{layout.pane === "docked" && (
+							<PaneSplitter
+								orientation="vertical"
+								value={layout.builderWidth}
+								min={layout.builderWidthLimits.min}
+								max={layout.builderWidthLimits.max}
+								defaultValue={layout.builderWidthLimits.defaultValue}
+								onChange={layout.setBuilderWidth}
+								onCommit={layout.commitBuilderWidth}
+								label="Resize the builder pane (size is remembered)"
+								description="Drag or use arrow keys; double-click resets."
+								controls={BUILDER_PANE_ID}
+							/>
+						)}
+						<main
+							ref={outputRef}
+							aria-label="Query output"
+							className={styles.rightPane}
+							onPointerDown={layout.pane === "peek" ? layout.closePeek : undefined}
+						>
+							<PreviewTabs
+								bodyOverlay={
+									layout.propertiesHost === "drawer" ? (
+										<InspectorDrawer
+											open={layout.inspectorOpen}
+											title={selectionLabel(builder.selectedNode)}
+											onClose={closeInspector}
+										>
+											{propertiesPanel}
+										</InspectorDrawer>
+									) : null
+								}
+								xml={fetchXml}
+								layoutXml={layoutXml}
+								result={queryResult}
+								isExecuting={queryExecution.isExecuting}
+								isLoadingMore={queryExecution.isLoadingMore}
+								session={editorSession}
+								onExport={resultsExport.exportToExcel}
+								onExportLocal={resultsExport.exportLocal}
+								canExport={resultsExport.canExport}
+								isExporting={resultsExport.exportStatus.isExporting}
+								exportError={resultsExport.exportStatus.error}
+								onDismissExportError={resultsExport.dismissExportError}
+								onRetryExport={resultsExport.retryExport}
+								executeError={executeError}
+								onDismissExecuteError={queryExecution.dismissExecuteError}
+								exportDisabledReason={resultsExport.exportDisabledReason}
+								onParseToTree={builder.loadFetchXml}
+								attributeMetadata={attributeMetadata}
+								fetchQuery={builder.fetchQuery}
+								primaryIdAttribute={entityMetadata?.PrimaryIdAttribute}
+								connectionKey={connectionKey}
+								selectedNodeId={builder.selectedNodeId}
+								onSelectNode={builder.revealNode}
+								onAddOrder={builder.addOrder}
+								columnConfig={builder.columnConfig}
+								onColumnResize={builder.updateColumnWidth}
+								onLoadMore={queryExecution.loadMore}
+								pagingNotice={queryExecution.pagingNotice}
+								pagingWaitSeconds={queryExecution.pagingWaitSeconds}
+								isRetrieveAllInProgress={queryExecution.isRetrieveAllInProgress}
+								onStopRetrieveAll={queryExecution.stopRetrieveAll}
+								onRetryPaging={queryExecution.retryPaging}
+								onDismissPagingNotice={queryExecution.dismissPagingNotice}
+								entityDisplayName={
+									entityMetadata?.DisplayName?.UserLocalizedLabel?.Label ||
+									entityMetadata?.LogicalName
+								}
+								lookupRelationships={lookupRelationships}
+								oneToManyRelationships={oneToManyRelationships}
+								isLoadingRelationships={isLoadingRelationships}
+								onLoadRelatedAttributes={loadAttributes}
+								quickFindTestValue={
+									quickFindPlaceholderCount > 0 ? (
+										<QuickFindTestValue
+											value={quickFindValue}
+											onValueChange={setQuickFindValue}
+											addPercent={quickFindAddPercent}
+											onAddPercentChange={setQuickFindAddPercent}
+											searchValue={quickFindSearchValue}
+											disabled={queryExecution.isExecuting}
+										/>
+									) : undefined
+								}
+								onReorderColumns={gridEdits.reorderColumns}
+								onRemoveColumns={gridEdits.removeColumns}
+								onAddColumn={gridEdits.addColumn}
+								onAddRelatedColumns={gridEdits.addRelatedColumns}
+								columnFilters={gridEdits.columnFilters}
+								onAddColumnFilter={gridEdits.addColumnFilter}
+								onRemoveColumnFilters={gridEdits.removeColumnFilters}
+								onSortChange={gridEdits.sortByColumn}
+								// Record action handlers
+								onOpenRecord={recordActions.openRecord}
+								onCopyRecordUrl={recordActions.copyRecordUrl}
+								onDeleteRecords={recordActions.deleteRecords}
+								onBulkDeleteRecords={recordActions.bulkDeleteRecords}
+								onActivateRecords={recordActions.activateRecords}
+								onDeactivateRecords={recordActions.deactivateRecords}
+								activateDisabledReason={recordActions.activateDisabledReason}
+								deactivateDisabledReason={recordActions.deactivateDisabledReason}
+								closeActions={recordActions.closeActions}
+								closeDisabledReason={recordActions.closeDisabledReason}
+								onCloseRecords={recordActions.closeRecords}
+								onRunSpecificWorkflow={recordActions.runSpecificWorkflow}
+								canDelete={recordActions.canDelete}
+								canBulkDelete={recordActions.canBulkDelete}
+								canRunWorkflow={recordActions.canRunWorkflow}
+								onFetchWorkflows={recordActions.fetchWorkflows}
+								isAggregateQuery={recordActions.isAggregateQuery}
+								deleteDisabledReason={recordActions.deleteDisabledReason}
+								workflowDisabledReason={recordActions.workflowDisabledReason}
+								canChangeState={recordActions.canChangeState}
+								recordActionsDisabledReason={
+									recordActions.recordActionsDisabledReason
+								}
+								deleteAllDisabledReason={recordActions.deleteAllDisabledReason}
+								onSelectionChange={recordActions.onSelectionChange}
+								getSelectedRecordIds={recordActions.getSelectedRecordIds}
+								displaySettings={displaySettings}
+								onGridDensityChange={(gridDensity) =>
+									setDisplaySettings({ ...displaySettings, gridDensity })
+								}
+							/>
+						</main>
+						{/* The record actions' dialogs: Delete, Bulk delete, Run workflow, Activate / Deactivate, Close */}
+						<RecordActionDialogs
+							recordActions={recordActions}
+							entityLogicalName={entityLogicalName}
+							entityMetadata={entityMetadata}
+							moreRecords={queryResult?.moreRecords}
 						/>
-					</main>
-					{/* The record actions' dialogs: Delete, Bulk delete, Run workflow, Activate / Deactivate, Close */}
-					<RecordActionDialogs
-						recordActions={recordActions}
-						entityLogicalName={entityLogicalName}
-						entityMetadata={entityMetadata}
-						moreRecords={queryResult?.moreRecords}
-					/>
-					<ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-					{/* Settings Drawer */}
-					<SettingsDrawer
-						open={settingsDrawerOpen}
-						settings={displaySettings}
-						onClose={() => setSettingsDrawerOpen(false)}
-						onSettingsChange={setDisplaySettings}
-					/>
+						<ShortcutsDialog
+							open={shortcutsOpen}
+							onClose={() => setShortcutsOpen(false)}
+						/>
+						{/* Settings Drawer */}
+						<SettingsDrawer
+							open={settingsDrawerOpen}
+							settings={displaySettings}
+							onClose={() => setSettingsDrawerOpen(false)}
+							onSettingsChange={setDisplaySettings}
+						/>
+					</div>
 				</div>
-			</div>
-		</EditorSyncContext.Provider>
+			</EditorSyncContext.Provider>
+			<ChangeEntityDialog
+				target={changeEntity.pendingTarget}
+				onConfirm={changeEntity.confirm}
+				onCancel={changeEntity.cancel}
+			/>
+		</EntityScopeProvider>
 	);
 }
