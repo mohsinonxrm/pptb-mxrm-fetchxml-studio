@@ -56,9 +56,12 @@ export function FirstRunPicker({ iconStyle }: { iconStyle?: TreeIconStyle }) {
 					/>
 				</div>
 			</div>
-			<Text id={hintId} className={styles.hint}>
-				{entityPickerHint(scope)}
-			</Text>
+			{/* The pane bar above says when access is being checked or missing (ScopeBar) */}
+			{!scope.accessLoading && !scope.noAccessMode && (
+				<Text id={hintId} className={styles.hint}>
+					{entityPickerHint(scope)}
+				</Text>
+			)}
 			<Text className={styles.text}>
 				Choose an entity at the top of the tree to start the query.
 			</Text>

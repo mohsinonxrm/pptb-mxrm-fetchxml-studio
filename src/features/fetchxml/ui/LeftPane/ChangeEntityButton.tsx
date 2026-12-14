@@ -52,8 +52,9 @@ export function ChangeEntityButton({ entityName }: { entityName: string }) {
 				<EntityPicker
 					value={entityName}
 					ariaLabel="Entity"
+					// Focused, not opened: a list opened as the popover mounts is placed before the
+					// popover is, and lands over the app bar (PPTB check)
 					autoFocus
-					defaultOpen
 					onPick={(logicalName) => {
 						setOpen(false);
 						changeEntity(logicalName);
