@@ -7,13 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 🔒 Security
+## [1.7.0] - 2026-12-13
 
-- **DOMPurify 3.5.0 in the editor (#429, GHSA-hrxw-jjj6-2g2j, high).** Monaco's DOMPurify was 3.4.17, which has the SAFE_FOR_TEMPLATES bypass where a template expression reassembles when sanitized output is parsed again. The `overrides` entry now sets 3.5.0, and the release build checks that the bundle carries it. Neither Monaco nor FetchXML Studio turns on SAFE_FOR_TEMPLATES, so the tool wasn't exposed, but `npm audit` flagged every published version. 3.5.0, not the newer 3.5.1: 3.5.1 is under the project's 14-day minimum age for packages.
-- **unzipper 0.12.5 for exceljs (GHSA-2756-j7rr-9464, high, found while fixing #429).** exceljs 4.4.0 depends on unzipper 0.10.14, which has a Zip Slip file write when extracting. An npm override sets 0.12.5. The tool never had it in its code: it uses exceljs's prebuilt browser build, which doesn't include unzipper, and only writes Excel files. `npm audit --omit=dev --audit-level=high` reports 0 again, which the release workflow requires; 5 moderate findings remain in exceljs's zip-writing chain (`glob` 7), which isn't in the browser build either.
+FetchXML Studio 1.7 is the first wave of the Fluent 2 overhaul (#276): an app bar with Run first and the loaded view's name, command bars that fit any width, notifications next to what they're about, Undo and Redo in the query builder, keyboard shortcuts, a builder pane you can collapse and resize from the keyboard, controls that say why they can't be used, and one wording throughout. It also fixes Save view's default-view handling, the tree after Open view, high contrast and the Entity picker's start-up, and updates DOMPurify in the editor. It was tested as 1.7.0-beta.1; its section below has the detail. **Power Platform ToolBox 1.2.8 or later is now required.**
+
+### ⚠️ Requires Power Platform ToolBox 1.2.8
+
+- **PPTB 1.2.8 or later is required (#346):** `minAPI` 1.2.8. 1.6.x stays available for PPTB 1.2.7 and gets critical and security fixes until 2027-01-12, 30 days from 1.7.0 (`SECURITY.md`).
+
+### ✨ Added
+
+- **Undo and redo in the query builder (#192).** **Undo** and **Redo** above the query tree, with **Ctrl+Z**, **Ctrl+Y** and **Ctrl+Shift+Z**. Their tooltips name the step, and screen readers hear what was undone.
+- **Keyboard shortcuts (#186).** **Ctrl+Enter** runs (also in the FetchXML editor), **Ctrl+S** saves, **Ctrl+/** lists the shortcuts, **Ctrl+F6** moves between the app bar, the builder and the output, **F2** goes to the newest notification, **Delete** removes a tree node, and **Format** (Shift+Alt+F) re-indents the FetchXML safely. Focus returns to whatever opened a dialog, and screen readers hear what a run does.
+- **Everything that can't be used says why (#279).** Unavailable controls stay focusable and give the reason, record dialogs start on Cancel, and Run is the screen's one primary button.
+
+### 🔧 Changed
+
+- **An app bar with Run first (#278).** The loaded view's name and **Unsaved changes**, **New** and **Open view**, which ask before they discard changes, and a **Save** that follows model-driven apps. Execute is now Run.
+- **Command bars and tabs fit any width (#232).** Commands that don't fit move into **More** instead of wrapping, and commands you don't have the privilege for are hidden, as in model-driven apps.
+- **Notifications next to their source (#277).** Toasts with actions for what you just did, message bars in the tab or above the tree they're about.
+- **The builder pane (#234).** Collapse it to a rail, peek at the tree or Properties, resize both splitters from the keyboard with remembered sizes, and on a narrow window Properties open in a drawer.
+- **The right pane's tabs (#233).** Icons and counts, and the Code tab's languages in a clear order, C# QueryExpression first, with a way back when generation fails.
+- **One wording everywhere (#231).** Sentence case, the model-driven app's condition operator names, the List rows action's names in the Power Automate pane, and "Run options" for the fetch options. A wording check runs in CI.
 
 ### 🔧 Fixed
 
+- **Save view:**
+  - saving a view that's no longer the default doesn't leave the entity without one (#409);
+  - saving a new default system view from the default view says it replaces it (#371);
+  - a later Save no longer starts a new query or opens a view nobody asked for (#373).
+- **The query tree:**
+  - its root entity opens when a view or Parse to tree replaces the query (#375);
+  - the selected node can be read in high contrast (#361);
+  - removing a related entity's columns no longer leaves a sort or filter pointing at nothing (#357).
+- **The Entity picker no longer starts empty with a solution or publisher scope (#358).**
+- **Return FetchXML says so when the tool that opened FetchXML Studio is closed (#363).**
+- **Each version's npm and ToolBox pages show its own badges and README (#379).**
+- **Smaller fixes:** names for the Settings switch and dropdown (#390), focus back on the command after a record dialog (#393), record commands follow the current entity's privileges (#391), and Ctrl+Enter beside the Properties drawer (#385).
+
+### 🔒 Security
+
+- **DOMPurify 3.5.0 in the editor (#429)** and **unzipper 0.12.5 for exceljs**, for two high advisories. Neither was reachable in the tool; `npm audit` is clean at high again.
+
+### 🏗️ Technical
+
+- **Shared building blocks for the overhaul:** the overflow command bar and tab row (#232), the notification provider (#277), the undo history (#192), the shortcut registry (#186), the pane splitter (#234), disabled-with-a-reason helpers (#279), the safe FetchXML formatter, and the wording check (#231).
+- **Power Platform ToolBox 1.2.8 and `@pptb/types` 1.2.8 (#346).**
+
+### 📝 Since 1.7.0-beta.1, in detail
+
+- **DOMPurify 3.5.0 in the editor (#429, GHSA-hrxw-jjj6-2g2j, high).** Monaco's DOMPurify was 3.4.17, which has the SAFE_FOR_TEMPLATES bypass where a template expression reassembles when sanitized output is parsed again. The `overrides` entry now sets 3.5.0, and the release build checks that the bundle carries it. Neither Monaco nor FetchXML Studio turns on SAFE_FOR_TEMPLATES, so the tool wasn't exposed, but `npm audit` flagged every published version. 3.5.0, not the newer 3.5.1: 3.5.1 is under the project's 14-day minimum age for packages.
+- **unzipper 0.12.5 for exceljs (GHSA-2756-j7rr-9464, high, found while fixing #429).** exceljs 4.4.0 depends on unzipper 0.10.14, which has a Zip Slip file write when extracting. An npm override sets 0.12.5. The tool never had it in its code: it uses exceljs's prebuilt browser build, which doesn't include unzipper, and only writes Excel files. `npm audit --omit=dev --audit-level=high` reports 0 again, which the release workflow requires; 5 moderate findings remain in exceljs's zip-writing chain (`glob` 7), which isn't in the browser build either.
 - **Saving a view that's no longer the default doesn't leave the entity without one (#409).** Save view took "is this the default?" from the view as it was loaded. When another view had become the default since, for example in Power Apps, overwriting the old one cleared the new default, so the entity had none, while FetchXML Studio said the saved view was the default. The dialog now reads whether the view is the default when it opens, and Save checks again right before it writes (owner decision), so only a view that is the default then, or that you tick **Set as default view** for, clears the others. Only if Dataverse can't be read does it fall back to the loaded value, as before. **Set as default view** shows ticked for the view that is the default now, and a tick made before that read returns is dropped if the view turns out to be the default already. When two views are left as the default by older versions, the dialog now shows the loaded one as the default, as Save treats it. The default view named in the hint is forgotten when the dialog closes, so another entity's never shows, and view IDs match whatever their braces or case.
 
 ## [1.7.0-beta.1] - 2026-11-26
