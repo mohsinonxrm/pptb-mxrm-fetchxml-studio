@@ -5,6 +5,7 @@
  * for confirmation and applies them as node updates.
  */
 import type { EntityNode, FetchNode, LinkEntityNode, NodeId, OrderNode } from "./nodes";
+import { aliasOrderLink } from "./treeUtils";
 
 export interface AggregateOffChange {
 	element: "fetch" | "attribute" | "order";
@@ -22,20 +23,17 @@ export interface AggregateOffPlan {
 
 type Container = EntityNode | LinkEntityNode;
 
-/** Attributes an aggregate order alias refers to (same scoping Dataverse uses). */
+/**
+ * Attributes an aggregate order alias refers to (same scoping Dataverse uses): with entityname, the
+ * link-entity of that alias, else of that name, even the root's name in a self-join (aliasOrderLink).
+ */
 function aliasScope(
 	order: OrderNode,
 	container: Container,
 	isRoot: boolean,
 	links: LinkEntityNode[],
 ): Container {
-	if (isRoot && order.entityname) {
-		return (
-			links.find((l) => l.alias === order.entityname) ??
-			links.find((l) => l.name === order.entityname) ??
-			container
-		);
-	}
+	if (isRoot && order.entityname) return aliasOrderLink(links, order.entityname) ?? container;
 	return container;
 }
 

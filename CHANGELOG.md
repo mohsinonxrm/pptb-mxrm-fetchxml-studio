@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔧 Fixed
 
+- **Sorting by a self-join's column no longer sorts the root entity (#401).** In a self-join, a link-entity without an alias that has the root entity's name (such as account to its parent account), `entityname` with that name means the root entity, so sorting by the link-entity's column from its header sorted the root's attribute, and the sort arrow showed on the wrong column. Now **Sort** in that column's header menu says "Give this link-entity an alias to sort by its columns" (Shift+click says so too), and the **Entity** list of a sort or a condition in Properties no longer offers that link-entity; an aliased self-join is still offered by its alias (owner decision). Verified live: a condition whose `entityname` is the root entity's name is rejected whenever a link-entity with the same name is joined, with or without an alias, so it's now an error in Advisories with Dataverse's message: "Ambiguous reference (entityname=account). At least one of link-entity nodes has the same entity name as the main entity" (0x80041108). Other changes:
+  - `entityname` on a condition or a sort is read as Dataverse does (verified live): the root entity's name means the root entity; otherwise a link-entity's alias, then a link-entity's name. An aggregate sort's alias is still looked up on the link-entity with that alias or name, even the root entity's name.
+  - A link-entity aliased with the root entity's name isn't offered in a condition's or a sort's **Entity** list (an aggregate sort still offers it), and sorting by its column from its header puts the sort inside the link-entity.
+  - A sort with `entityname` set to the root entity's name now shows its arrow on the root entity's column.
+  - In Properties, a sort or condition with `entityname` set to the root entity's name shows as the root entity.
+  - Renaming an alias, or removing its column, now also updates root sorts whose `entityname` is the root entity's name.
+  - Sorting by a link-entity's column from its header uses the link-entity's name only when no other link-entity has that name as its alias.
 - **The Power Automate note on paging is right (#397).** The Code tab's Power Automate view said to set "Maximum Pagination Size" to get all rows, but List rows' pagination setting doesn't apply to FetchXML queries (Learn, *Use lists of rows in flows*). The note now reads "Pagination doesn't apply to FetchXML: List rows returns up to 5,000 rows." (owner decision), with **Learn more** linking to *Page results using FetchXML*.
 
 ### 🏗️ Technical

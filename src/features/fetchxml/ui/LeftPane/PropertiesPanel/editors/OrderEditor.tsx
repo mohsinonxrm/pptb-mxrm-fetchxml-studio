@@ -16,6 +16,7 @@ import type {
 } from "../../../../model/nodes";
 import type { RuleFinding } from "../../../../model/fetchxmlRules";
 import { getOrderMetadataIssue } from "../../../../model/attributeCapabilities";
+import { aliasOrderLink, resolveEntityname } from "../../../../model/treeUtils";
 import { AttributePicker } from "../../../../../../shared/components/AttributePicker";
 import { DOCS } from "../docLinks";
 import { useEditorStyles } from "../editorStyles";
@@ -89,18 +90,31 @@ export function OrderEditor({
 	const isAggregate = fetchQuery.options.aggregate === true;
 	// Joined link-entities (not the any / not any links inside filters, which return no rows to sort)
 	const links = joinedLinks(fetchQuery.entity);
-	// Link-entities an order can target: by alias, or by name when the name is unique and there's no alias
+	// Link-entities an order can target: by alias, or by name when the name is unique and there's no
+	// alias. Not an unaliased self-join outside aggregate queries: an attribute order with the root's
+	// name sorts the root entity (#401, verified live).
 	const nameCounts = links.reduce<Record<string, number>>(
 		(acc, l) => ({ ...acc, [l.name]: (acc[l.name] ?? 0) + 1 }),
 		{},
 	);
 	const targets = links
 		.map((l) => ({ link: l, key: l.alias ?? (nameCounts[l.name] === 1 ? l.name : undefined) }))
-		.filter((t): t is { link: LinkEntityNode; key: string } => !!t.key);
-	const targetLink = node.entityname
-		? (targets.find((t) => t.key === node.entityname)?.link ??
-			links.find((l) => l.name === node.entityname))
-		: undefined;
+		.filter((t): t is { link: LinkEntityNode; key: string } => !!t.key)
+		// An attribute order with the root's name sorts the root (verified live, #401): not an
+		// unaliased self-join, nor a link-entity aliased with the root's name, outside aggregate queries
+		.filter((t) => isAggregate || t.key !== fetchQuery.entity.name);
+	// entityname as Dataverse resolves it (#401, verified live): an aggregate order's alias is on the
+	// link-entity of that alias or name; for an attribute order the root's name is the root, otherwise
+	// an alias, then a link-entity's name
+	const named = !node.entityname
+		? undefined
+		: isAggregate
+			? aliasOrderLink(links, node.entityname)
+			: resolveEntityname(fetchQuery, links, node.entityname);
+	const targetLink = named?.type === "link-entity" ? named : undefined;
+	// entityname with the root's name that names the root: shown as the root
+	const namesRoot =
+		!!node.entityname && !targetLink && node.entityname === fetchQuery.entity.name;
 	const scope: EntityNode | LinkEntityNode = isRootEntity ? (targetLink ?? container) : container;
 	const scopeLabel =
 		scope.type === "entity"
@@ -113,11 +127,12 @@ export function OrderEditor({
 	const orderTypeIssue = getOrderMetadataIssue(typeInfo);
 	const limitConflict = findingFor(fetchFindings, "aggregatelimit");
 
-	const entityValue = node.entityname
-		? targetLink
-			? `${targetLink.alias ?? targetLink.name} (${targetLink.name})`
-			: node.entityname
-		: `Root: ${fetchQuery.entity.name}`;
+	const entityValue =
+		node.entityname && !namesRoot
+			? targetLink
+				? `${targetLink.alias ?? targetLink.name} (${targetLink.name})`
+				: node.entityname
+			: `Root: ${fetchQuery.entity.name}`;
 
 	return (
 		<div className={styles.container}>
@@ -126,7 +141,7 @@ export function OrderEditor({
 			<div className={styles.section}>
 				<SectionHeading>Sort</SectionHeading>
 
-				{isRootEntity && targets.length > 0 && (
+				{isRootEntity && (targets.length > 0 || !!node.entityname) && (
 					<InfoField
 						label="Entity"
 						validation={findingFor(findings, "entityname")}
@@ -139,7 +154,9 @@ export function OrderEditor({
 					>
 						<Dropdown
 							value={entityValue}
-							selectedOptions={[node.entityname ?? ROOT]}
+							selectedOptions={[
+								node.entityname && !namesRoot ? node.entityname : ROOT,
+							]}
 							onOptionSelect={(_, data) =>
 								onUpdate({
 									entityname:

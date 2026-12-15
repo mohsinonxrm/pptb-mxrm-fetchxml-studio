@@ -18,6 +18,7 @@
 
 import { generateFetchXml } from "./fetchxml";
 import type { RuleFinding } from "./fetchxmlRules";
+import { resolveEntityname } from "./treeUtils";
 import type {
 	ConditionNode,
 	EntityNode,
@@ -181,17 +182,15 @@ export function adviseQuery(fetch: FetchNode): RuleFinding[] {
 	// https://learn.microsoft.com/power-apps/developer/data-platform/query-antipatterns#avoid-ordering-by-columns-in-related-tables
 	// https://learn.microsoft.com/power-apps/developer/data-platform/fetchxml/page-results#queries-that-dont-support-paging-cookies
 	if (!aggregate) {
-		const linkKeys = new Set(
-			links.flatMap(({ link }) => [link.alias, link.name].filter((k): k is string => !!k)),
-		);
+		const linkNodes = links.map(({ link }) => link);
 		for (const { order, container, isRoot } of orders) {
 			const inLink =
 				container.type === "link-entity" && !NON_RETURNING.has(container.linkType);
+			// entityname as Dataverse resolves it: the root's name is the root, even in a self-join (#401)
 			const byEntityname =
 				isRoot &&
 				!!order.entityname &&
-				order.entityname !== fetch.entity.name &&
-				linkKeys.has(order.entityname);
+				resolveEntityname(fetch, linkNodes, order.entityname)?.type === "link-entity";
 			if (!inLink && !byEntityname) continue;
 			push({
 				element: "order",
@@ -383,18 +382,15 @@ export function largeTextReason(info: AdvisorAttributeInfo | undefined): string 
 	return undefined;
 }
 
-/** Link-entities by alias, or by name when the name is unique, for entityname lookups. */
-function linkLookup(fetch: FetchNode): (key: string | undefined) => LinkEntityNode | undefined {
+/**
+ * What an entityname names, for lookups: the root entity's name is the root; otherwise a
+ * link-entity's alias, then the name of exactly one link-entity (resolveEntityname, #401).
+ */
+function entitynameLookup(fetch: FetchNode): (key: string) => Container | undefined {
 	const links = walk(fetch).containers.flatMap(({ container }) =>
 		container.type === "link-entity" ? [container] : [],
 	);
-	return (key) => {
-		if (!key) return undefined;
-		const byAlias = links.find((l) => l.alias === key);
-		if (byAlias) return byAlias;
-		const byName = links.filter((l) => l.name === key);
-		return byName.length === 1 ? byName[0] : undefined;
-	};
+	return (key) => resolveEntityname(fetch, links, key, true);
 }
 
 /**
@@ -417,7 +413,7 @@ export function adviseQueryMetadata(
 	const { orders } = walk(fetch);
 	const options = fetch.options;
 	const aggregate = options.aggregate === true;
-	const findLink = linkLookup(fetch);
+	const resolve = entitynameLookup(fetch);
 	const infoOf = (entity: string, attribute: string | undefined) =>
 		attribute ? metadata.get(entity)?.attributes?.get(attribute) : undefined;
 
@@ -428,10 +424,7 @@ export function adviseQueryMetadata(
 	if (!aggregate && !options.useRawOrderBy) {
 		for (const { order, container, isRoot } of orders) {
 			if (!order.attribute) continue;
-			const target =
-				isRoot && order.entityname && order.entityname !== fetch.entity.name
-					? findLink(order.entityname)
-					: container;
+			const target = isRoot && order.entityname ? resolve(order.entityname) : container;
 			if (!target) continue;
 			const info = infoOf(target.name, order.attribute);
 			if (!info || !CHOICE_TYPES.has(info.typeName)) continue;
@@ -459,7 +452,11 @@ export function adviseQueryMetadata(
 	const visitContainer = (container: Container) => {
 		const visitFilter = (filter: FilterNode) => {
 			for (const condition of filter.conditions) {
-				const target = condition.entityname ? findLink(condition.entityname) : container;
+				// With entityname, only a link-entity is checked, as before #401: the root's name isn't (in
+				// a self-join Dataverse rejects it, see fetchxmlRules)
+				const named = condition.entityname ? resolve(condition.entityname) : container;
+				const target =
+					!condition.entityname || named?.type === "link-entity" ? named : undefined;
 				if (!target) continue;
 				const info = infoOf(target.name, condition.attribute);
 				const base = {

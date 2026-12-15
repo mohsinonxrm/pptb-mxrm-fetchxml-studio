@@ -9,7 +9,14 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "../shared/testing/app";
-import { button, cleanup, click, openDialog, removeHost } from "../shared/testing/ui";
+import {
+	button,
+	cleanup,
+	click,
+	expectDisabledWithReason,
+	openDialog,
+	removeHost,
+} from "../shared/testing/ui";
 
 vi.mock("@monaco-editor/react", async () => {
 	const React = await import("react");
@@ -202,6 +209,63 @@ describe("app: the results grid", () => {
 			);
 			expect(sorts.filter(([, sort]) => sort === "ascending")).toHaveLength(1);
 			expect(sorts.some(([, sort]) => sort === "none")).toBe(true);
+			app.expectClean();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	// #401: in a self-join (an unaliased link-entity with the root entity's name), entityname with the
+	// root's name means the root entity (verified live). Owner decision (2026-12-14): the header sort
+	// on the link-entity's columns asks for an alias; the arrow follows Dataverse.
+	const selfJoin = (alias = "") =>
+		"<fetch count='50'><entity name='account'><attribute name='name'/>" +
+		`<link-entity name='account' from='accountid' to='parentaccountid' link-type='outer'${alias}>` +
+		"<attribute name='name'/></link-entity>" +
+		"<order attribute='name' entityname='account' descending='true'/></entity></fetch>";
+	const headers = () => [...document.querySelectorAll<HTMLElement>('[role="columnheader"]')];
+	/** The root's name column, and the self-join's ("Account Name (…)") */
+	const rootHeader = () => headers().find((h) => h.textContent?.trim() === "Account Name");
+	const linkHeader = () => headers().find((h) => h.textContent?.startsWith("Account Name ("));
+	const sortItems = () =>
+		[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((i) =>
+			["A to Z", "Z to A"].includes(i.textContent?.trim() ?? ""),
+		);
+
+	it(
+		"a self-join's column: the arrow is on the root's column, and its header sort asks for an alias",
+		async () => {
+			const app = await renderApp({ launch: { fetchXml: selfJoin() } });
+			await ready(app);
+			await runQuery(app);
+			await app.waitFor(() => !!linkHeader());
+			expect(rootHeader()?.getAttribute("aria-sort")).toBe("descending");
+			expect(linkHeader()?.getAttribute("aria-sort")).toBe("none");
+			await click(linkHeader()?.querySelector("button") ?? linkHeader());
+			await app.waitFor(() => sortItems().length === 2);
+			for (const item of sortItems())
+				expectDisabledWithReason(
+					item,
+					"Give this link-entity an alias to sort by its columns",
+				);
+			// Filter by… on this column isn't checked here: what it should do is #440 (owner decision pending)
+			app.expectClean();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"an aliased self-join's column sorts from its header",
+		async () => {
+			const app = await renderApp({ launch: { fetchXml: selfJoin(" alias='p'") } });
+			await ready(app);
+			await runQuery(app);
+			await app.waitFor(() => !!linkHeader());
+			await click(linkHeader()?.querySelector("button") ?? linkHeader());
+			await app.waitFor(() => sortItems().length === 2);
+			for (const item of sortItems()) {
+				expect(item.getAttribute("aria-disabled")).not.toBe("true");
+				expect(item.getAttribute("aria-describedby")).toBeNull();
+			}
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,
