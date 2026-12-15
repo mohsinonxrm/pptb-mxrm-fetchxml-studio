@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - In Properties, a sort or condition with `entityname` set to the root entity's name shows as the root entity.
   - Renaming an alias, or removing its column, now also updates root sorts whose `entityname` is the root entity's name.
   - Sorting by a link-entity's column from its header uses the link-entity's name only when no other link-entity has that name as its alias.
+- **The Power Automate note on paging is right (#397).** The Code tab's Power Automate view said to set "Maximum Pagination Size" to get all rows, but List rows' pagination setting doesn't apply to FetchXML queries (Learn, *Use lists of rows in flows*). The note now reads "Pagination doesn't apply to FetchXML: List rows returns up to 5,000 rows." (owner decision), with **Learn more** linking to *Page results using FetchXML*.
 
 ### 🏗️ Technical
 
