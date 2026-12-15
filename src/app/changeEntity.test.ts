@@ -278,4 +278,31 @@ describe("the root entity is the picker (#280)", () => {
 		},
 		FLOW_TIMEOUT,
 	);
+
+	it(
+		"a change confirmed from the Properties picker moves focus to the new root (review)",
+		async () => {
+			const app = await renderApp({ launch: { fetchXml: accountQuery } });
+			await chooseAllEntities(app);
+			await app.waitFor(() => rowText(rootRow()).startsWith("Account"));
+			await click(rootRow()?.querySelector<HTMLElement>(".fui-TreeItemLayout__main"));
+			await app.waitFor(() => document.body.textContent?.includes("Entity set") === true);
+			const picker = [
+				...document.querySelectorAll<HTMLInputElement>('[role="combobox"]'),
+			].find((c) => c.value === "Account");
+			expect(picker?.value).toBe("Account");
+			await click(picker);
+			picker?.focus();
+			await app.waitFor(() => !!option("Contact"));
+			await click(option("Contact"));
+			await app.waitFor(() => !!alert());
+			await click(alertButton("Change entity"));
+			await app.waitFor(() => rowText(rootRow()).startsWith("Contact"));
+			// Properties show the new root, so the picker the change started from is gone: focus goes to
+			// the new root row rather than the page
+			expect(picker?.isConnected).toBe(false);
+			await app.waitFor(() => document.activeElement === rootRow());
+		},
+		FLOW_TIMEOUT,
+	);
 });
