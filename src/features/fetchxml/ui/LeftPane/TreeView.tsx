@@ -34,6 +34,7 @@ import {
 	MenuPopover,
 	MenuList,
 	MenuItem,
+	Tooltip,
 	tokens,
 	type PositioningVirtualElement,
 	type TreeOpenChangeData,
@@ -60,13 +61,20 @@ import type {
 	LinkEntityNode,
 	NodeId,
 } from "../../model/nodes";
-import { operatorRequiresValue } from "../../model/operators";
 import { NON_RETURNING_LINK_TYPES, validateQueryRules } from "../../model/fetchxmlRules";
+import { nodeEntities } from "../../model/advisories";
 import {
 	countDescendants,
 	deleteConfirmationText,
-	linkEntityLabel,
+	displayNameOf,
+	readableAttribute,
+	readableCondition,
+	readableEntity,
+	readableFilter,
+	readableLink,
+	readableOrder,
 	showsNoAttributesHint,
+	type ReadableLabel,
 } from "../../model/treeLabels";
 import { debugLog, debugWarn } from "../../../../shared/utils/debug";
 import { SelectAttributesDialog } from "../Dialogs/SelectAttributesDialog";
@@ -81,31 +89,13 @@ import {
 	type TreeIconStyle,
 } from "../../model/treeIcons";
 import { TreeNodeIcon } from "./TreeNodeIcon";
+import { TreeStatusIcon, type TreeStatusFinding } from "./TreeStatusIcon";
+import { optionSetKey, useConditionOptionSets } from "./useConditionOptionSets";
 import { loadEntityAttributes } from "../../api/dataverseMetadata";
 import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
 
-/**
- * Format a value for display, avoiding scientific notation for numbers
- */
-function formatDisplayValue(val: unknown): string {
-	if (typeof val === "number") {
-		if (Math.abs(val) < 1e-10 && val !== 0) {
-			// Very small numbers - use high precision
-			return val.toFixed(20).replace(/\.?0+$/, "");
-		} else if (Number.isInteger(val)) {
-			// Integer - no decimal point needed
-			return val.toString();
-		} else {
-			// Decimal - preserve precision but remove trailing zeros
-			return val.toFixed(10).replace(/\.?0+$/, "");
-		}
-	}
-	if (Array.isArray(val)) {
-		// Format array values (for between, in, etc.)
-		return val.map((v) => formatDisplayValue(v)).join(", ");
-	}
-	return String(val);
-}
+/** Captions show when the tree is at least this wide (#283, the design's breakpoint) */
+export const CAPTION_MIN_WIDTH = 340;
 
 const useStyles = makeStyles({
 	container: {
@@ -158,6 +148,12 @@ const useStyles = makeStyles({
 			"& .fui-TreeItemLayout__expandIcon, & .fui-TreeItemLayout__iconBefore svg": {
 				color: "HighlightText !important",
 			},
+			// The error or warning icon (#283): HighlightText too, without the backplate, over the
+			// icon's own system text colour
+			"& .fui-TreeItemLayout__iconAfter, & .fui-TreeItemLayout__iconAfter *": {
+				forcedColorAdjust: "none",
+				color: "HighlightText !important",
+			},
 			// Add and Delete on the highlighted row. Only their colour: Fluent's own forced-colours
 			// hover and focus styles still draw their borders and the hovered icon.
 			"& .actions button": {
@@ -190,11 +186,34 @@ const useStyles = makeStyles({
 		marginLeft: "6px",
 		fontStyle: "italic",
 	},
-	// The root entity's logical name after its display name (#280)
+	// The logical name after the label (#280, #283): quieter, on the same line
 	caption: {
 		marginLeft: tokens.spacingHorizontalXS,
 		color: tokens.colorNeutralForeground3,
 		fontSize: tokens.fontSizeBase200,
+	},
+	// The row's text on one line (#283, owner decision B): it takes the room left and ends in "…",
+	// so a row keeps its height as display names and choice labels arrive. The caption is at its
+	// end, so it's cut first. The whole text stays in the accessible name and description.
+	main: {
+		flexGrow: 1,
+		minWidth: 0,
+		overflow: "hidden",
+		whiteSpace: "nowrap",
+		textOverflow: "ellipsis",
+	},
+	// The badges, the row's commands and the status icon are never squeezed out
+	layout: {
+		"& > .fui-TreeItemLayout__aside, & > .fui-TreeItemLayout__actions": {
+			flexShrink: 0,
+		},
+	},
+	// The error or warning icon at the row's end (#283), after the badges, or the row's commands
+	// that replace them on hover and focus, so it doesn't move when they show
+	status: {
+		order: 1,
+		flexShrink: 0,
+		paddingRight: tokens.spacingHorizontalS,
 	},
 	// Delete in the context menu (#24)
 	danger: {
@@ -237,8 +256,13 @@ interface RowSpec {
 	label: ReactNode;
 	/** Grey italic text after the label */
 	hint?: string;
-	/** Smaller secondary text after the label (the root entity's logical name, #280) */
+	/**
+	 * The logical form, as smaller secondary text after the label when the tree is wide enough
+	 * (#280, #283). Visual only: screen readers get it once, as the row's description.
+	 */
 	caption?: string;
+	/** A full value the label cut short (a lookup's GUID), in a tooltip on the label (#283) */
+	labelTooltip?: string;
 	/** A row command before Add (the root entity's Change entity…, #280) */
 	extraAction?: ReactNode;
 	/**
@@ -340,25 +364,48 @@ export function TreeView({
 }: TreeViewProps) {
 	const styles = useStyles();
 
-	// Query-rule errors per node, the same ones the properties panel and Validate show (#90b)
-	const errorsByNode = useMemo(() => {
-		const map = new Map<NodeId, string[]>();
+	// Query-rule errors and warnings per node, the ones the properties panel shows (#90b; #283,
+	// owner decision 3: no info findings)
+	const findingsByNode = useMemo(() => {
+		const map = new Map<NodeId, TreeStatusFinding[]>();
 		for (const f of validateQueryRules(fetchQuery)) {
-			if (f.severity !== "error") continue;
-			map.set(f.nodeId, [...(map.get(f.nodeId) ?? []), f.message]);
+			if (f.severity !== "error" && f.severity !== "warning") continue;
+			map.set(f.nodeId, [
+				...(map.get(f.nodeId) ?? []),
+				{ severity: f.severity, message: f.message },
+			]);
 		}
 		return map;
 	}, [fetchQuery]);
 
-	const renderBadges = (nodeId: NodeId, badges: NodeBadge[] = []) => {
-		const errors = errorsByNode.get(nodeId);
-		const all = errors
-			? [...badges, { text: "Error", color: "danger" as const, title: errors.join(" ") }]
-			: badges;
-		if (all.length === 0) return undefined;
+	// The entity each node's attribute belongs to: a condition's or root order's entityname names a
+	// link-entity (#283, for display names)
+	const entities = useMemo(() => nodeEntities(fetchQuery), [fetchQuery]);
+	const metaOf = (entityName: string | undefined, attribute: string | undefined) =>
+		entityName && attribute ? attributeMetadata?.get(entityName)?.get(attribute) : undefined;
+	const optionSets = useConditionOptionSets(fetchQuery, attributeMetadata, entities);
+
+	// Captions show when the tree is at least 340 px wide (#283): the docked pane, the peek and the
+	// drawer alike
+	const treeRef = useRef<HTMLDivElement>(null);
+	const [showCaptions, setShowCaptions] = useState(false);
+	useLayoutEffect(() => {
+		const tree = treeRef.current;
+		if (!tree) return;
+		const measure = () =>
+			setShowCaptions(tree.getBoundingClientRect().width >= CAPTION_MIN_WIDTH);
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(tree);
+		return () => observer.disconnect();
+	}, []);
+
+	const renderBadges = (badges: NodeBadge[] = []) => {
+		if (badges.length === 0) return undefined;
 		return (
 			<span className={styles.badges}>
-				{all.map((b) => (
+				{badges.map((b) => (
 					<Badge
 						key={b.text}
 						size="small"
@@ -381,7 +428,6 @@ export function TreeView({
 	const [selectAttrsCurrentNames, setSelectAttrsCurrentNames] = useState<string[]>([]);
 
 	// Manage which tree items are open/expanded
-	const treeRef = useRef<HTMLDivElement>(null);
 	const [openItems, setOpenItems] = useState<Set<NodeId>>(
 		new Set([fetchQuery.id, fetchQuery.entity.id]),
 	);
@@ -786,12 +832,15 @@ export function TreeView({
 		const children = row.children?.filter(Boolean) ?? [];
 		const hasChildren = children.length > 0;
 		const hasContextMenu = !!row.addItems?.length || !!row.deleteTarget;
+		const findings = findingsByNode.get(row.id);
 		return (
 			<TreeItem
 				key={row.id}
 				itemType={hasChildren ? "branch" : "leaf"}
 				value={row.id}
 				aria-selected={row.id === selectedNodeId}
+				// The caption is visual: screen readers hear the logical form once, as the description
+				aria-description={row.caption}
 				className={styles.treeItemWithActions}
 				onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
 					// Only the focused row, not the rows it contains (keyboard events bubble up the tree)
@@ -829,8 +878,22 @@ export function TreeView({
 				}}
 			>
 				<TreeItemLayout
-					className={mergeClasses(row.id === selectedNodeId && styles.selected)}
+					className={mergeClasses(
+						styles.layout,
+						row.id === selectedNodeId && styles.selected,
+					)}
+					main={{ className: styles.main }}
 					iconBefore={row.icon}
+					// Always shown, unlike the aside, which the row's commands replace on hover and focus:
+					// the message stays in the row's accessible name (#283)
+					iconAfter={
+						findings
+							? {
+									className: styles.status,
+									children: <TreeStatusIcon findings={findings} />,
+								}
+							: undefined
+					}
 					actions={
 						row.addItems || row.deleteTarget || row.extraAction
 							? {
@@ -882,7 +945,7 @@ export function TreeView({
 								}
 							: undefined
 					}
-					aside={renderBadges(row.id, row.badges)}
+					aside={renderBadges(row.badges)}
 					onClick={() => onNodeSelect(row.id)}
 					onContextMenu={
 						hasContextMenu
@@ -899,9 +962,19 @@ export function TreeView({
 							: undefined
 					}
 				>
-					{row.label}
-					{/* A space, so the row reads "Account account", not "Accountaccount" (review) */}
-					{row.caption && <span className={styles.caption}> {row.caption}</span>}
+					{row.labelTooltip ? (
+						// The description already has the full value
+						<Tooltip content={row.labelTooltip} relationship="inaccessible">
+							<span>{row.label}</span>
+						</Tooltip>
+					) : (
+						row.label
+					)}
+					{showCaptions && row.caption && (
+						<span className={styles.caption} aria-hidden="true">
+							{row.caption}
+						</span>
+					)}
 					{row.hint && <span className={styles.hint}>{row.hint}</span>}
 				</TreeItemLayout>
 
@@ -940,15 +1013,20 @@ export function TreeView({
 		...container.links.map((link) => renderLinkEntityNode(link, container.name)),
 	];
 
+	/** A row's label and caption, and the tooltip of a value the label cut short (#283) */
+	const readable = ({ label, caption, fullValue }: ReadableLabel) => ({
+		label,
+		caption,
+		labelTooltip: fullValue,
+	});
+
 	// The root entity is the entity picker (#280): its display name with the logical name as caption,
 	// and Change entity… beside Add. No Delete (New query replaces it).
 	const renderEntityNode = (entity: EntityNode) => {
-		const displayName = entityDisplayNameOf(entity.name);
 		return renderRow({
 			id: entity.id,
 			icon: nodeIcon(NODE_ICONS.entity),
-			label: displayName ?? entity.name,
-			caption: displayName && displayName !== entity.name ? entity.name : undefined,
+			...readable(readableEntity(entity.name, entityDisplayNameOf(entity.name))),
 			extraAction: renderChangeEntity?.(entity.name, {
 				open: entityPickerOpen,
 				onOpenChange: setEntityPickerOpen,
@@ -987,14 +1065,13 @@ export function TreeView({
 			id: attr.id,
 			// The column type's icon (#230); the generic one while metadata loads
 			icon: nodeIcon({ role: "column", icon: attributeIcon(meta) }),
-			label: attr.alias ? `${attr.name} (as ${attr.alias})` : attr.name,
+			...readable(readableAttribute(attr, meta)),
 			badges,
 			deleteTarget: { id: attr.id, title: `Delete attribute ${attr.name}?`, descendants: 0 },
 		});
 	};
 
 	const renderOrderNode = (order: OrderNode) => {
-		const direction = order.descending ? "↓" : "↑";
 		// Aggregate queries sort by alias (#90); show entityname prefix for link-entity orders
 		const target = order.alias ? `${order.alias} (alias)` : (order.attribute ?? "");
 		const displayName = order.entityname ? `${order.entityname}.${target}` : target;
@@ -1003,7 +1080,10 @@ export function TreeView({
 			icon: nodeIcon(
 				order.descending ? NODE_ICONS.orderDescending : NODE_ICONS.orderAscending,
 			),
-			label: `${displayName} ${direction}`,
+			// "Sort: Account Name ascending" (#283)
+			...readable(
+				readableOrder(order, metaOf(entities.get(order.id)?.name, order.attribute)),
+			),
 			deleteTarget: { id: order.id, title: `Delete order ${displayName}?`, descendants: 0 },
 		});
 	};
@@ -1012,7 +1092,8 @@ export function TreeView({
 		renderRow({
 			id: filter.id,
 			icon: nodeIcon(NODE_ICONS.filter),
-			label: `Filter (${filter.conjunction})`,
+			// "All of these (and)" (#283)
+			...readable(readableFilter(filter)),
 			badges: badgeList(
 				filter.hint === "union" && { text: "Union" },
 				filter.isQuickFindFields && { text: "Quick find" },
@@ -1024,35 +1105,27 @@ export function TreeView({
 				descendants: countDescendants(filter),
 			},
 			children: [
-				...filter.conditions.map((cond) => renderConditionNode(cond)),
+				...filter.conditions.map((cond) => renderConditionNode(cond, containerName)),
 				...filter.subfilters.map((subfilter) => renderFilterNode(subfilter, containerName)),
 				...(filter.links ?? []).map((link) => renderLinkEntityNode(link, containerName)),
 			],
 		});
 
-	const renderConditionNode = (condition: ConditionNode) => {
-		// Format the display text based on operator and value
-		const requiresValue = operatorRequiresValue(condition.operator);
-		// Mid-edit a condition can have no attribute or operator yet (picking an attribute clears the
-		// operator): say so instead of printing "undefined" (1.4.3)
-		let displayText = `${condition.attribute || "(no attribute)"} ${condition.operator || "(no operator)"}`;
-
-		if (requiresValue && condition.valueof) {
-			// Compared to another attribute
-			displayText += ` → ${condition.valueof}`;
-		} else if (
-			requiresValue &&
-			condition.value !== undefined &&
-			condition.value !== null &&
-			condition.value !== ""
-		) {
-			displayText += ` = ${formatDisplayValue(condition.value)}`;
-		}
+	/** @param containerName - The entity / link-entity of the condition's filter */
+	const renderConditionNode = (condition: ConditionNode, containerName: string) => {
+		// "Status equals Active" (#283): the entityname's link-entity when there is one
+		const entityName = entities.get(condition.id)?.name ?? containerName;
+		const meta = metaOf(entityName, condition.attribute);
+		const optionSet = optionSets.get(optionSetKey(entityName, condition.attribute));
+		const label = readableCondition(condition, {
+			attribute: meta && { ...meta, ...(optionSet && { OptionSet: optionSet }) },
+			valueofDisplayName: displayNameOf(metaOf(entityName, condition.valueof)),
+		});
 
 		return renderRow({
 			id: condition.id,
 			icon: nodeIcon(NODE_ICONS.condition),
-			label: displayText,
+			...readable(label),
 			deleteTarget: {
 				id: condition.id,
 				title: `Delete condition ${condition.attribute}?`,
@@ -1066,8 +1139,10 @@ export function TreeView({
 		renderRow({
 			id: link.id,
 			icon: nodeIcon(NODE_ICONS.linkEntity),
-			// Names the lookup when there's no alias (#25)
-			label: linkEntityLabel(link, primaryIdOf(parentName)),
+			// "Contact (pc) · outer join" (#283); the caption names the lookup when there's no alias (#25)
+			...readable(
+				readableLink(link, entityDisplayNameOf(link.name), primaryIdOf(parentName)),
+			),
 			hint: showsNoAttributesHint(link) ? "(no attributes)" : undefined,
 			addItems: entityAddItems(link),
 			deleteTarget: {

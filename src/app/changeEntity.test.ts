@@ -120,9 +120,10 @@ describe("the root entity is the picker (#280)", () => {
 			expect(alert()).toBeNull();
 			// The picker is gone: focus goes to the new root row (review)
 			await app.waitFor(() => document.activeElement === rootRow());
-			// The root: display name, then the logical name as caption
-			// Read as two words (review)
-			expect(rowText(rootRow())).toBe("Contact contact");
+			// The root: display name, with the logical name as caption (from 340 px; jsdom has no
+			// width) and as the row's description, so it's read once (#283)
+			expect(rowText(rootRow())).toBe("Contact");
+			expect(rootRow()?.getAttribute("aria-description")).toBe("contact");
 		},
 		FLOW_TIMEOUT,
 	);

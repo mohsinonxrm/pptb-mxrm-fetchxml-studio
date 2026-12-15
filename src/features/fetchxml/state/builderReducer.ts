@@ -359,6 +359,43 @@ function removeNodeFromTree<T extends { id: NodeId }>(node: T, targetId: NodeId)
 	return (changed ? updated : node) as T;
 }
 
+/**
+ * Updates a condition, dropping the record names that no longer match its value (#283, owner
+ * decision A). Saved views write the record's name as `uiname` (and `uitype`) on a lookup
+ * condition; the tree reads it as the value's name. When the attribute or the value changes, the
+ * condition's own uiname and uitype go, and each `<value>`'s attributes go with its value. Every
+ * other attribute is kept.
+ */
+export function dropStaleRecordNames(
+	condition: ConditionNode,
+	updates: Record<string, unknown>,
+): ConditionNode {
+	const next = { ...condition, ...updates } as ConditionNode;
+	const attributeChanged = "attribute" in updates && updates.attribute !== condition.attribute;
+	const valueChanged =
+		"value" in updates && JSON.stringify(updates.value) !== JSON.stringify(condition.value);
+	if (!attributeChanged && !valueChanged) return next;
+	// The caller set them itself: keep what it wrote
+	const writesNames = "extraAttributes" in updates;
+	if (!writesNames && next.extraAttributes) {
+		const { uiname, uitype, ...rest } = next.extraAttributes;
+		if (uiname !== undefined || uitype !== undefined)
+			next.extraAttributes = Object.keys(rest).length ? rest : undefined;
+	}
+	if (!("valueAttributes" in updates) && next.valueAttributes) {
+		const values = Array.isArray(next.value) ? next.value : [next.value];
+		// Keyed by the value's text, as parsed (#181)
+		const keys = new Set(values.map((v) => String(v)));
+		const kept = Object.entries(next.valueAttributes).filter(
+			([key]) => !attributeChanged && keys.has(key),
+		);
+		next.valueAttributes = kept.length ? Object.fromEntries(kept) : undefined;
+	}
+	if (next.extraAttributes === undefined) delete next.extraAttributes;
+	if (next.valueAttributes === undefined) delete next.valueAttributes;
+	return next;
+}
+
 export function builderReducer(state: BuilderState, action: BuilderAction): BuilderState {
 	switch (action.type) {
 		case "NEW_QUERY":
@@ -1041,6 +1078,10 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 						},
 					} as FetchNode;
 				}
+
+				// A condition's record names follow its value (#283, owner decision A)
+				if (n.type === "condition")
+					return dropStaleRecordNames(node as ConditionNode, action.updates);
 
 				// For other nodes, apply updates directly
 				return {

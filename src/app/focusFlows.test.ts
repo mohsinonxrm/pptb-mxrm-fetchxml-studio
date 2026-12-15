@@ -39,7 +39,7 @@ const QUERY =
 
 const rowLabel = (el: Element | null) =>
 	el?.querySelector(".fui-TreeItemLayout__main")?.textContent?.trim();
-/** A tree row by its exact label ("name", not the sort row "name ↑"), or its start with a "*" suffix */
+/** A tree row by its exact label ("Account Name", not the sort row "Sort: Account Name ascending"), or its start with a "*" suffix */
 const treeItem = (text: string) =>
 	[...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => {
 		const label = rowLabel(r) ?? "";
@@ -54,7 +54,7 @@ const press = (target: Element | null | undefined, init: KeyboardEventInit) =>
 const active = () => document.activeElement as HTMLElement | null;
 /** The first-run scope tip traps focus: dismiss it as a user would */
 const ready = async (app: Awaited<ReturnType<typeof renderApp>>) => {
-	await app.waitFor(() => !!treeItem("name"));
+	await app.waitFor(() => !!treeItem("Account Name"));
 	const gotIt = [...document.querySelectorAll<HTMLElement>("button")].find(
 		(b) => b.textContent?.trim() === "Got it",
 	);
@@ -71,16 +71,16 @@ describe("app: Delete on a tree row", () => {
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
 			await ready(app);
-			await act(async () => treeItem("name")?.focus());
+			await act(async () => treeItem("Account Name")?.focus());
 			await press(active(), { key: "Delete" });
-			await app.waitFor(() => !treeItem("name"));
-			await app.waitFor(() => rowLabel(active()) === "accountid");
+			await app.waitFor(() => !treeItem("Account Name"));
+			await app.waitFor(() => rowLabel(active()) === "Account");
 			// That delete's focus move is done: a later change (an undo, from another row) leaves focus
 			// where it is
 			const fetchRow = treeItem("Fetch query");
 			await act(async () => fetchRow?.focus());
 			await press(fetchRow, { key: "z", ctrlKey: true });
-			await app.waitFor(() => !!treeItem("name"));
+			await app.waitFor(() => !!treeItem("Account Name"));
 			await act(() => new Promise<void>((resolve) => setTimeout(resolve, 150)));
 			expect(active()).toBe(fetchRow);
 			app.expectClean();
@@ -93,19 +93,19 @@ describe("app: Delete on a tree row", () => {
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
 			await ready(app);
-			await act(async () => treeItem("name")?.focus());
+			await act(async () => treeItem("Account Name")?.focus());
 			await press(active(), { key: "Delete", ctrlKey: true });
 			await press(active(), { key: "Delete", shiftKey: true });
-			expect(treeItem("name")).toBeTruthy();
+			expect(treeItem("Account Name")).toBeTruthy();
 			const field = document.querySelector<HTMLInputElement>(
 				'aside input[type="text"], aside input:not([type])',
 			);
 			expect(field).toBeTruthy();
 			await press(field, { key: "Delete" });
 			// Held down, it deletes once, not row after row
-			await act(async () => treeItem("name")?.focus());
+			await act(async () => treeItem("Account Name")?.focus());
 			await press(active(), { key: "Delete", repeat: true });
-			expect(treeItem("name")).toBeTruthy();
+			expect(treeItem("Account Name")).toBeTruthy();
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,
@@ -116,7 +116,7 @@ describe("app: Delete on a tree row", () => {
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
 			await ready(app);
-			const filter = () => treeItem("Filter*");
+			const filter = () => treeItem("All of these*");
 			await act(async () => filter()?.focus());
 			await press(active(), { key: "Delete" });
 			await app.waitFor(() => !!openDialog());

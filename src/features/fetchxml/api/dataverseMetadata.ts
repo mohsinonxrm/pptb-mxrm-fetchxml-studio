@@ -119,13 +119,16 @@ export async function loadEntityAttributes(
 
 /**
  * Load a single attribute with full metadata including OptionSet expansion
- * Used for loading picklist/boolean options for value pickers
+ * Used for loading picklist/boolean options for value pickers, and the tree's choice labels (#283)
+ * Cached, and concurrent requests for the same attribute share one (as loadAllEntityAttributes).
  * @param entityLogicalName - Entity logical name
  * @param attributeLogicalName - Attribute logical name
+ * @param knownType - The attribute's type when the caller has it: skips the request that reads it
  */
 export async function loadAttributeWithOptionSet(
 	entityLogicalName: string,
 	attributeLogicalName: string,
+	knownType?: Pick<AttributeMetadata, "AttributeType" | "AttributeTypeName">,
 ): Promise<AttributeMetadata> {
 	// Check cache first
 	const cacheKey = `${entityLogicalName}_${attributeLogicalName}_optionset`;
@@ -133,17 +136,27 @@ export async function loadAttributeWithOptionSet(
 	if (cached && cached.length > 0) {
 		return cached[0];
 	}
+	const inFlight = metadataCache.getAttributesPromise(cacheKey);
+	if (inFlight) return (await inFlight)[0];
 
 	// Make request with OptionSet expansion
 	const isCurrent = metadataCache.generationGuard();
-	const attribute = await pptbClient.getAttributeWithOptionSet(
-		entityLogicalName,
-		attributeLogicalName,
-	);
-
-	// Cache the result
-	if (isCurrent()) metadataCache.setEntityAttributes(cacheKey, [attribute]);
-	return attribute;
+	const promise = pptbClient
+		.getAttributeWithOptionSet(entityLogicalName, attributeLogicalName, knownType)
+		.then((attribute) => [attribute]);
+	metadataCache.setAttributesPromise(cacheKey, promise);
+	try {
+		const [attribute] = await promise;
+		// Cache the result
+		if (isCurrent()) {
+			metadataCache.setEntityAttributes(cacheKey, [attribute]);
+			metadataCache.clearAttributesPromise(cacheKey);
+		}
+		return attribute;
+	} catch (error) {
+		if (isCurrent()) metadataCache.clearAttributesPromise(cacheKey);
+		throw error;
+	}
 }
 
 /**

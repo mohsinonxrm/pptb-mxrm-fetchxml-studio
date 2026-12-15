@@ -140,9 +140,12 @@ describe("the builder pane's layout", () => {
 			});
 			await app.waitFor(() => !!splitter(TREE));
 			expect(drawer()).toBeNull();
-			expect(document.activeElement?.closest('[role="treeitem"]')?.textContent).toContain(
-				"account",
-			);
+			// The root row: its logical name is its description (#283)
+			expect(
+				document.activeElement
+					?.closest('[role="treeitem"]')
+					?.getAttribute("aria-description"),
+			).toBe("account");
 
 			// New clears the selection: the drawer closes instead of showing nothing
 			Object.defineProperty(window, "innerWidth", { configurable: true, value: 900 });

@@ -382,19 +382,34 @@ export async function getStringAttributeMaxLengths(
 export async function getAttributeWithOptionSet(
 	entityLogicalName: string,
 	attributeLogicalName: string,
+	/** The attribute's type when the caller already has it: the first request is skipped (#283) */
+	knownType?: Pick<AttributeMetadata, "AttributeType" | "AttributeTypeName">,
 ): Promise<AttributeMetadata> {
 	if (!isDataverseAvailable()) {
 		throw new Error("PPTB Dataverse API not available");
 	}
 
-	// First, get the basic attribute to determine its type
-	const basicQuery = `EntityDefinitions(LogicalName='${odataString(entityLogicalName)}')/Attributes(LogicalName='${odataString(attributeLogicalName)}')?$select=AttributeType,AttributeTypeName,LogicalName,SchemaName,DisplayName,MetadataId`;
+	// First, get the basic attribute to determine its type (unless the caller knows it)
+	let basicAttr: AttributeMetadata;
+	if (knownType?.AttributeType) {
+		basicAttr = {
+			LogicalName: attributeLogicalName,
+			SchemaName: attributeLogicalName,
+			MetadataId: "",
+			...knownType,
+		} as AttributeMetadata;
+	} else {
+		const basicQuery = `EntityDefinitions(LogicalName='${odataString(entityLogicalName)}')/Attributes(LogicalName='${odataString(attributeLogicalName)}')?$select=AttributeType,AttributeTypeName,LogicalName,SchemaName,DisplayName,MetadataId`;
 
-	debugLog("metadataAPI", `📡 GET Attribute type for '${attributeLogicalName}': ${basicQuery}`);
+		debugLog(
+			"metadataAPI",
+			`📡 GET Attribute type for '${attributeLogicalName}': ${basicQuery}`,
+		);
 
-	const basicResult = await window.dataverseAPI!.queryData(basicQuery);
-	// Single attribute query returns object directly, not in .value array
-	const basicAttr = (basicResult.value?.[0] || basicResult) as unknown as AttributeMetadata;
+		const basicResult = await window.dataverseAPI!.queryData(basicQuery);
+		// Single attribute query returns object directly, not in .value array
+		basicAttr = (basicResult.value?.[0] || basicResult) as unknown as AttributeMetadata;
+	}
 
 	if (!basicAttr || !basicAttr.LogicalName) {
 		throw new Error(

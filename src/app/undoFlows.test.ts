@@ -66,31 +66,31 @@ describe("app: undo and redo", () => {
 		"the toolbar names the step; Ctrl+Z, Ctrl+Y and the Undo button undo and redo it",
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
-			await app.waitFor(() => !!treeItem("name") && !!treeToolbar());
+			await app.waitFor(() => !!treeItem("Account Name") && !!treeToolbar());
 			expect(nameOf("Undo")).toBe("Undo: Nothing to undo");
 			expect(nameOf("Redo")).toBe("Redo: Nothing to redo");
 
-			await deleteRow("name");
-			await app.waitFor(() => !treeItem("name"));
+			await deleteRow("Account Name");
+			await app.waitFor(() => !treeItem("Account Name"));
 			expect(nameOf("Undo")).toBe("Undo: Delete attribute (Ctrl+Z)");
 
 			// Ctrl+Z on a tree row brings it back, selected
 			await press(treeItem("Fetch query"), { key: "z", ctrlKey: true });
-			await app.waitFor(() => !!treeItem("name"));
-			expect(treeItem("name")?.getAttribute("aria-selected")).toBe("true");
+			await app.waitFor(() => !!treeItem("Account Name"));
+			expect(treeItem("Account Name")?.getAttribute("aria-selected")).toBe("true");
 			expect(nameOf("Redo")).toBe("Redo: Delete attribute (Ctrl+Y)");
 			expect(nameOf("Undo")).toBe("Undo: Nothing to undo");
 
 			// Ctrl+Y deletes it again; the button undoes that
 			await press(treeItem("Fetch query"), { key: "y", ctrlKey: true });
-			await app.waitFor(() => !treeItem("name"));
+			await app.waitFor(() => !treeItem("Account Name"));
 			await click(historyButton("Undo"));
-			await app.waitFor(() => !!treeItem("name"));
+			await app.waitFor(() => !!treeItem("Account Name"));
 
 			// Ctrl+Y on the focused row removes it: focus goes to the selected row, not the page
-			await act(async () => treeItem("name")?.focus());
-			await press(treeItem("name"), { key: "y", ctrlKey: true });
-			await app.waitFor(() => !treeItem("name"));
+			await act(async () => treeItem("Account Name")?.focus());
+			await press(treeItem("Account Name"), { key: "y", ctrlKey: true });
+			await app.waitFor(() => !treeItem("Account Name"));
 			await app.waitFor(() => document.activeElement?.getAttribute("role") === "treeitem");
 			expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
 			app.expectClean();
@@ -102,9 +102,9 @@ describe("app: undo and redo", () => {
 		"screen readers hear what was undone or redone, from the button or the keys",
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
-			await app.waitFor(() => !!treeItem("name") && !!treeToolbar());
-			await deleteRow("name");
-			await app.waitFor(() => !treeItem("name"));
+			await app.waitFor(() => !!treeItem("Account Name") && !!treeToolbar());
+			await deleteRow("Account Name");
+			await app.waitFor(() => !treeItem("Account Name"));
 			expect(liveRegion()?.textContent).toBe("");
 			await click(historyButton("Undo"));
 			await app.waitFor(() => liveRegion()?.textContent === "Undone: Delete attribute", 5000);
@@ -119,15 +119,15 @@ describe("app: undo and redo", () => {
 		"Ctrl+Z in a text field is the field's own",
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
-			await app.waitFor(() => !!treeItem("name") && !!treeToolbar());
-			await deleteRow("name");
-			await app.waitFor(() => !treeItem("name"));
+			await app.waitFor(() => !!treeItem("Account Name") && !!treeToolbar());
+			await deleteRow("Account Name");
+			await app.waitFor(() => !treeItem("Account Name"));
 			const field = document.querySelector<HTMLInputElement>(
 				'input[type="text"], input:not([type])',
 			);
 			expect(field).toBeTruthy();
 			await press(field, { key: "z", ctrlKey: true });
-			expect(treeItem("name")).toBeUndefined();
+			expect(treeItem("Account Name")).toBeUndefined();
 			expect(nameOf("Undo")).toBe("Undo: Delete attribute (Ctrl+Z)");
 			app.expectClean();
 		},

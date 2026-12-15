@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+	conditionLogicalText,
 	countDescendants,
 	deleteConfirmationText,
 	linkEntityLabel,
 	linkEntityLookup,
+	readableAttribute,
+	readableCondition,
+	readableEntity,
+	readableFilter,
+	readableLink,
+	readableOrder,
 	showsNoAttributesHint,
+	type LabelAttribute,
 } from "./treeLabels";
 import { parseFetchXml } from "./fetchxmlParser";
-import type { LinkEntityNode } from "./nodes";
+import { ALL_OPERATORS, operatorValueShape } from "./operators";
+import type { ConditionNode, LinkEntityNode } from "./nodes";
 
 const link = (overrides: Partial<LinkEntityNode>): LinkEntityNode => ({
 	id: "l1",
@@ -133,5 +142,485 @@ describe("countDescendants (#24)", () => {
 	it("words the confirmation for one and many items", () => {
 		expect(deleteConfirmationText(1)).toBe("This also deletes the item inside it.");
 		expect(deleteConfirmationText(4)).toBe("This also deletes the 4 items inside it.");
+	});
+});
+
+// ============ READABLE LABELS (#283) ============
+
+const text = (label: string) => ({ UserLocalizedLabel: { Label: label } });
+const option = (Value: number, label: string) => ({ Value, Label: text(label) });
+
+/** Attribute metadata as the tree gets it, by AttributeType (choices with their OptionSet) */
+const ATTRIBUTES: Record<string, [logicalName: string, meta: LabelAttribute]> = {
+	State: [
+		"statecode",
+		{
+			DisplayName: text("Status"),
+			AttributeType: "State",
+			OptionSet: { Options: [option(0, "Active"), option(1, "Inactive")] },
+		},
+	],
+	Money: ["revenue", { DisplayName: text("Annual Revenue"), AttributeType: "Money" }],
+	String: ["name", { DisplayName: text("Account Name"), AttributeType: "String" }],
+	DateTime: ["createdon", { DisplayName: text("Created On"), AttributeType: "DateTime" }],
+	Lookup: ["primarycontactid", { DisplayName: text("Primary Contact"), AttributeType: "Lookup" }],
+	Uniqueidentifier: [
+		"accountid",
+		{ DisplayName: text("Account"), AttributeType: "Uniqueidentifier" },
+	],
+	MultiSelectPicklist: [
+		"preferreddays",
+		{
+			DisplayName: text("Preferred Days"),
+			AttributeType: "Virtual",
+			AttributeTypeName: { Value: "MultiSelectPicklistType" },
+			OptionSet: { Options: [option(1, "Monday"), option(2, "Tuesday")] },
+		},
+	],
+	Integer: ["language", { DisplayName: text("Language"), AttributeType: "Integer" }],
+};
+const meta = (type: string) => ATTRIBUTES[type][1];
+const GUID = "3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c";
+const condition = (overrides: Partial<ConditionNode>): ConditionNode => ({
+	id: "c1",
+	type: "condition",
+	attribute: "statecode",
+	operator: "eq",
+	...overrides,
+});
+const en = (attribute?: LabelAttribute, extra: { valueofDisplayName?: string } = {}) => ({
+	attribute,
+	locale: "en-US",
+	...extra,
+});
+
+describe("readableCondition (#283)", () => {
+	it("reads a choice as its option label, with the logical text as caption", () => {
+		expect(readableCondition(condition({ value: 0 }), en(meta("State")))).toEqual({
+			label: "Status equals Active",
+			caption: "statecode eq = 0",
+		});
+	});
+
+	it("writes numbers in the user's locale, keeping the decimals as written", () => {
+		const revenue = (value: ConditionNode["value"]) =>
+			readableCondition(
+				condition({ attribute: "revenue", operator: "gt", value }),
+				en(meta("Money")),
+			);
+		expect(revenue(1000000)).toEqual({
+			label: "Annual Revenue is greater than 1,000,000",
+			caption: "revenue gt = 1000000",
+		});
+		expect(revenue("1000000.50").label).toBe("Annual Revenue is greater than 1,000,000.50");
+		expect(
+			readableCondition(condition({ attribute: "revenue", operator: "gt", value: 1000000 }), {
+				attribute: meta("Money"),
+				locale: "de-DE",
+			}).label,
+		).toBe("Annual Revenue is greater than 1.000.000");
+	});
+
+	it("reads between as two values, and lists joined with commas", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "revenue", operator: "between", value: [1, 5] }),
+				en(meta("Money")),
+			),
+		).toEqual({
+			label: "Annual Revenue between 1 and 5",
+			caption: "revenue between = 1, 5",
+		});
+		expect(
+			readableCondition(condition({ operator: "in", value: [0, 1] }), en(meta("State")))
+				.label,
+		).toBe("Status in Active, Inactive");
+	});
+
+	it("reads an operator without a value", () => {
+		expect(readableCondition(condition({ operator: "not-null" }), en(meta("State")))).toEqual({
+			label: "Status contains data",
+			caption: "statecode not-null",
+		});
+	});
+
+	it("reads a lookup as the record's name when the query carries it (uiname)", () => {
+		const fetch = parseFetchXml(`<fetch><entity name="account"><filter>
+			<condition attribute="primarycontactid" operator="eq" value="{${GUID}}" uiname="Rene Valdes" uitype="contact" />
+			<condition attribute="primarycontactid" operator="in">
+				<value uiname="Rene Valdes" uitype="contact">{${GUID}}</value>
+				<value uiname="Paul Cannon" uitype="contact">{11111111-2222-3333-4444-555555555555}</value>
+			</condition>
+		</filter></entity></fetch>`).fetchNode!;
+		const [single, list] = fetch.entity.filters[0].conditions;
+		expect(readableCondition(single, en(meta("Lookup")))).toEqual({
+			label: "Primary Contact equals Rene Valdes",
+			caption: `primarycontactid eq = {${GUID}}`,
+		});
+		expect(readableCondition(list, en(meta("Lookup"))).label).toBe(
+			"Primary Contact in Rene Valdes, Paul Cannon",
+		);
+	});
+
+	it("cuts a lookup's GUID to 8 characters without uiname, with the full value kept (owner decision 2)", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "primarycontactid", value: `{${GUID}}` }),
+				en(meta("Lookup")),
+			),
+		).toEqual({
+			label: "Primary Contact equals 3f2b1c9a…",
+			caption: `primarycontactid eq = {${GUID}}`,
+			fullValue: `{${GUID}}`,
+		});
+	});
+
+	it("reads two-option columns as their labels", () => {
+		const twoOptions: LabelAttribute = {
+			DisplayName: text("Do not allow Emails"),
+			AttributeType: "Boolean",
+			OptionSet: { TrueOption: option(1, "Do Not Allow"), FalseOption: option(0, "Allow") },
+		};
+		const read = (value: ConditionNode["value"]) =>
+			readableCondition(condition({ attribute: "donotemail", value }), en(twoOptions)).label;
+		expect(read(1)).toBe("Do not allow Emails equals Do Not Allow");
+		expect(read(false)).toBe("Do not allow Emails equals Allow");
+	});
+
+	it("reads valueof as the other attribute's display name", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "revenue", operator: "gt", valueof: "creditlimit" }),
+				en(meta("Money"), { valueofDisplayName: "Credit Limit" }),
+			),
+		).toEqual({
+			label: "Annual Revenue is greater than Credit Limit",
+			caption: "revenue gt → creditlimit",
+		});
+	});
+
+	it("keeps the logical text, without a caption, while metadata loads", () => {
+		expect(readableCondition(condition({ value: 0 }))).toEqual({
+			label: "statecode eq = 0",
+		});
+		// An option missing from the metadata shows its value
+		expect(readableCondition(condition({ value: 7 }), en(meta("State"))).label).toBe(
+			"Status equals 7",
+		);
+	});
+
+	it("keeps today's text for a condition without an attribute or operator", () => {
+		const noOperator = condition({ operator: "" as ConditionNode["operator"] });
+		expect(readableCondition(noOperator, en(meta("State")))).toEqual({
+			label: "statecode (no operator)",
+		});
+		expect(readableCondition(condition({ attribute: "", value: 0 }))).toEqual({
+			label: "(no attribute) eq = 0",
+		});
+		expect(conditionLogicalText(condition({ attribute: "", operator: "" as never }))).toBe(
+			"(no attribute) (no operator)",
+		);
+	});
+
+	it("labels every operator in the operator table (golden)", () => {
+		// The first of these types each operator applies to, with a value of its shape
+		const PREFERRED = [
+			"State",
+			"Money",
+			"String",
+			"DateTime",
+			"Lookup",
+			"Uniqueidentifier",
+			"MultiSelectPicklist",
+			"Integer",
+		];
+		const single: Record<string, string> = {
+			State: "0",
+			Money: "1000000",
+			String: "Contoso",
+			DateTime: "2024-01-31",
+			Uniqueidentifier: GUID,
+			MultiSelectPicklist: "1",
+		};
+		const two: Record<string, number[]> = { Money: [1000, 5000] };
+		const many: Record<string, number[]> = { State: [0, 1], MultiSelectPicklist: [1, 2] };
+		const GOLDEN: [string, string][] = [
+			["eq", "Status equals Active"],
+			["ne", "Status does not equal Active"],
+			["lt", "Annual Revenue is less than 1,000,000"],
+			["le", "Annual Revenue is less than or equal to 1,000,000"],
+			["gt", "Annual Revenue is greater than 1,000,000"],
+			["ge", "Annual Revenue is greater than or equal to 1,000,000"],
+			["like", "Account Name like Contoso"],
+			["not-like", "Account Name not like Contoso"],
+			["begins-with", "Account Name begins with Contoso"],
+			["ends-with", "Account Name ends with Contoso"],
+			["not-begin-with", "Account Name does not begin with Contoso"],
+			["not-end-with", "Account Name does not end with Contoso"],
+			["in", "Status in Active, Inactive"],
+			["not-in", "Status not in Active, Inactive"],
+			["between", "Annual Revenue between 1,000 and 5,000"],
+			["not-between", "Annual Revenue not between 1,000 and 5,000"],
+			["null", "Status does not contain data"],
+			["not-null", "Status contains data"],
+			["contain-values", "Preferred Days contains values Monday, Tuesday"],
+			["not-contain-values", "Preferred Days does not contain values Monday, Tuesday"],
+			["yesterday", "Created On yesterday"],
+			["today", "Created On today"],
+			["tomorrow", "Created On tomorrow"],
+			["last-week", "Created On last week"],
+			["this-week", "Created On this week"],
+			["next-week", "Created On next week"],
+			["last-seven-days", "Created On last 7 days"],
+			["last-month", "Created On last month"],
+			["this-month", "Created On this month"],
+			["next-month", "Created On next month"],
+			["next-seven-days", "Created On next 7 days"],
+			["last-year", "Created On last year"],
+			["this-year", "Created On this year"],
+			["next-year", "Created On next year"],
+			["last-x-hours", "Created On last 3 hours"],
+			["next-x-hours", "Created On next 3 hours"],
+			["last-x-days", "Created On last 3 days"],
+			["next-x-days", "Created On next 3 days"],
+			["last-x-weeks", "Created On last 3 weeks"],
+			["next-x-weeks", "Created On next 3 weeks"],
+			["last-x-months", "Created On last 3 months"],
+			["next-x-months", "Created On next 3 months"],
+			["last-x-years", "Created On last 3 years"],
+			["next-x-years", "Created On next 3 years"],
+			["on", "Created On on 2024-01-31"],
+			["on-or-before", "Created On on or before 2024-01-31"],
+			["on-or-after", "Created On on or after 2024-01-31"],
+			["olderthan-x-minutes", "Created On older than 3 minutes"],
+			["olderthan-x-hours", "Created On older than 3 hours"],
+			["olderthan-x-days", "Created On older than 3 days"],
+			["olderthan-x-weeks", "Created On older than 3 weeks"],
+			["olderthan-x-months", "Created On older than 3 months"],
+			["olderthan-x-years", "Created On older than 3 years"],
+			["this-fiscal-year", "Created On this fiscal year"],
+			["this-fiscal-period", "Created On this fiscal period"],
+			["next-fiscal-year", "Created On next fiscal year"],
+			["next-fiscal-period", "Created On next fiscal period"],
+			["last-fiscal-year", "Created On last fiscal year"],
+			["last-fiscal-period", "Created On last fiscal period"],
+			["in-fiscal-year", "Created On in fiscal year 2024"],
+			["in-fiscal-period", "Created On in fiscal period 3"],
+			["last-x-fiscal-years", "Created On last 3 fiscal years"],
+			["last-x-fiscal-periods", "Created On last 3 fiscal periods"],
+			["next-x-fiscal-years", "Created On next 3 fiscal years"],
+			["next-x-fiscal-periods", "Created On next 3 fiscal periods"],
+			["in-fiscal-period-and-year", "Created On in fiscal period and year 3, 2024"],
+			[
+				"in-or-before-fiscal-period-and-year",
+				"Created On in or before fiscal period 3, 2024",
+			],
+			["in-or-after-fiscal-period-and-year", "Created On in or after fiscal period 3, 2024"],
+			["eq-userid", "Primary Contact equals current user"],
+			["ne-userid", "Primary Contact does not equal current user"],
+			["eq-businessid", "Primary Contact equals current business unit"],
+			["ne-businessid", "Primary Contact does not equal current business unit"],
+			["eq-userteams", "Primary Contact equals current user's teams"],
+			["eq-useroruserteams", "Primary Contact equals current user or user's teams"],
+			[
+				"eq-useroruserhierarchy",
+				"Primary Contact equals current user or their reporting hierarchy",
+			],
+			[
+				"eq-useroruserhierarchyandteams",
+				"Primary Contact equals current user and their teams or their reporting hierarchy and their teams",
+			],
+			["eq-userlanguage", "Language equals user language"],
+			["under", "Account under 3f2b1c9a…"],
+			["not-under", "Account not under 3f2b1c9a…"],
+			["above", "Account above 3f2b1c9a…"],
+			["eq-or-under", "Account equals or under 3f2b1c9a…"],
+			["eq-or-above", "Account equals or above 3f2b1c9a…"],
+		];
+		const labels = ALL_OPERATORS.map((op): [string, string] => {
+			const type = PREFERRED.find((t) => op.applicableTypes.includes(t))!;
+			const [attribute, attributeMeta] = ATTRIBUTES[type];
+			const shape = operatorValueShape(op.value);
+			const value = {
+				none: undefined,
+				integer: 3,
+				year: 2024,
+				fiscalPeriodYear: [3, 2024],
+				two: two[type],
+				multiple: many[type],
+				single: single[type],
+			}[shape];
+			const { label } = readableCondition(
+				condition({ attribute, operator: op.value, value }),
+				en(attributeMeta),
+			);
+			return [op.value, label];
+		});
+		expect(labels).toEqual(GOLDEN);
+		for (const [, label] of labels) expect(label).not.toMatch(/undefined|\(no /);
+	});
+});
+
+describe("readableOrder (#283)", () => {
+	it("reads the direction as words, with the logical name as caption", () => {
+		expect(readableOrder({ attribute: "name" }, meta("String"))).toEqual({
+			label: "Sort: Account Name ascending",
+			caption: "name",
+		});
+		expect(readableOrder({ attribute: "revenue", descending: true }, meta("Money"))).toEqual({
+			label: "Sort: Annual Revenue descending",
+			caption: "revenue",
+		});
+	});
+
+	it("reads an aggregate alias sort by its alias", () => {
+		expect(readableOrder({ alias: "total", descending: true })).toEqual({
+			label: "Sort: total descending",
+		});
+	});
+
+	it("keeps a link-entity's entityname, and the logical name while metadata loads", () => {
+		expect(
+			readableOrder(
+				{ attribute: "fullname", entityname: "pc" },
+				{ DisplayName: text("Full Name") },
+			),
+		).toEqual({ label: "Sort: pc.Full Name ascending", caption: "pc.fullname" });
+		expect(readableOrder({ attribute: "name" })).toEqual({ label: "Sort: name ascending" });
+	});
+});
+
+describe("readableFilter (#283)", () => {
+	it("reads the conjunction as words, with 'filter' as caption", () => {
+		expect(readableFilter({ conjunction: "and" })).toEqual({
+			label: "All of these (and)",
+			caption: "filter",
+		});
+		expect(readableFilter({ conjunction: "or" })).toEqual({
+			label: "Any of these (or)",
+			caption: "filter",
+		});
+	});
+});
+
+describe("readableLink (#283)", () => {
+	it("reads the linked entity, its alias and the join, with linkEntityLabel as caption", () => {
+		expect(readableLink(link({ alias: "pc" }), "Contact", "accountid")).toEqual({
+			label: "Contact (pc) · outer join",
+			caption: "pc (outer)",
+		});
+		expect(
+			readableLink(
+				link({ linkType: "inner", relationshipType: "N1" }),
+				"Contact",
+				"accountid",
+			),
+		).toEqual({
+			label: "Contact · inner join",
+			caption: "contact via primarycontactid (inner)",
+		});
+	});
+
+	it("writes the other link types as FetchXML does", () => {
+		for (const linkType of ["any", "not any", "all", "not all", "exists", "in"] as const) {
+			expect(readableLink(link({ linkType }), "Contact").label).toBe(`Contact · ${linkType}`);
+		}
+	});
+
+	it("keeps linkEntityLabel, without a caption, while metadata loads", () => {
+		expect(readableLink(link({ alias: "pc" }), undefined)).toEqual({ label: "pc (outer)" });
+	});
+});
+
+describe("readableAttribute and readableEntity (#283)", () => {
+	it("reads the display name, with the logical name as caption", () => {
+		expect(readableAttribute({ name: "name" }, meta("String"))).toEqual({
+			label: "Account Name",
+			caption: "name",
+		});
+		expect(readableAttribute({ name: "name", alias: "n" }, meta("String"))).toEqual({
+			label: "Account Name (as n)",
+			caption: "name",
+		});
+		expect(readableEntity("account", "Account")).toEqual({
+			label: "Account",
+			caption: "account",
+		});
+	});
+
+	it("keeps the logical name, without a caption, while metadata loads", () => {
+		expect(readableAttribute({ name: "name", alias: "n" })).toEqual({ label: "name (as n)" });
+		expect(readableEntity("account")).toEqual({ label: "account" });
+	});
+});
+
+describe("readableCondition review fixes (#283)", () => {
+	it("keeps a link-entity's entityname in the label and the caption, as written", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "createdon", operator: "today", entityname: "pc" }),
+				en(meta("DateTime")),
+			),
+		).toEqual({ label: "pc.Created On today", caption: "pc.createdon today" });
+		// #401: an entityname can be the root entity's own name; it's shown as written
+		expect(
+			readableCondition(condition({ value: 0, entityname: "account" }), en(meta("State"))),
+		).toEqual({ label: "account.Status equals Active", caption: "account.statecode eq = 0" });
+		// While metadata loads
+		expect(readableCondition(condition({ value: 0, entityname: "pc" }))).toEqual({
+			label: "pc.statecode eq = 0",
+		});
+	});
+
+	it("keeps every digit of a Money or Decimal value", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "revenue", operator: "gt", value: "922337203685477.5807" }),
+				en(meta("Money")),
+			).label,
+		).toBe("Annual Revenue is greater than 922,337,203,685,477.5807");
+	});
+
+	it("doesn't group a whole number column unless its format is None (1033 is a language)", () => {
+		const language = readableCondition(
+			condition({ attribute: "languagecode", value: 1033 }),
+			en({ DisplayName: text("Language"), AttributeType: "Integer", Format: "Language" }),
+		);
+		expect(language.label).toBe("Language equals 1033");
+		// The tree's metadata has no Format: not grouped either
+		expect(
+			readableCondition(
+				condition({ attribute: "numberofemployees", value: 5000 }),
+				en({ DisplayName: text("Employees"), AttributeType: "Integer" }),
+			).label,
+		).toBe("Employees equals 5000");
+		expect(
+			readableCondition(
+				condition({ attribute: "numberofemployees", value: 5000 }),
+				en({ DisplayName: text("Employees"), AttributeType: "Integer", Format: "None" }),
+			).label,
+		).toBe("Employees equals 5,000");
+	});
+
+	it("cuts a hierarchy operator's record ID short, with the full value kept", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "accountid", operator: "under", value: `{${GUID}}` }),
+				en(meta("Uniqueidentifier")),
+			),
+		).toEqual({
+			label: "Account under 3f2b1c9a…",
+			caption: `accountid under = {${GUID}}`,
+			fullValue: `{${GUID}}`,
+		});
+	});
+
+	it("reads the deprecated neq like ne", () => {
+		expect(
+			readableCondition(
+				condition({ operator: "neq" as ConditionNode["operator"], value: 0 }),
+				en(meta("State")),
+			).label,
+		).toBe("Status does not equal Active");
 	});
 });
