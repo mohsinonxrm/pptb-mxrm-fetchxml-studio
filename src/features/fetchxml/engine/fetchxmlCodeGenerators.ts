@@ -209,8 +209,14 @@ export interface PowerAutomateActionSpec {
 	/** Banner shown above the fields */
 	banner?: string;
 	fields: PowerAutomateField[];
-	/** Bulleted notes under the fields */
-	notes?: string[];
+	/** Bulleted notes under the fields; a note can link to Microsoft Learn */
+	notes?: (string | PowerAutomateNote)[];
+}
+
+/** A note with a "Learn more" link (#397) */
+export interface PowerAutomateNote {
+	text: string;
+	learnMore: string;
 }
 
 /**
@@ -266,7 +272,13 @@ export function generatePowerAutomateSpec(
 		],
 		notes: [
 			"Fetch Xml Query is mutually exclusive with Select columns / Filter rows / Sort by — leave those empty.",
-			"Maximum Pagination Size enables auto-iteration of pages — set it if you need all rows without a Row count.",
+			// Learn: "The pagination setting doesn't support FetchXML queries" (owner decision on #397)
+			// https://learn.microsoft.com/power-automate/dataverse/list-rows
+			{
+				text: "Pagination doesn't apply to FetchXML: List rows returns up to 5,000 rows.",
+				learnMore:
+					"https://learn.microsoft.com/power-apps/developer/data-platform/fetchxml/page-results",
+			},
 			"The Table name must be the entity set name (plural), not the logical name.",
 		],
 	};

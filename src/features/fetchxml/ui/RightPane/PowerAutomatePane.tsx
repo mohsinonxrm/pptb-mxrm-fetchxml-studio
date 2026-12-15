@@ -8,6 +8,7 @@ import {
 	Caption1,
 	Field,
 	Input,
+	Link,
 	MessageBar,
 	MessageBarBody,
 	Subtitle2,
@@ -87,9 +88,23 @@ export function PowerAutomatePane({ spec }: PowerAutomatePaneProps) {
 					<MessageBarBody>
 						<BarTitle>Notes</BarTitle>
 						<ul className={styles.notes}>
-							{spec.notes.map((n, i) => (
-								<li key={i}>{n}</li>
-							))}
+							{spec.notes.map((n, i) =>
+								typeof n === "string" ? (
+									<li key={i}>{n}</li>
+								) : (
+									<li key={i}>
+										{n.text}{" "}
+										<Link
+											href={n.learnMore}
+											target="_blank"
+											rel="noreferrer"
+											inline
+										>
+											Learn more
+										</Link>
+									</li>
+								),
+							)}
 						</ul>
 					</MessageBarBody>
 				</MessageBar>

@@ -106,6 +106,23 @@ describe("the Code tab's languages", () => {
 		for (const t of tabs()) expect(t.querySelector(".fui-Badge, svg")).toBeNull();
 	});
 
+	it("Power Automate: pagination doesn't apply to FetchXML, with a Learn link (#397)", async () => {
+		await render(createElement(Code));
+		await click(tab("Power Automate"));
+		await settle();
+		expect(text()).toContain(
+			"Pagination doesn't apply to FetchXML: List rows returns up to 5,000 rows.",
+		);
+		expect(text()).not.toContain("Maximum Pagination Size");
+		const learn = [...document.querySelectorAll<HTMLAnchorElement>("a")].find(
+			(a) => a.textContent === "Learn more",
+		);
+		expect(learn?.href).toBe(
+			"https://learn.microsoft.com/power-apps/developer/data-platform/fetchxml/page-results",
+		);
+		expect(learn?.target).toBe("_blank");
+	});
+
 	it("open on C# QueryExpression, from FetchXmlToQueryExpression, which the note names", async () => {
 		await render(createElement(Code));
 		expect(labelOf(selectedTab())).toBe("C# QueryExpression");
