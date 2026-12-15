@@ -383,8 +383,8 @@ export function largeTextReason(info: AdvisorAttributeInfo | undefined): string 
 }
 
 /**
- * What an entityname names, for lookups: a link-entity's alias, then the root entity's name, then
- * the name of exactly one link-entity (resolveEntityname, #401).
+ * What an entityname names, for lookups: the root entity's name is the root; otherwise a
+ * link-entity's alias, then the name of exactly one link-entity (resolveEntityname, #401).
  */
 function entitynameLookup(fetch: FetchNode): (key: string) => Container | undefined {
 	const links = walk(fetch).containers.flatMap(({ container }) =>

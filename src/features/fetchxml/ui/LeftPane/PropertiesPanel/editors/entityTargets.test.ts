@@ -92,10 +92,16 @@ describe("condition: Entity in a self-join (#401)", () => {
 		expect(selected).toHaveLength(1);
 		expect(selected[0].text).toContain("The root entity");
 	});
-	it("an alias comes before the root's name", async () => {
-		await showCondition(PARENT(` alias="account"`), "account");
-		const selected = (await entityOptions()).filter((o) => o.selected);
-		expect(selected.map((o) => o.text)).toEqual(["account (account)"]);
+	it("the root's name is the root, even when a link-entity has it as its alias (live K)", async () => {
+		const contact = CONTACT.replace(`alias="c"`, `alias="account"`);
+		await showCondition(`${contact}${PARENT(` alias="p"`)}`, "account");
+		const options = await entityOptions();
+		expect(options.filter((o) => o.selected).map((o) => o.text)).toEqual([
+			expect.stringContaining("The root entity"),
+		]);
+		// A link-entity aliased with the root's name can't be named: entityname would mean the root
+		expect(options.map((o) => o.text)).not.toContain("account (contact)");
+		expect(options.map((o) => o.text)).toContain("p (account)");
 	});
 });
 
@@ -110,6 +116,13 @@ describe("order: Entity in a self-join (#401)", () => {
 		expect(entityField()?.textContent).toContain("Root: account");
 		const options = await entityOptions();
 		expect(options).toEqual([{ text: "Root: account", selected: true }]);
+	});
+	it("doesn't offer a link-entity aliased with the root's name for an attribute order (live O)", async () => {
+		await showOrder(
+			CONTACT.replace(`alias="c"`, `alias="account"`),
+			`<order attribute="accountnumber" entityname="account" />`,
+		);
+		expect(await entityOptions()).toEqual([{ text: "Root: account", selected: true }]);
 	});
 	it("offers an aliased self-join by its alias", async () => {
 		await showOrder(PARENT(` alias="p"`), `<order attribute="name" entityname="p" />`);

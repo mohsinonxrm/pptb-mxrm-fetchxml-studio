@@ -397,7 +397,7 @@ describe("self-join: entityname with the root entity's name (#401)", () => {
 			});
 		});
 		it("a name another link-entity has as its alias sorts inside the link-entity", () => {
-			// entityname="contact" would name the systemuser link-entity aliased "contact" (an alias first)
+			// entityname="contact" would name the systemuser link-entity aliased "contact" (an alias before a name)
 			const fetch = ACCOUNT(
 				`<link-entity name="systemuser" from="systemuserid" to="owninguser" link-type="outer" alias="contact"><attribute name="fullname" /></link-entity>${CONTACT}`,
 			);
@@ -407,6 +407,29 @@ describe("self-join: entityname with the root entity's name (#401)", () => {
 			});
 			expect(planSortByColumn(fetch, "contact.fullname")).toEqual({
 				spec: { attribute: "fullname", entityname: "contact" },
+			});
+		});
+		it("a link-entity aliased with the root's name sorts inside it (live O), or by its alias in an aggregate query (live Q)", () => {
+			const contact = (inner: string) =>
+				`<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="account">${inner}</link-entity>`;
+			const fetch = ACCOUNT(contact(`<attribute name="fullname" />`));
+			expect(planSortByColumn(fetch, "account.fullname")).toMatchObject({
+				spec: { attribute: "fullname" },
+				insideLink: { id: fetch.entity.links[0].id },
+			});
+			const agg = ACCOUNT(
+				`<attribute name="accountid" alias="n" aggregate="count" />${contact(`<attribute name="fullname" alias="fn" groupby="true" />`)}`,
+				` aggregate="true"`,
+			);
+			expect(planSortByColumn(agg, "fn")).toEqual({
+				spec: { alias: "fn", entityname: "account" },
+			});
+		});
+		it("a self-join aliased with the root's name sorts inside it", () => {
+			const fetch = ACCOUNT(PARENT(` alias="account"`));
+			expect(planSortByColumn(fetch, "account.name")).toMatchObject({
+				spec: { attribute: "name" },
+				insideLink: { id: fetch.entity.links[0].id },
 			});
 		});
 		it("a link-entity that isn't a self-join is unchanged", () => {
@@ -452,11 +475,31 @@ describe("self-join: entityname with the root entity's name (#401)", () => {
 			);
 			expect(arrows(fetch)).toEqual({ "p.name": "ascending" });
 		});
-		it("an alias comes before the root's name", () => {
+		it("the root's name comes before a link-entity's alias (live O, P)", () => {
+			// A contact link-entity aliased "account": entityname="account" is the account root.
+			// Live: fullname fails (0x80041103), accountnumber works and sorts the root.
+			const contact = `<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="account"><attribute name="fullname" /><attribute name="accountnumber" /></link-entity>`;
+			const root = `<attribute name="accountnumber" />${contact}`;
+			expect(
+				arrows(ACCOUNT(`${root}<order attribute="accountnumber" entityname="account" />`)),
+			).toEqual({ accountnumber: "ascending" });
+			expect(
+				arrows(ACCOUNT(`${root}<order attribute="fullname" entityname="account" />`)),
+			).toEqual({});
+			expect(
+				arrows(
+					ACCOUNT(
+						`${PARENT(` alias="account"`)}<order attribute="name" entityname="account" />`,
+					),
+				),
+			).toEqual({ name: "ascending" });
+		});
+		it("an aggregate order finds its alias on a link-entity aliased with the root's name (live Q)", () => {
 			const fetch = ACCOUNT(
-				`${PARENT(` alias="account"`)}<order attribute="name" entityname="account" />`,
+				`<attribute name="accountid" alias="n" aggregate="count" /><link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="account"><attribute name="fullname" alias="fn" groupby="true" /></link-entity><order alias="fn" entityname="account" />`,
+				` aggregate="true"`,
 			);
-			expect(arrows(fetch)).toEqual({ "account.name": "ascending" });
+			expect(arrows(fetch)).toEqual({ fn: "ascending" });
 		});
 		it("an aggregate order with the root's name marks the self-join's alias (verified live)", () => {
 			const fetch = ACCOUNT(

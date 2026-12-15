@@ -452,17 +452,14 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 	);
 	/** Why an entityname can't be resolved, or undefined when it can (verified live 2026-11-14, #345) */
 	const unknownEntityname = (name: string): string | undefined => {
-		// The root's name while a link-entity with the same name is joined, at any depth, with or without
-		// an alias (a self-join): Dataverse rejects the condition with this message (verified live
-		// 2026-11-26 and 2026-12-14, #401). A same-named link-entity inside a filter doesn't count. A
-		// link-entity whose alias is the root's name is what entityname names (an alias comes first).
-		if (
-			name === fetch.entity.name &&
-			!joinedLinks.some((l) => l.alias === name) &&
-			joinedLinks.some((l) => l.name === name)
-		)
+		// The root's name while a link-entity with the same name is joined, at any depth, whatever its
+		// alias, even the root's name (a self-join): Dataverse rejects the condition with this message
+		// (verified live 2026-11-26 and 2026-12-14, #401). A same-named link-entity inside a filter
+		// doesn't count. Another link-entity aliased with the root's name doesn't either: the root's
+		// name means the root entity.
+		if (name === fetch.entity.name && joinedLinks.some((l) => l.name === name))
 			return `Ambiguous reference (entityname=${name}). At least one of link-entity nodes has the same entity name as the main entity (Dataverse rejects it: 0x80041108).`;
-		// The root entity, a joined link-entity's alias, or the logical name of exactly one joined link-entity
+		// The root entity, then a joined link-entity's alias, or the logical name of exactly one joined link-entity
 		if (name === fetch.entity.name || joinedLinks.some((l) => l.alias === name))
 			return undefined;
 		const named = joinedLinks.filter((l) => l.name === name).length;

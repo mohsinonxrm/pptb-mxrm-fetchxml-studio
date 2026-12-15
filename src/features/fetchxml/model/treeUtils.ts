@@ -5,10 +5,13 @@
 import type { FetchNode, EntityNode, LinkEntityNode, NodeId, FilterNode, OrderNode } from "./nodes";
 
 /**
- * What a root order's or condition's `entityname` names, as Dataverse resolves it: a link-entity's
- * alias first, then the root entity's name, then a link-entity's name. Verified live (2026-11-26,
- * #401): in a self-join (an unaliased link-entity with the root entity's name, such as account to
- * account through parentaccountid), a root order with entityname = the root's name sorts the root.
+ * What a root condition's or attribute order's `entityname` names, as Dataverse resolves it: the
+ * root entity's name means the root entity; otherwise a link-entity's alias, then a link-entity's
+ * name. Verified live (#401, 2026-11-26 and 2026-12-14): in a self-join (a link-entity with the root
+ * entity's name, such as account to account through parentaccountid), a root order with entityname
+ * = the root's name sorts the root; with a contact link-entity aliased "account", entityname="account"
+ * is the account root too (fullname fails with 0x80041103, accountnumber works). An aggregate
+ * order's alias is looked up differently (aliasOrderLink).
  *
  * `links` are the link-entities the caller lets entityname name. By name, the first one that has it,
  * or none when `uniqueName` is set and more than one has it. Undefined when nothing matches.
@@ -19,9 +22,9 @@ export function resolveEntityname(
 	entityname: string,
 	uniqueName = false,
 ): EntityNode | LinkEntityNode | undefined {
+	if (entityname === fetch.entity.name) return fetch.entity;
 	const aliased = links.find((l) => l.alias === entityname);
 	if (aliased) return aliased;
-	if (entityname === fetch.entity.name) return fetch.entity;
 	const named = links.filter((l) => l.name === entityname);
 	return uniqueName && named.length > 1 ? undefined : named[0];
 }
@@ -30,8 +33,9 @@ export function resolveEntityname(
  * The link-entity an aggregate `<order alias>` with `entityname` takes its alias from: the one with
  * that alias, else the one with that name, even when it's the root entity's name. Verified live
  * (2026-12-14, #401): with a self-join, aliased or not, a root `<order alias="pname"
- * entityname="account">` finds pname on the account link-entity. Undefined when no link-entity has
- * that alias or name; the alias is then looked up on the root entity.
+ * entityname="account">` finds pname on the account link-entity, and with a contact link-entity
+ * aliased "account" it finds the contact's alias. Undefined when no link-entity has that alias or
+ * name; the alias is then looked up on the root entity.
  */
 export function aliasOrderLink(
 	links: readonly LinkEntityNode[],
@@ -48,8 +52,8 @@ export function joinedLinkEntities(fetch: FetchNode): LinkEntityNode[] {
 }
 
 /**
- * A self-join link-entity (#401): no alias, and the root entity's name. entityname can't name it,
- * because the root's name means the root entity (resolveEntityname).
+ * A self-join link-entity (#401): no alias, and the root entity's name. A condition's or attribute
+ * order's entityname can't name it, because the root's name means the root entity (resolveEntityname).
  */
 export function isUnaliasedSelfJoin(fetch: FetchNode, link: LinkEntityNode): boolean {
 	return !link.alias && link.name === fetch.entity.name;

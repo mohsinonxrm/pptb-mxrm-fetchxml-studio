@@ -202,8 +202,8 @@ describe("findLinkAliasReferences", () => {
 });
 
 /**
- * entityname as Dataverse resolves it (#401, verified live 2026-11-26): an alias, then the root
- * entity's name, then a link-entity's name.
+ * entityname as Dataverse resolves it (#401, verified live 2026-11-26 and 2026-12-14): the root
+ * entity's name means the root; otherwise a link-entity's alias, then a link-entity's name.
  */
 describe("resolveEntityname (#401)", () => {
 	const PARENT = (alias = "") =>
@@ -223,8 +223,12 @@ describe("resolveEntityname (#401)", () => {
 	it("the root's name is the root entity, even in a self-join", () => {
 		expect(resolve(PARENT(), "account")).toBe("root");
 	});
-	it("an alias comes first, even the root's name", () => {
-		expect(resolve(PARENT(` alias="account"`), "account")).toBe(0);
+	it("the root's name is the root, even when a link-entity has it as its alias (live K, O)", () => {
+		expect(resolve(PARENT(` alias="account"`), "account")).toBe("root");
+		expect(resolve(CONTACT(` alias="account"`), "account")).toBe("root");
+	});
+	it("an alias comes before another link-entity's name", () => {
+		expect(resolve(`${CONTACT()}${PARENT(` alias="contact"`)}`, "contact")).toBe(1);
 	});
 	it("an aliased self-join by its alias", () => {
 		expect(resolve(PARENT(` alias="p"`), "p")).toBe(0);
@@ -272,6 +276,17 @@ describe("findOrdersUsingAlias: entityname (#401)", () => {
 		expect(ids(findOrdersUsingAlias(fetch, fetch.entity, "g"))).toEqual(
 			ids(fetch.entity.orders),
 		);
+	});
+	it("a link-entity aliased with the root's name sees a root order with that name (live Q)", () => {
+		const fetch = parseFetchXml(
+			`<fetch aggregate="true"><entity name="account"><attribute name="accountid" alias="n" aggregate="count" />` +
+				`<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="account"><attribute name="fullname" alias="fn" groupby="true" /></link-entity>` +
+				`<order alias="fn" entityname="account" /></entity></fetch>`,
+		).fetchNode!;
+		expect(ids(findOrdersUsingAlias(fetch, fetch.entity.links[0], "fn"))).toEqual(
+			ids(fetch.entity.orders),
+		);
+		expect(findOrdersUsingAlias(fetch, fetch.entity, "fn")).toEqual([]);
 	});
 	it("a same-named any link-entity in a filter doesn't hide the joined one", () => {
 		const fetch = parseFetchXml(

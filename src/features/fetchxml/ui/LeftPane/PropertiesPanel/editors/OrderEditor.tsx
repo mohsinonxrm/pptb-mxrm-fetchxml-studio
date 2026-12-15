@@ -16,11 +16,7 @@ import type {
 } from "../../../../model/nodes";
 import type { RuleFinding } from "../../../../model/fetchxmlRules";
 import { getOrderMetadataIssue } from "../../../../model/attributeCapabilities";
-import {
-	aliasOrderLink,
-	isUnaliasedSelfJoin,
-	resolveEntityname,
-} from "../../../../model/treeUtils";
+import { aliasOrderLink, resolveEntityname } from "../../../../model/treeUtils";
 import { AttributePicker } from "../../../../../../shared/components/AttributePicker";
 import { DOCS } from "../docLinks";
 import { useEditorStyles } from "../editorStyles";
@@ -102,12 +98,14 @@ export function OrderEditor({
 		{},
 	);
 	const targets = links
-		.filter((l) => isAggregate || !isUnaliasedSelfJoin(fetchQuery, l))
 		.map((l) => ({ link: l, key: l.alias ?? (nameCounts[l.name] === 1 ? l.name : undefined) }))
-		.filter((t): t is { link: LinkEntityNode; key: string } => !!t.key);
+		.filter((t): t is { link: LinkEntityNode; key: string } => !!t.key)
+		// An attribute order with the root's name sorts the root (verified live, #401): not an
+		// unaliased self-join, nor a link-entity aliased with the root's name, outside aggregate queries
+		.filter((t) => isAggregate || t.key !== fetchQuery.entity.name);
 	// entityname as Dataverse resolves it (#401, verified live): an aggregate order's alias is on the
-	// link-entity of that alias or name; an attribute order takes an alias, then the root's name,
-	// then a link-entity's name
+	// link-entity of that alias or name; for an attribute order the root's name is the root, otherwise
+	// an alias, then a link-entity's name
 	const named = !node.entityname
 		? undefined
 		: isAggregate

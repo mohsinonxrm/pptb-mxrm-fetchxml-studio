@@ -958,6 +958,18 @@ describe("self-join: entityname with the root entity's name (#401)", () => {
 			"an aliased self-join nested in another link-entity",
 			ACCOUNT(`${COND("account")}${CONTACT(PARENT(` alias="a2"`))}`),
 		],
+		// Live M (2026-12-14): even aliased with the root's name
+		[
+			"a self-join aliased with the root's name",
+			ACCOUNT(`${COND("account")}${PARENT(` alias="account"`)}`),
+		],
+		// Live N: an unaliased self-join, and a contact link-entity aliased with the root's name
+		[
+			"an unaliased self-join and another link-entity aliased with the root's name",
+			ACCOUNT(
+				`${COND("account")}${PARENT()}${CONTACT("").replace(`alias="c"`, `alias="account"`)}`,
+			),
+		],
 	])(
 		"rejects a condition with the root's name with %s, with Dataverse's message (0x80041108)",
 		(_, xml) => {
@@ -979,20 +991,12 @@ describe("self-join: entityname with the root entity's name (#401)", () => {
 			),
 		],
 		["a condition with the root's name, no same-named link-entity", ACCOUNT(COND("account"))],
-		// An alias comes first: entityname names the link-entity with that alias
+		// Live L (2026-12-14): a contact link-entity aliased with the root's name isn't ambiguous; the
+		// root's name means the root (live K: a contact attribute there fails with 0x80041103, which
+		// needs metadata to tell)
 		[
 			"a condition with the root's name when a link-entity's alias is the root's name",
 			ACCOUNT(`${COND("account")}${CONTACT("").replace(`alias="c"`, `alias="account"`)}`),
-		],
-		[
-			"a condition with the root's name when the self-join's alias is the root's name",
-			ACCOUNT(`${COND("account")}${PARENT(` alias="account"`)}`),
-		],
-		[
-			"a condition with the root's name when another link-entity's alias is the root's name, a self-join joined",
-			ACCOUNT(
-				`${COND("account")}${PARENT()}${CONTACT("").replace(`alias="c"`, `alias="account"`)}`,
-			),
 		],
 		["a condition with the self-join's alias", ACCOUNT(`${COND("p")}${PARENT(` alias="p"`)}`)],
 		[
@@ -1028,6 +1032,10 @@ describe("self-join: entityname with the root entity's name (#401)", () => {
 			).toEqual([
 				expect.stringContaining("Alias 'g' isn't defined on link-entity 'account'"),
 			]);
+		});
+		it("finds it on a link-entity aliased with the root's name (live Q)", () => {
+			const contact = `<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="account"><attribute name="fullname" alias="fn" groupby="true" /></link-entity>`;
+			expect(invalid(AGG(contact, `<order alias="fn" entityname="account" />`))).toEqual([]);
 		});
 		it("without a same-named link-entity, looks on the root entity", () => {
 			const other = `<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="c"><attribute name="fullname" alias="cn" groupby="true" /></link-entity>`;

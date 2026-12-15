@@ -112,7 +112,7 @@ export interface RemoveColumnsPlan {
 
 /**
  * The joined link-entity a root `entityname` points at, or none when it names the root entity
- * (resolveEntityname: an alias, then the root's name, then a link-entity's name; #401).
+ * (resolveEntityname: the root's name is the root; otherwise an alias, then a link-entity's name; #401).
  */
 function linkByEntityname(fetch: FetchNode, links: LinkEntityNode[], entityname: string) {
 	const target = resolveEntityname(fetch, links, entityname);
@@ -296,11 +296,18 @@ export function planSortByColumn(
 		: { attribute: column.attribute.name };
 	if (column.isRoot) return { spec };
 	const link = column.container as LinkEntityNode;
-	// Its name only when entityname with that name names it: no other link-entity has that alias or
-	// name (resolveEntityname, an alias first)
-	const byName =
-		resolveEntityname(fetch, collectQueryColumnsLinks(fetch), link.name, true) === link;
-	const target = link.alias ?? (byName ? link.name : undefined);
+	// Its alias, else its name, when entityname with it names this link-entity as Dataverse reads it
+	// (#401): an attribute order through resolveEntityname, so not the root's name, nor a name another
+	// link-entity has as its alias; an aggregate order's alias through aliasOrderLink. A name must be
+	// unique. Otherwise the order goes inside the link-entity.
+	const links = collectQueryColumnsLinks(fetch);
+	const names = (key: string) =>
+		aggregate
+			? aliasOrderLink(links, key) === link &&
+				(key === link.alias || links.filter((l) => l.name === key).length === 1)
+			: resolveEntityname(fetch, links, key, true) === link;
+	const ownKey = link.alias ?? link.name;
+	const target = names(ownKey) ? ownKey : undefined;
 	return target ? { spec: { ...spec, entityname: target } } : { spec, insideLink: link };
 }
 
