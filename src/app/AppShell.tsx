@@ -58,6 +58,7 @@ import { PropertiesPanel } from "../features/fetchxml/ui/LeftPane/PropertiesPane
 import { clearMetadataLoadErrors } from "../features/fetchxml/ui/LeftPane/PropertiesPanel/metadataLoadErrors";
 import { BuilderProvider } from "../features/fetchxml/state/builderStore";
 import { useBuilder } from "../features/fetchxml/state/builderContext";
+import { findNodeById } from "../features/fetchxml/state/builderReducer";
 import { ThemeProvider } from "../shared/contexts/ThemeContext";
 import { NotifyProvider } from "../shared/feedback/NotifyProvider";
 import { useNotify } from "../shared/feedback/useNotify";
@@ -256,6 +257,8 @@ function AppContent({
 	const treeRegionRef = useRef<HTMLDivElement>(null);
 	// The tree's commands, for the tree toolbar above it (#283)
 	const treeControl = useRef<TreeViewControl>(null);
+	// Whether the tree is on screen, not its error boundary's fallback (#283 review)
+	const [treeShown, setTreeShown] = useState(false);
 	const peekPropertiesRef = useRef<HTMLDivElement>(null);
 	const pendingFocus = useRef<"collapse" | "expand" | "peek" | null>(null);
 	const railButton = (part: PeekPart) =>
@@ -621,7 +624,10 @@ function AppContent({
 				tree={
 					builder.fetchQuery
 						? {
-								selectedNode: builder.selectedNode,
+								// Looked up in the query as it is now, never a stored copy (#283 review)
+								selectedNode: builder.selectedNodeId
+									? findNodeById(builder.fetchQuery, builder.selectedNodeId)
+									: null,
 								addHandlers: {
 									onAddAttribute: builder.addAttribute,
 									onAddAllAttributes: builder.addAllAttributes,
@@ -637,6 +643,7 @@ function AppContent({
 								onExpandAll: () => treeControl.current?.expandAll(),
 								onCollapseAll: () => treeControl.current?.collapseAll(),
 								onChangeEntity: () => treeControl.current?.openChangeEntity(),
+								treeShown,
 							}
 						: undefined
 				}
@@ -675,6 +682,7 @@ function AppContent({
 						consumeRootFocus={changeEntity.consumeRootFocus}
 						rootFocusSeq={changeEntity.rootFocusSeq}
 						controlRef={treeControl}
+						onShownChange={setTreeShown}
 					/>
 				</PaneErrorBoundary>
 			) : (

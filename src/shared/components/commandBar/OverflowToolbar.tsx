@@ -88,7 +88,7 @@ export interface OverflowToolbarProps {
 	/** More's label Tooltip and accessible name */
 	moreLabel?: string;
 	/**
-	 * Plain MenuItems (actions) always at the bottom of More; More then always shows. More's MenuList
+	 * Plain MenuItems (actions) always at the bottom of More; More then always shows. More's Menu
 	 * controls checked state for the overflowed toggles only, so a checkbox or radio belongs in
 	 * `commands` as a toggle, not here.
 	 */
@@ -184,7 +184,7 @@ const barNameOf = (command: BarCommand) => ({
 });
 
 /**
- * Checked-value names for the Toolbar and More's MenuList, namespaced so a toggle's id and a radio
+ * Checked-value names for the Toolbar and More's Menu, namespaced so a toggle's id and a radio
  * group's name can't collide
  */
 const checkedNameOf = (command: BarCommand) =>
@@ -621,7 +621,14 @@ function More({
 	// Only items Overflow has measured and hidden; before the first layout nothing is hidden
 	const overflowed = isOverflowing ? commands.filter((c) => itemVisibility[c.id] === false) : [];
 	return (
-		<Menu>
+		// The checked state goes on Menu, not its MenuList: Fluent warns about MenuList props inside a
+		// Menu ("You are using both MenuList and Menu props", #283 PPTB check)
+		<Menu
+			checkedValues={checkedValuesOf(overflowed)}
+			onCheckedValueChange={(_, data) =>
+				onCheckedChange(overflowed, data.name, data.checkedItems)
+			}
+		>
 			<MenuTrigger disableButtonEnhancement>
 				<Tooltip content={label} relationship="label">
 					<ToolbarButton
@@ -633,12 +640,7 @@ function More({
 				</Tooltip>
 			</MenuTrigger>
 			<MenuPopover>
-				<MenuList
-					checkedValues={checkedValuesOf(overflowed)}
-					onCheckedValueChange={(_, data) =>
-						onCheckedChange(overflowed, data.name, data.checkedItems)
-					}
-				>
+				<MenuList>
 					{overflowed.map((c, i) => (
 						<Fragment key={c.id}>
 							{i > 0 && groupOf(overflowed[i - 1]) !== groupOf(c) && <MenuDivider />}

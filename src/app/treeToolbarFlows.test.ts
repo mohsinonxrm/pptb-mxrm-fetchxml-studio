@@ -7,7 +7,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, type AppHarness } from "../shared/testing/app";
-import { button, cleanup, click, flush, removeHost, toasts } from "../shared/testing/ui";
+import { button, cleanup, click, flush, removeHost } from "../shared/testing/ui";
 
 vi.mock("@monaco-editor/react", async () => {
 	const React = await import("react");
@@ -103,11 +103,14 @@ const openRowAdd = async (row: HTMLElement | undefined) => {
 	await hover(row);
 	await click(row?.querySelector('button[aria-label="Add…"]'));
 };
-/** The row's own Delete */
-const rowDelete = async (row: HTMLElement | undefined) => {
-	await hover(row);
-	await click(row?.querySelector('button[aria-label="Delete"]'));
-};
+/** A row's label */
+const rowText = (row: Element | undefined) =>
+	row
+		?.querySelector(":scope > .fui-TreeItemLayout .fui-TreeItemLayout__main")
+		?.textContent?.trim();
+/** Opens or closes a row, as a click on its chevron does */
+const toggle = (row: HTMLElement | undefined) =>
+	click(row?.querySelector(":scope > .fui-TreeItemLayout .fui-TreeItemLayout__expandIcon"));
 const branches = () => rows().filter((r) => r.hasAttribute("aria-expanded"));
 
 /** More → Expand all */
@@ -196,28 +199,28 @@ describe("the tree toolbar (#283)", () => {
 			);
 			expect(del?.getAttribute("aria-disabled")).toBe("true");
 
-			// The row's Delete on one condition, the toolbar's on the other: the same step, the same
-			// notifications (none today; Undo is on the toolbar), and focus moves on the same way
-			await rowDelete(rowOf(NAME_LIKE));
-			await app.waitFor(() => !rowOf(NAME_LIKE));
-			const afterRow = toasts();
-			expect(toolbarButton("Undo")?.getAttribute("aria-label")).toBe(
-				"Undo: Delete condition (Ctrl+Z)",
-			);
-			await click(toolbarButton("Undo"));
-			await app.waitFor(() => !!rowOf(NAME_LIKE));
-
+			// The toolbar's Delete is the row's: the same undo step ("Delete condition"), and focus goes
+			// to the next row at the same level (#186), here the "or" sub-filter
 			const condition = rowOf(STATE_EQ);
 			await select(condition);
 			expect(toolbarButton("Delete")?.getAttribute("aria-label")).toBe("Delete");
 			await click(toolbarButton("Delete"));
 			await app.waitFor(() => !rowOf(STATE_EQ));
-			expect(toasts()).toEqual(afterRow);
 			expect(toolbarButton("Undo")?.getAttribute("aria-label")).toBe(
 				"Undo: Delete condition (Ctrl+Z)",
 			);
-			// Focus goes to the next row at its level, as after the row's Delete (#186)
-			await app.waitFor(() => document.activeElement?.getAttribute("role") === "treeitem");
+			const orFilter = () => rows().find((r) => rowText(r) === "Any of these (or)");
+			expect(orFilter()).toBeTruthy();
+			await app.waitFor(() => document.activeElement === orFilter());
+
+			// Undo from the toolbar brings it back, selected
+			await click(toolbarButton("Undo"));
+			await app.waitFor(() => !!rowOf(STATE_EQ));
+			expect(rowOf(STATE_EQ)?.getAttribute("aria-selected")).toBe("true");
+			expect(toolbarButton("Undo")?.getAttribute("aria-label")).toBe("Undo: Nothing to undo");
+			expect(toolbarButton("Redo")?.getAttribute("aria-label")).toBe(
+				"Redo: Delete condition (Ctrl+Y)",
+			);
 
 			// A filter with items inside asks first, as from its row
 			await select(rowOf("filter"));
@@ -250,11 +253,23 @@ describe("the tree toolbar (#283)", () => {
 			expect(branches().length).toBe(5);
 			expect(branches().every((r) => r.getAttribute("aria-expanded") === "true")).toBe(true);
 
+			// Collapse all keeps the query open and its root showing, closed (owner decision)
 			await click(more());
 			await app.waitFor(() => !!menuItem("Collapse all"));
 			await click(menuItem("Collapse all"));
-			await app.waitFor(() => rows().length === 1);
-			expect(rows()[0].getAttribute("aria-expanded")).toBe("false");
+			await app.waitFor(() => rows().length === 2);
+			expect(rows().map(rowText)).toEqual(["Fetch query", "Account"]);
+			expect(rows()[0].getAttribute("aria-expanded")).toBe("true");
+			expect(rows()[1].getAttribute("aria-expanded")).toBe("false");
+
+			// Everything inside the root is closed too: opening the root shows its branches closed
+			await toggle(rootRow());
+			await app.waitFor(() => !!rowOf("filter"));
+			expect(
+				branches()
+					.slice(2)
+					.map((r) => r.getAttribute("aria-expanded")),
+			).toEqual(["false", "false"]);
 		},
 		FLOW_TIMEOUT,
 	);
@@ -264,10 +279,8 @@ describe("the tree toolbar (#283)", () => {
 		async () => {
 			const app = await launch();
 			await chooseAllEntities(app);
-			// Even with the tree collapsed, the root row comes back with its picker
-			await click(more());
-			await app.waitFor(() => !!menuItem("Collapse all"));
-			await click(menuItem("Collapse all"));
+			// Even with the query row closed by hand, the root row comes back with its picker
+			await toggle(rows()[0]);
 			await app.waitFor(() => rows().length === 1);
 
 			await click(more());
@@ -294,6 +307,129 @@ describe("the tree toolbar (#283)", () => {
 			expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
 				"Change entity to Contact?",
 			);
+		},
+		FLOW_TIMEOUT,
+	);
+});
+
+describe("the tree toolbar acts on the node as it is now (#283 review)", () => {
+	const dialog = () =>
+		document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+	const dialogText = () => (dialog()?.textContent ?? "").replace(/\s+/g, " ");
+	/** A row's checkbox in Select attributes ("Select Status") */
+	const pick = (label: string) =>
+		dialog()?.querySelector<HTMLInputElement>(`input[aria-label="Select ${label}"]`);
+	/** Toolbar Add › Select attributes…, waiting for the dialog's list */
+	const openSelectAttributes = async (app: AppHarness, label: string) => {
+		await click(toolbarButton("Add"));
+		await app.waitFor(() => !!menuItem("Select attributes…"));
+		await click(menuItem("Select attributes…"));
+		await app.waitFor(() => !!pick(label));
+	};
+	const apply = async (app: AppHarness) => {
+		await click(button("Apply"));
+		await app.waitFor(() => !dialog());
+	};
+	/** A row by the start of its text (a link-entity without attributes adds "(no attributes)") */
+	const rowByText = (text: string) => rows().find((r) => rowText(r)?.startsWith(text));
+
+	it(
+		"Select attributes… a second time shows what the first one added, and keeps it",
+		async () => {
+			const app = await launch();
+			expect(rootRow()?.getAttribute("aria-selected")).toBe("true");
+			await openSelectAttributes(app, "Status");
+			expect(pick("Status")?.checked).toBe(false);
+			await click(pick("Status"));
+			await apply(app);
+			await app.waitFor(() => !!rowOf("statecode"));
+
+			await openSelectAttributes(app, "Status");
+			expect(pick("Status")?.checked).toBe(true);
+			expect(pick("Account Name")?.checked).toBe(true);
+			await apply(app);
+			expect(rowOf("statecode")).toBeTruthy();
+			expect(rowOf("name")).toBeTruthy();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"Delete on a link-entity that Select attributes… just filled asks first, as its row does",
+		async () => {
+			const app = await renderApp({
+				launch: {
+					fetchXml:
+						"<fetch><entity name='account'><attribute name='name'/>" +
+						"<link-entity name='contact' from='parentcustomerid' to='accountid' alias='e' link-type='outer'/>" +
+						"</entity></fetch>",
+				},
+			});
+			await app.waitFor(() => !!rowByText("Contact (e) · outer join") && !!treeToolbar());
+			await select(rowByText("Contact (e) · outer join"));
+			expect(rowByText("Contact (e) · outer join")?.getAttribute("aria-selected")).toBe(
+				"true",
+			);
+			await openSelectAttributes(app, "Full Name");
+			await click(pick("Full Name"));
+			await apply(app);
+			await app.waitFor(
+				() => !!rowByText("Contact (e) · outer join")?.hasAttribute("aria-expanded"),
+			);
+
+			await click(toolbarButton("Delete"));
+			await app.waitFor(() => !!dialog());
+			expect(dialogText()).toContain("Delete link-entity e?");
+			expect(dialogText()).toContain("This also deletes the item inside it.");
+			await click(button("Cancel"));
+			expect(rowByText("Contact (e) · outer join")).toBeTruthy();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"after a sort from a column header clears a link-entity's sorts, Delete counts what's left",
+		async () => {
+			const app = await renderApp({
+				launch: {
+					fetchXml:
+						"<fetch count='50'><entity name='account'><attribute name='name'/>" +
+						"<link-entity name='contact' from='parentcustomerid' to='accountid' alias='c' link-type='outer'>" +
+						"<attribute name='fullname'/><order attribute='fullname'/></link-entity>" +
+						"</entity></fetch>",
+				},
+			});
+			const link = () => rowByText("Contact (c) · outer join");
+			await app.waitFor(() => !!link() && !!treeToolbar());
+			await select(link());
+			expect(link()?.getAttribute("aria-selected")).toBe("true");
+
+			await click(button("Run", document));
+			await app.waitFor(() => /Rows: \d/.test(app.status()));
+			const header = () =>
+				[...document.querySelectorAll<HTMLElement>('[role="columnheader"]')].find(
+					(h) => h.textContent?.trim() === "Account Name",
+				);
+			await app.waitFor(() => !!header());
+			await click(header()?.querySelector("button") ?? header());
+			const aToZ = () =>
+				[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+					(i) => i.textContent?.trim() === "A to Z",
+				);
+			await app.waitFor(() => !!aToZ());
+			await click(aToZ());
+			// One sort now, on the root: the link-entity's sort is gone
+			await app.waitFor(
+				() =>
+					!!rowOf("name asc") ||
+					!!rows().find((r) => /^Sort: Account Name/.test(rowText(r) ?? "")),
+			);
+			expect(link()?.getAttribute("aria-selected")).toBe("true");
+
+			await click(toolbarButton("Delete"));
+			await app.waitFor(() => !!dialog());
+			expect(dialogText()).toContain("Delete link-entity c?");
+			expect(dialogText()).toContain("This also deletes the item inside it.");
 		},
 		FLOW_TIMEOUT,
 	);

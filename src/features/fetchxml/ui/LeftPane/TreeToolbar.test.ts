@@ -23,8 +23,9 @@ const FILTER = ROOT.filters[0];
 const CONDITION = FILTER.conditions[0];
 const EXISTS_LINK = ROOT.links[0];
 
-const treeWith = (selectedNode: TreeRowNode | null): TreeToolbarTree => ({
+const treeWith = (selectedNode: TreeRowNode | null, treeShown = true): TreeToolbarTree => ({
 	selectedNode,
+	treeShown,
 	addHandlers: {
 		onAddAttribute: vi.fn(),
 		onAddAllAttributes: vi.fn(),
@@ -220,6 +221,7 @@ describe("TreeToolbar: Delete (#283)", () => {
 		const del = named("Delete")!;
 		expect(del.getAttribute("aria-label")).toBe("Delete");
 		expect(del.textContent?.trim()).toBe("");
+		expect(getComputedStyle(del).color).toMatch(/colorStatusDangerForeground1/);
 		expect(del.getAttribute("aria-disabled")).not.toBe("true");
 		await click(del);
 		expect(props.tree!.onDelete).toHaveBeenCalledWith({
@@ -241,7 +243,7 @@ describe("TreeToolbar: Delete (#283)", () => {
 
 	it.each([
 		["the root entity", ROOT, "The root entity can't be deleted. Use Change entity… instead"],
-		["the query", QUERY, "The query can't be deleted"],
+		["the query", QUERY, "The query can't be deleted. Use New instead"],
 		["nothing", null, "Select an item in the tree to delete it"],
 	] as const)("is disabled with its reason on %s", async (_, node, reason) => {
 		const props = await show({ tree: treeWith(node) });
@@ -324,6 +326,52 @@ describe("TreeToolbar: a narrow pane (#283)", () => {
 		await flush();
 	});
 
+	it("moves Delete, then Add, into More: Delete in the danger colour, Add with its items", async () => {
+		const widths = stubOverflowWidths({ container: BAR });
+		const props = await show({ tree: treeWith(FILTER) });
+		// Room for More only: every command is in it
+		await widths.resize({ container: 16 + 40 });
+		expect(overflowed(named("Delete"))).toBe(true);
+		expect(overflowed(addButton())).toBe(true);
+		await click(more());
+		const items = itemsOf(menus()[0]);
+		expect(textsOf(menus()[0]).slice(0, 4)).toEqual(["Add", "Delete", "Undo", "Redo"]);
+		// Delete keeps the danger colour (the bar's danger class) and runs the row's delete
+		const del = items[1];
+		expect(del.getAttribute("aria-disabled")).not.toBe("true");
+		const danger = /colorStatusDangerForeground1/;
+		expect(getComputedStyle(del).color).toMatch(danger);
+		expect(getComputedStyle(items[0]).color).not.toMatch(danger);
+		// Add is a submenu with the filter's items
+		expect(items[0].getAttribute("aria-haspopup")).toBe("menu");
+		await click(items[0]);
+		expect(textsOf(menus()[1])).toEqual([
+			"Condition",
+			"Sub-filter",
+			"Link-entity (any/not any/all)",
+		]);
+		await click(itemsOf(menus()[1])[0]);
+		expect(props.tree!.addHandlers.onAddCondition).toHaveBeenCalledWith(FILTER.id);
+		await click(more());
+		await click(itemsOf(menus()[0])[1]);
+		expect(props.tree!.onDelete).toHaveBeenCalledWith(
+			expect.objectContaining({ id: FILTER.id, descendants: 1 }),
+		);
+	});
+
+	it("keeps Delete's reason in More", async () => {
+		const widths = stubOverflowWidths({ container: BAR });
+		await show();
+		await widths.resize({ container: 16 + 40 });
+		await click(more());
+		const del = itemsOf(menus()[0])[1];
+		expect(del.textContent?.trim()).toBe("Delete");
+		expect(del.getAttribute("aria-disabled")).toBe("true");
+		expect(describedBy(del)).toBe(
+			"The root entity can't be deleted. Use Change entity… instead",
+		);
+	});
+
 	it("keeps the reasons in More", async () => {
 		const widths = stubOverflowWidths({ container: BAR });
 		await show();
@@ -334,5 +382,42 @@ describe("TreeToolbar: a narrow pane (#283)", () => {
 		expect(describedBy(undo)).toBe("Nothing to undo");
 		const redo = itemsOf(menus()[0]).find((i) => i.textContent?.trim() === "Redo");
 		expect(describedBy(redo)).toBe("Nothing to redo");
+	});
+});
+
+describe("TreeToolbar: while the tree couldn't be shown (#283)", () => {
+	const REASON = "The query tree couldn't be shown";
+
+	it("Delete, Select attributes…, Expand all, Collapse all and Change entity… say why", async () => {
+		stubOverflowWidths({ container: 1000 });
+		const props = await show({ tree: treeWith(CONDITION, false) });
+		const del = named("Delete")!;
+		expect(del.getAttribute("aria-label")).toBe(`Delete: ${REASON}`);
+		expect(del.getAttribute("aria-disabled")).toBe("true");
+		await click(del);
+		expect(props.tree!.onDelete).not.toHaveBeenCalled();
+
+		await click(more());
+		for (const label of ["Expand all", "Collapse all", "Change entity…"]) {
+			const item = itemsOf(menus()[0]).find((i) => i.textContent?.trim() === label);
+			expect(item?.getAttribute("aria-disabled"), label).toBe("true");
+			expect(describedBy(item), label).toBe(REASON);
+		}
+		await click(itemsOf(menus()[0])[0]);
+		expect(props.tree!.onExpandAll).not.toHaveBeenCalled();
+	});
+
+	it("Add's other items still work; Select attributes… says why", async () => {
+		const props = await show({ tree: treeWith(ROOT, false) });
+		await click(addButton());
+		const select = itemsOf(menus()[0]).find(
+			(i) => i.textContent?.trim() === "Select attributes…",
+		);
+		expect(select?.getAttribute("aria-disabled")).toBe("true");
+		expect(describedBy(select)).toBe(REASON);
+		await click(select);
+		expect(props.tree!.addHandlers.onSelectAttributes).not.toHaveBeenCalled();
+		const all = itemsOf(menus()[0]).find((i) => i.textContent?.trim() === "All attributes");
+		expect(all?.getAttribute("aria-disabled")).not.toBe("true");
 	});
 });

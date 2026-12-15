@@ -291,7 +291,10 @@ const FUNCTION_TEXT: Record<string, string> = {
 export interface TreeViewControl {
 	/** Opens every branch */
 	expandAll: () => void;
-	/** Closes every branch */
+	/**
+	 * Closes every branch below the query: the query stays open, so its root entity shows, closed
+	 * (owner decision, 2026-12-14)
+	 */
 	collapseAll: () => void;
 	/** Deletes as the row's Delete does: asks first when there are items inside (#24), then focus moves on (#186) */
 	requestDelete: (target: DeleteTarget) => void;
@@ -353,6 +356,11 @@ interface TreeViewProps {
 	rootFocusSeq?: number;
 	/** For the tree toolbar (#283), which sits outside the tree */
 	controlRef?: Ref<TreeViewControl>;
+	/**
+	 * Called with true once the tree is on screen, and false when it goes (its error boundary's
+	 * fallback replaced it), so the toolbar's tree commands can say they're unavailable (#283)
+	 */
+	onShownChange?: (shown: boolean) => void;
 }
 
 export function TreeView({
@@ -376,8 +384,18 @@ export function TreeView({
 	consumeRootFocus,
 	rootFocusSeq = 0,
 	controlRef,
+	onShownChange,
 }: TreeViewProps) {
 	const styles = useStyles();
+
+	// On screen, for the tree toolbar (#283). Only mount and unmount count, so the latest callback is
+	// read from a ref.
+	const shownChange = useRef(onShownChange);
+	shownChange.current = onShownChange;
+	useEffect(() => {
+		shownChange.current?.(true);
+		return () => shownChange.current?.(false);
+	}, []);
 
 	// Query-rule errors and warnings per node, the ones the properties panel shows (#90b; #283,
 	// owner decision 3: no info findings)
@@ -728,14 +746,18 @@ export function TreeView({
 	// The tree toolbar's commands (#283)
 	useImperativeHandle(controlRef, () => ({
 		expandAll: () => {
-			collapsedByUser.current.clear();
+			// This query's roots are open now; what's remembered of other queries' roots stays (#375)
+			collapsedByUser.current.delete(fetchQuery.id);
+			collapsedByUser.current.delete(fetchQuery.entity.id);
 			setOpenItems(new Set(branchIds(fetchQuery)));
 		},
 		collapseAll: () => {
-			// A query that comes back (Undo, Redo) keeps its roots collapsed too (#375)
-			collapsedByUser.current.add(fetchQuery.id);
+			// The query stays open and its root entity shows, closed (owner decision, 2026-12-14). Only
+			// what this closes is remembered: this query coming back (Undo, Redo) keeps its root closed
+			// and its query row open (#375).
+			collapsedByUser.current.delete(fetchQuery.id);
 			collapsedByUser.current.add(fetchQuery.entity.id);
-			setOpenItems(new Set());
+			setOpenItems(new Set([fetchQuery.id]));
 		},
 		requestDelete,
 		selectAttributes: (entity) => void handleOpenSelectAttributes(entity),

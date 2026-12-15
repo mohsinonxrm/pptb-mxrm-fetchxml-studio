@@ -1,8 +1,8 @@
 /**
  * The tree toolbar (#192, #283; design D): Add, Delete, Undo, Redo and More above the query tree, in
- * the docked pane and the tree peek. A shared overflow toolbar (#232): in a narrow pane Redo, then
- * Undo, then Delete, then Add move into More (priorities 100, 90, 70, 60). More always holds Expand
- * all, Collapse all and Change entity… (#283, owner decision 1).
+ * the docked pane and the tree peek. A shared overflow toolbar (#232): in a narrow pane Redo moves
+ * into More first, then Undo, then Delete, then Add (priorities Redo 60, Undo 70, Delete 90, Add
+ * 100). More always holds Expand all, Collapse all and Change entity… (#283, owner decision 1).
  *
  * - Add lists what the selected node's "+" lists (treeAddItems), until #282's shared menu replaces it.
  * - Delete runs what the row's Delete runs: the confirmation for a node with items inside, then the
@@ -10,10 +10,13 @@
  * - Undo and Redo are icon-only, their Tooltip names the step ("Undo: Delete filter (Ctrl+Z)").
  *
  * Commands that can't act stay focusable, with the reason (#232's disabledReason, WithReason in More).
+ * While the tree itself couldn't be shown (its error boundary's fallback), the commands that need it
+ * (Delete, Select attributes…, Expand all, Collapse all, Change entity…) say so.
  *
  * Hidden before there's a query (the first-run picker), as in the design, but not while there's a
  * step to redo: undoing the first entity pick leaves no query, and Redo has to stay reachable.
  */
+import { Fragment, type ReactElement } from "react";
 import { MenuDivider, MenuItem, MenuList } from "@fluentui/react-components";
 import {
 	Add20Filled,
@@ -32,6 +35,7 @@ import {
 import { OverflowToolbar, type BarCommand } from "../../../../shared/components/commandBar";
 import { formatKeys, getEntry } from "../../../../app/shortcuts/registry";
 import { deleteTargetOf, type DeleteTarget, type TreeRowNode } from "../../model/treeLabels";
+import { withReason } from "../../../../shared/components/WithReason";
 import { addItemsFor, renderAddMenuItems, type TreeAddHandlers } from "./treeAddItems";
 
 const AddIcon = bundleIcon(Add20Filled, Add20Regular);
@@ -44,8 +48,10 @@ const TREE_TOOLBAR_REASONS = {
 	noQuery: "Choose an entity first",
 	addNothing: "Select an entity, a link-entity or a filter to add to it",
 	deleteNothing: "Select an item in the tree to delete it",
-	deleteQuery: "The query can't be deleted",
+	deleteQuery: "The query can't be deleted. Use New instead",
 	deleteRoot: "The root entity can't be deleted. Use Change entity… instead",
+	// The query tree's error boundary title (AppShell)
+	treeNotShown: "The query tree couldn't be shown",
 } as const;
 
 /** What the toolbar asks of the tree, once there's a query */
@@ -60,6 +66,11 @@ export interface TreeToolbarTree {
 	onCollapseAll: () => void;
 	/** Opens the root row's Change entity… (#280) */
 	onChangeEntity: () => void;
+	/**
+	 * Is the tree on screen? False while its error boundary shows instead: Delete, Select
+	 * attributes…, Expand all, Collapse all and Change entity… need it
+	 */
+	treeShown: boolean;
 }
 
 export interface TreeToolbarProps {
@@ -103,7 +114,16 @@ export function TreeToolbar({
 	const redoEntry = getEntry("redo");
 
 	const node = tree?.selectedNode ?? null;
-	const addItems = tree && node ? addItemsFor(node, tree.addHandlers) : undefined;
+	const notShown = tree && !tree.treeShown ? TREE_TOOLBAR_REASONS.treeNotShown : undefined;
+	// Select attributes… opens the tree's own dialog
+	const addItems =
+		tree && node
+			? addItemsFor(node, tree.addHandlers)?.map((item) =>
+					item.key === "select" && notShown
+						? { ...item, disabledReason: item.disabledReason ?? notShown }
+						: item,
+				)
+			: undefined;
 	const deleteTarget = tree && node ? deleteTargetOf(node) : undefined;
 
 	const commands: BarCommand[] = [
@@ -130,7 +150,7 @@ export function TreeToolbar({
 			iconOnly: true,
 			danger: true,
 			priority: 90,
-			disabledReason: !tree ? TREE_TOOLBAR_REASONS.noQuery : deleteReason(node),
+			disabledReason: !tree ? TREE_TOOLBAR_REASONS.noQuery : (deleteReason(node) ?? notShown),
 			onClick: () => {
 				if (tree && deleteTarget) tree.onDelete(deleteTarget);
 			},
@@ -161,24 +181,33 @@ export function TreeToolbar({
 		},
 	];
 
+	/** A More item that needs the tree: disabled with the reason while it isn't shown */
+	const treeItem = (key: string, icon: ReactElement, label: string, onClick: () => void) => (
+		<Fragment key={key}>
+			{withReason(
+				<MenuItem
+					icon={icon}
+					disabled={!!notShown}
+					onClick={notShown ? undefined : onClick}
+					{...(key === "change" ? { "aria-haspopup": "dialog" as const } : {})}
+				>
+					{label}
+				</MenuItem>,
+				notShown,
+				"after",
+			)}
+		</Fragment>
+	);
 	// Change entity… opens its popover once More's menu has closed and handed focus back, so the
 	// popover keeps the focus it moves into its picker (as OverflowToolbar does for its popovers)
 	const moreExtra = tree && (
 		<>
-			<MenuItem icon={<ChevronDoubleDown20Regular />} onClick={tree.onExpandAll}>
-				Expand all
-			</MenuItem>
-			<MenuItem icon={<ChevronDoubleUp20Regular />} onClick={tree.onCollapseAll}>
-				Collapse all
-			</MenuItem>
+			{treeItem("expand", <ChevronDoubleDown20Regular />, "Expand all", tree.onExpandAll)}
+			{treeItem("collapse", <ChevronDoubleUp20Regular />, "Collapse all", tree.onCollapseAll)}
 			<MenuDivider />
-			<MenuItem
-				icon={<ArrowSwap20Regular />}
-				aria-haspopup="dialog"
-				onClick={() => setTimeout(tree.onChangeEntity, 0)}
-			>
-				Change entity…
-			</MenuItem>
+			{treeItem("change", <ArrowSwap20Regular />, "Change entity…", () =>
+				setTimeout(tree.onChangeEntity, 0),
+			)}
 		</>
 	);
 
