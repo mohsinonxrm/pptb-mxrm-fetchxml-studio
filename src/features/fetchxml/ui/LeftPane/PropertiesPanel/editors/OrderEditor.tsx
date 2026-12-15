@@ -16,6 +16,7 @@ import type {
 } from "../../../../model/nodes";
 import type { RuleFinding } from "../../../../model/fetchxmlRules";
 import { getOrderMetadataIssue } from "../../../../model/attributeCapabilities";
+import { isUnaliasedSelfJoin, resolveEntityname } from "../../../../model/treeUtils";
 import { AttributePicker } from "../../../../../../shared/components/AttributePicker";
 import { DOCS } from "../docLinks";
 import { useEditorStyles } from "../editorStyles";
@@ -89,18 +90,21 @@ export function OrderEditor({
 	const isAggregate = fetchQuery.options.aggregate === true;
 	// Joined link-entities (not the any / not any links inside filters, which return no rows to sort)
 	const links = joinedLinks(fetchQuery.entity);
-	// Link-entities an order can target: by alias, or by name when the name is unique and there's no alias
+	// Link-entities an order can target: by alias, or by name when the name is unique and there's no
+	// alias. Not an unaliased self-join: the root's name means the root entity (#401).
 	const nameCounts = links.reduce<Record<string, number>>(
 		(acc, l) => ({ ...acc, [l.name]: (acc[l.name] ?? 0) + 1 }),
 		{},
 	);
 	const targets = links
+		.filter((l) => !isUnaliasedSelfJoin(fetchQuery, l))
 		.map((l) => ({ link: l, key: l.alias ?? (nameCounts[l.name] === 1 ? l.name : undefined) }))
 		.filter((t): t is { link: LinkEntityNode; key: string } => !!t.key);
-	const targetLink = node.entityname
-		? (targets.find((t) => t.key === node.entityname)?.link ??
-			links.find((l) => l.name === node.entityname))
+	// entityname as Dataverse resolves it: an alias, then the root's name, then a link-entity's name
+	const named = node.entityname
+		? resolveEntityname(fetchQuery, links, node.entityname)
 		: undefined;
+	const targetLink = named?.type === "link-entity" ? named : undefined;
 	const scope: EntityNode | LinkEntityNode = isRootEntity ? (targetLink ?? container) : container;
 	const scopeLabel =
 		scope.type === "entity"

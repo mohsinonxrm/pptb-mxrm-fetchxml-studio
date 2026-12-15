@@ -83,6 +83,22 @@ describe("tree helpers", () => {
 	});
 });
 
+describe("planAggregateOff: self-join (#401)", () => {
+	it("a root order with the root's name converts by the root's Group by alias", () => {
+		// The unaliased link-entity has the root's name: entityname="account" is the root entity
+		const fetch = tree(
+			`<fetch aggregate="true"><entity name="account"><attribute name="name" alias="g" groupby="true" />` +
+				`<order entityname="account" alias="g" />` +
+				`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer"><attribute name="accountnumber" alias="g2" groupby="true" /></link-entity>` +
+				`</entity></fetch>`,
+		);
+		expect(planAggregateOff(fetch).updates).toContainEqual({
+			nodeId: fetch.entity.orders[0].id,
+			updates: { alias: undefined, attribute: "name" },
+		});
+	});
+});
+
 describe("findOrdersUsingAlias", () => {
 	it("finds orders in the same scope, and root orders pointing at the link with entityname", async () => {
 		const { findOrdersUsingAlias } = await import("./treeUtils");

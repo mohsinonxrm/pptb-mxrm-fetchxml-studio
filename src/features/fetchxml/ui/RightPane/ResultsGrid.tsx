@@ -91,7 +91,12 @@ import {
 } from "../../model/displaySettings";
 import { GridDensityContext } from "./gridDensityContext";
 import { metadataCache } from "../../state/cache";
-import { joinedLinkAliases, resolveColumn, sortedColumns } from "../../model/queryColumns";
+import {
+	joinedLinkAliases,
+	resolveColumn,
+	selfJoinSortReason,
+	sortedColumns,
+} from "../../model/queryColumns";
 import { orderByLayout, resultColumns } from "../../model/resultColumns";
 import {
 	cellText,
@@ -1217,6 +1222,11 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 	const [sortAscLabel, sortDescLabel] = sortLabels(
 		headerMenu.columnId ? columnAttributeTypes.get(headerMenu.columnId) : undefined,
 	);
+	// A self-join link-entity's column needs an alias before it can be sorted (#401)
+	const headerMenuSortReason =
+		fetchQuery && headerMenuColumnKey
+			? selfJoinSortReason(fetchQuery, headerMenuColumnKey)
+			: undefined;
 
 	const sortFromMenu = (direction: SortDirection) => {
 		if (headerMenuColumnKey)
@@ -1741,20 +1751,28 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 			>
 				<MenuPopover>
 					<MenuList>
-						<MenuItem
-							icon={<ArrowSortUp20Regular />}
-							disabled={!onSortChange}
-							onClick={() => sortFromMenu("ascending")}
-						>
-							{sortAscLabel}
-						</MenuItem>
-						<MenuItem
-							icon={<ArrowSortDown20Regular />}
-							disabled={!onSortChange}
-							onClick={() => sortFromMenu("descending")}
-						>
-							{sortDescLabel}
-						</MenuItem>
+						{withReason(
+							<MenuItem
+								icon={<ArrowSortUp20Regular />}
+								disabled={!onSortChange || !!headerMenuSortReason}
+								onClick={() => sortFromMenu("ascending")}
+							>
+								{sortAscLabel}
+							</MenuItem>,
+							headerMenuSortReason,
+							"after",
+						)}
+						{withReason(
+							<MenuItem
+								icon={<ArrowSortDown20Regular />}
+								disabled={!onSortChange || !!headerMenuSortReason}
+								onClick={() => sortFromMenu("descending")}
+							>
+								{sortDescLabel}
+							</MenuItem>,
+							headerMenuSortReason,
+							"after",
+						)}
 						<MenuDivider />
 						{headerMenuTarget && "reason" in headerMenuTarget ? (
 							<Tooltip

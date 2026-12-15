@@ -5,6 +5,36 @@
 import type { FetchNode, EntityNode, LinkEntityNode, NodeId, FilterNode, OrderNode } from "./nodes";
 
 /**
+ * What a root order's or condition's `entityname` names, as Dataverse resolves it: a link-entity's
+ * alias first, then the root entity's name, then a link-entity's name. Verified live (2026-11-26,
+ * #401): in a self-join (an unaliased link-entity with the root entity's name, such as account to
+ * account through parentaccountid), a root order with entityname = the root's name sorts the root.
+ *
+ * `links` are the link-entities the caller lets entityname name. By name, the first one that has it,
+ * or none when `uniqueName` is set and more than one has it. Undefined when nothing matches.
+ */
+export function resolveEntityname(
+	fetch: FetchNode,
+	links: readonly LinkEntityNode[],
+	entityname: string,
+	uniqueName = false,
+): EntityNode | LinkEntityNode | undefined {
+	const aliased = links.find((l) => l.alias === entityname);
+	if (aliased) return aliased;
+	if (entityname === fetch.entity.name) return fetch.entity;
+	const named = links.filter((l) => l.name === entityname);
+	return uniqueName && named.length > 1 ? undefined : named[0];
+}
+
+/**
+ * A self-join link-entity (#401): no alias, and the root entity's name. entityname can't name it,
+ * because the root's name means the root entity (resolveEntityname).
+ */
+export function isUnaliasedSelfJoin(fetch: FetchNode, link: LinkEntityNode): boolean {
+	return !link.alias && link.name === fetch.entity.name;
+}
+
+/**
  * Information about a link-entity that can be referenced in entityname attribute
  */
 export interface LinkEntityReference {
@@ -423,16 +453,16 @@ export function findOrdersUsingAlias(
 	alias: string,
 ): OrderNode[] {
 	if (!fetchNode?.entity || !alias) return [];
-	const inScope = container.orders.filter(
-		(o) => o.alias === alias && (container.type === "link-entity" || !o.entityname),
-	);
-	if (container.type === "link-entity") {
-		const names = new Set([container.alias, container.name].filter(Boolean));
-		inScope.push(
-			...fetchNode.entity.orders.filter(
-				(o) => o.alias === alias && o.entityname && names.has(o.entityname),
-			),
-		);
-	}
-	return inScope;
+	// entityname as Dataverse resolves it: the root's name is the root, even in a self-join (#401)
+	const links = collectAllLinkEntities(fetchNode);
+	const names = (o: OrderNode) =>
+		o.entityname ? resolveEntityname(fetchNode, links, o.entityname) : fetchNode.entity;
+	if (container.type === "entity")
+		return container.orders.filter((o) => o.alias === alias && names(o) === container);
+	return [
+		...container.orders.filter((o) => o.alias === alias),
+		...fetchNode.entity.orders.filter(
+			(o) => o.alias === alias && !!o.entityname && names(o) === container,
+		),
+	];
 }

@@ -558,6 +558,33 @@ describe("sorting by a column", () => {
 		]);
 	});
 
+	// #401: entityname with the root's name means the root entity, so Shift+click on an unaliased
+	// self-join's column says why instead of sorting the root (owner decision 2026-12-14)
+	const SELF_JOIN = (alias = "") =>
+		"<fetch><entity name='account'><attribute name='name'/>" +
+		`<link-entity name='account' from='accountid' to='parentaccountid' link-type='outer'${alias}>` +
+		"<attribute name='name'/></link-entity></entity></fetch>";
+
+	it("asks for an alias to sort by an unaliased self-join's column (#401)", async () => {
+		await fresh();
+		await load(SELF_JOIN());
+		await sort("account1.name", "descending", true);
+		expect(orders()).toEqual([]);
+		expect(toasts()).toEqual([
+			expect.stringMatching(
+				/^Can't sort by this column\. Give this link-entity an alias to sort by its columns/,
+			),
+		]);
+	});
+
+	it("sorts by an aliased self-join's column through its alias (#401)", async () => {
+		await fresh();
+		await load(SELF_JOIN(" alias='p'"));
+		await sort("p.name", "descending");
+		expect(orders()).toEqual([{ attribute: "name", entityname: "p", descending: true }]);
+		expect(toasts()).toEqual([]);
+	});
+
 	it("sorts a column with no metadata", async () => {
 		await fresh({ attributeMetadata: new Map() });
 		await load("<fetch><entity name='account'><attribute name='categories'/></entity></fetch>");

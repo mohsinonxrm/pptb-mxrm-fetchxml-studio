@@ -146,6 +146,15 @@ const ADVICE_CASES: Case[] = [
 		"Sort by the root entity's attributes",
 	],
 	[
+		"root order with entityname = an aliased self-join's alias (#401)",
+		ACC(
+			`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer" alias="p"><attribute name="name" /></link-entity><order entityname="p" attribute="name" />`,
+		),
+		"order",
+		"entityname",
+		"slower",
+	],
+	[
 		"root order with entityname = link name",
 		ACC(
 			`${CONTACT(`<attribute name="fullname" />`, "")}<order entityname="contact" attribute="fullname" />`,
@@ -216,6 +225,16 @@ const NO_ADVICE_CASES: Case[] = [
 	[
 		"root order with entityname = root entity",
 		ACC(`<order entityname="account" attribute="name" />`),
+		"order",
+		"entityname",
+		"",
+	],
+	[
+		// Self-join (#401, verified live): the root's name is the root entity, not the link-entity
+		"root order with entityname = root entity, an unaliased self-join joined",
+		ACC(
+			`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer"><attribute name="name" /></link-entity><order entityname="account" attribute="name" />`,
+		),
 		"order",
 		"entityname",
 		"",

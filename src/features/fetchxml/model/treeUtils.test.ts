@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+	collectAllLinkEntities,
 	findLinkAliasReferences,
 	findLinkEntityParent,
+	findOrdersUsingAlias,
 	findParentEntityForNode,
 	getQueryEntities,
 	isPlaceholderLinkEntity,
+	isUnaliasedSelfJoin,
+	resolveEntityname,
 } from "./treeUtils";
 import { parseFetchXml } from "./fetchxmlParser";
 
@@ -194,5 +198,71 @@ describe("findLinkAliasReferences", () => {
 		expect(findLinkAliasReferences(fetch, acct.id, "other")).toEqual([]);
 		expect(findLinkAliasReferences(fetch, acct.id, "contact")).toEqual([]);
 		expect(findLinkAliasReferences(fetch, acct.id, "")).toEqual([]);
+	});
+});
+
+/**
+ * entityname as Dataverse resolves it (#401, verified live 2026-11-26): an alias, then the root
+ * entity's name, then a link-entity's name.
+ */
+describe("resolveEntityname (#401)", () => {
+	const PARENT = (alias = "") =>
+		`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer"${alias} />`;
+	const CONTACT = (alias = "") =>
+		`<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer"${alias} />`;
+	const tree = (inner: string) =>
+		parseFetchXml(`<fetch><entity name="account">${inner}</entity></fetch>`).fetchNode!;
+	/** "root", the link-entity's position among the root's link-entities, or undefined */
+	const resolve = (inner: string, entityname: string, unique = false) => {
+		const fetch = tree(inner);
+		const target = resolveEntityname(fetch, collectAllLinkEntities(fetch), entityname, unique);
+		if (!target) return undefined;
+		return target === fetch.entity ? "root" : fetch.entity.links.findIndex((l) => l === target);
+	};
+
+	it("the root's name is the root entity, even in a self-join", () => {
+		expect(resolve(PARENT(), "account")).toBe("root");
+	});
+	it("an alias comes first, even the root's name", () => {
+		expect(resolve(PARENT(` alias="account"`), "account")).toBe(0);
+	});
+	it("an aliased self-join by its alias", () => {
+		expect(resolve(PARENT(` alias="p"`), "p")).toBe(0);
+	});
+	it("another link-entity by its name, unchanged", () => {
+		expect(resolve(`${PARENT()}${CONTACT()}`, "contact")).toBe(1);
+	});
+	it("by name, the first one, or none when unique names are asked for", () => {
+		const inner = `${CONTACT()}${CONTACT()}`;
+		expect(resolve(inner, "contact")).toBe(0);
+		expect(resolve(inner, "contact", true)).toBeUndefined();
+	});
+	it("nothing for a name no entity has", () => {
+		expect(resolve(PARENT(), "nope")).toBeUndefined();
+	});
+	it("isUnaliasedSelfJoin: no alias and the root's name", () => {
+		const fetch = tree(`${PARENT()}${PARENT(` alias="p"`)}${CONTACT()}`);
+		expect(fetch.entity.links.map((l) => isUnaliasedSelfJoin(fetch, l))).toEqual([
+			true,
+			false,
+			false,
+		]);
+	});
+});
+
+describe("findOrdersUsingAlias: self-join (#401)", () => {
+	const fetch = parseFetchXml(
+		`<fetch aggregate="true"><entity name="account"><attribute name="name" alias="g" groupby="true" />` +
+			`<order entityname="account" alias="g" />` +
+			`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer"><attribute name="name" alias="g" groupby="true" /></link-entity>` +
+			`</entity></fetch>`,
+	).fetchNode!;
+	it("a root order with the root's name uses the root's alias", () => {
+		expect(findOrdersUsingAlias(fetch, fetch.entity, "g").map((o) => o.id)).toEqual([
+			fetch.entity.orders[0].id,
+		]);
+	});
+	it("not the unaliased self-join's", () => {
+		expect(findOrdersUsingAlias(fetch, fetch.entity.links[0], "g")).toEqual([]);
 	});
 });

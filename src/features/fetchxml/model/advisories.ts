@@ -14,6 +14,7 @@ import {
 	type RuleFinding,
 } from "./fetchxmlRules";
 import { adviseQueryMetadata, type AdvisorContext, type AdvisorMetadata } from "./queryAdvisor";
+import { resolveEntityname } from "./treeUtils";
 import type {
 	ConditionNode,
 	EntityNode,
@@ -216,7 +217,8 @@ export function nodeLocations(fetch: FetchNode): Map<NodeId, string> {
 
 /**
  * The entity each node's attribute belongs to: its entity / link-entity, or for a condition or a
- * root order with entityname, the link-entity that names (by alias, else by a unique name).
+ * root order with entityname, the link-entity that names (by alias, else by a unique name). The root
+ * entity's name is the root, even in a self-join (resolveEntityname, #401).
  */
 export function nodeEntities(fetch: FetchNode): Map<NodeId, AdvisoryEntity> {
 	const map = new Map<NodeId, AdvisoryEntity>();
@@ -243,13 +245,9 @@ export function nodeEntities(fetch: FetchNode): Map<NodeId, AdvisoryEntity> {
 	});
 	const root = entityOf(fetch.entity, true);
 	const byEntityname = (key: string | undefined, fallback: AdvisoryEntity): AdvisoryEntity => {
-		if (!key || key === fetch.entity.name) return fallback;
-		const named =
-			links.find((l) => l.alias === key) ??
-			(links.filter((l) => l.name === key).length === 1
-				? links.find((l) => l.name === key)
-				: undefined);
-		return named ? entityOf(named, false) : fallback;
+		if (!key) return fallback;
+		const named = resolveEntityname(fetch, links, key, true);
+		return named?.type === "link-entity" ? entityOf(named, false) : fallback;
 	};
 	map.set(fetch.id, root);
 	const visit = (c: Container, isRoot: boolean) => {

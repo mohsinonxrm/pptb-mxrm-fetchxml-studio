@@ -18,7 +18,7 @@ import type {
 	LinkEntityNode,
 	OrderNode,
 } from "./nodes";
-import { findOrdersUsingAlias } from "./treeUtils";
+import { findOrdersUsingAlias, isUnaliasedSelfJoin, resolveEntityname } from "./treeUtils";
 import { getOrderMetadataIssue, type AttributeTypeInfo } from "./attributeCapabilities";
 
 export interface QueryColumn {
@@ -106,14 +106,12 @@ export interface RemoveColumnsPlan {
 }
 
 /**
- * The joined link-entity a root `entityname` points at: the one with that alias, else none when it's the
- * root entity's name, else the one with that name. Verified live (2026-11-26, #401): in a self-join, a
- * root order with entityname = the root's name sorts the root entity, not the same-named link-entity.
+ * The joined link-entity a root `entityname` points at, or none when it names the root entity
+ * (resolveEntityname: an alias, then the root's name, then a link-entity's name; #401).
  */
 function linkByEntityname(fetch: FetchNode, links: LinkEntityNode[], entityname: string) {
-	const aliased = links.find((l) => l.alias === entityname);
-	if (aliased || entityname === fetch.entity.name) return aliased;
-	return links.find((l) => l.name === entityname);
+	const target = resolveEntityname(fetch, links, entityname);
+	return target?.type === "link-entity" ? target : undefined;
 }
 
 /**
@@ -239,6 +237,24 @@ export function planRemoveColumns(fetch: FetchNode, keys: readonly string[]): Re
 
 export type SortSpec = Pick<OrderNode, "attribute" | "alias" | "entityname">;
 
+/** Why a header sort is off for a self-join link-entity's column (#401, owner decision 2026-12-14) */
+export const SELF_JOIN_SORT_REASON = "Give this link-entity an alias to sort by its columns";
+
+/**
+ * Why a column can't be sorted from its header, whatever its type: it belongs to an unaliased
+ * link-entity with the root entity's name (a self-join, such as account to account through
+ * parentaccountid). entityname with that name means the root entity, so Dataverse would sort the
+ * root's attribute instead (verified live 2026-11-26, #401). Owner decision (2026-12-14): ask for an
+ * alias. Undefined for every other column.
+ */
+export function selfJoinSortReason(fetch: FetchNode, key: string): string | undefined {
+	const column = resolveColumn(fetch, key);
+	if (!column || column.isRoot) return undefined;
+	return isUnaliasedSelfJoin(fetch, column.container as LinkEntityNode)
+		? SELF_JOIN_SORT_REASON
+		: undefined;
+}
+
 /** Where a header-click sort goes: the root entity's orders, or inside a link-entity. */
 export interface SortPlan {
 	spec: SortSpec;
@@ -252,6 +268,8 @@ export interface SortPlan {
  *   fails outside aggregate queries, 0x80041103).
  * - A link-entity column is sorted from the root entity with entityname = the link-entity's alias, or
  *   its name when that's unique; otherwise the order goes inside the link-entity.
+ * - An unaliased link-entity with the root entity's name (a self-join) asks for an alias first
+ *   (selfJoinSortReason, #401).
  * - Attribute types Dataverse can't sort by aren't sortable (attributeCapabilities, verified matrix).
  */
 export function planSortByColumn(
@@ -261,6 +279,8 @@ export function planSortByColumn(
 ): SortPlan | { reason: string } {
 	const column = resolveColumn(fetch, key);
 	if (!column) return { reason: "This column isn't an attribute of the query." };
+	const selfJoin = selfJoinSortReason(fetch, key);
+	if (selfJoin) return { reason: selfJoin };
 	const typeIssue = getOrderMetadataIssue(typeInfo);
 	if (typeIssue) return { reason: typeIssue };
 	const aggregate = fetch.options.aggregate === true;
@@ -302,10 +322,10 @@ export function sortedColumns(fetch: FetchNode): Map<string, "ascending" | "desc
 			if (matches && !result.has(column.key)) result.set(column.key, direction);
 		}
 	};
+	// entityname as Dataverse resolves it: in a self-join, the root's name is the root entity (#401)
 	for (const order of fetch.entity.orders) {
 		const target = order.entityname
-			? (links.find((l) => l.alias === order.entityname) ??
-				links.find((l) => l.name === order.entityname))
+			? resolveEntityname(fetch, links, order.entityname)
 			: fetch.entity;
 		if (target) mark(order, target);
 	}
