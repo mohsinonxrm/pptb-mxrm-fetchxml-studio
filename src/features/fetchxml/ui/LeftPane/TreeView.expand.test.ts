@@ -3,15 +3,17 @@
  * query with new node ids, and its root entity used to stay collapsed. It opens as on a fresh launch;
  * a root the user collapsed stays collapsed while they edit (the ids don't change).
  */
-import { act, createElement } from "react";
+import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { TreeView } from "./TreeView";
+import { TreeView, type TreeViewControl } from "./TreeView";
 import { parseFetchXml } from "../../model/fetchxmlParser";
 import type { FetchNode, NodeId } from "../../model/nodes";
 
 let root: Root;
+/** The tree toolbar's handle on the tree (#283) */
+const control = createRef<TreeViewControl>();
 let container: HTMLDivElement;
 
 beforeEach(() => {
@@ -46,6 +48,7 @@ const show = (fetchQuery: FetchNode, selectedNodeId: NodeId | null = null) =>
 					onAddLinkEntity: () => {},
 					onRemoveNode: () => {},
 					onUpdateAttributes: () => {},
+					controlRef: control,
 				}),
 			),
 		);
@@ -143,5 +146,53 @@ describe("the tree's root after a query replaces the open one (#375)", () => {
 		};
 		await show(edited);
 		expect(expanded(first.entity.id)).toBe("false");
+	});
+});
+
+describe("Expand all and Collapse all with the remembered roots (#283, #375)", () => {
+	const run = (command: "expandAll" | "collapseAll") =>
+		act(async () => control.current?.[command]());
+
+	it("Collapse all keeps the query open and its root showing, closed, also when the query comes back", async () => {
+		const account = parse(ACCOUNT);
+		await show(account);
+		await run("collapseAll");
+		expect(expanded(account.id)).toBe("true");
+		expect(expanded(account.entity.id)).toBe("false");
+		// Change entity, then Undo: the query row isn't remembered as closed; its root is
+		await show(parse(CONTACT));
+		await show(account);
+		expect(expanded(account.id)).toBe("true");
+		expect(expanded(account.entity.id)).toBe("false");
+		// A reveal (the same selection again) doesn't close anything either
+		await show(account, account.entity.id);
+		expect(expanded(account.id)).toBe("true");
+	});
+
+	it("Expand all forgets this query's closed rows, so a query row closed by hand opens when it comes back", async () => {
+		const account = parse(ACCOUNT);
+		await show(account);
+		await collapse(account.id);
+		expect(expanded(account.id)).toBe("false");
+		await run("expandAll");
+		expect(expanded(account.id)).toBe("true");
+		expect(expanded(account.entity.id)).toBe("true");
+		expect(expanded(account.entity.filters[0].id)).toBe("true");
+		await show(parse(CONTACT));
+		await show(account);
+		expect(expanded(account.id)).toBe("true");
+		expect(expanded(account.entity.id)).toBe("true");
+	});
+
+	it("Expand all keeps what's remembered of another query", async () => {
+		const account = parse(ACCOUNT);
+		await show(account);
+		await collapse(account.entity.id);
+		const contact = parse(CONTACT);
+		await show(contact);
+		await run("expandAll");
+		// Undo back to the account query: its root stays as the user left it
+		await show(account);
+		expect(expanded(account.entity.id)).toBe("false");
 	});
 });

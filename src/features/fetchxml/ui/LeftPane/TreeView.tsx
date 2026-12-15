@@ -4,15 +4,16 @@
  */
 
 import {
-	Fragment,
 	useState,
 	useEffect,
 	useLayoutEffect,
 	useCallback,
 	useMemo,
 	useRef,
+	useImperativeHandle,
 	type ReactElement,
 	type ReactNode,
+	type Ref,
 } from "react";
 import {
 	Badge,
@@ -39,17 +40,7 @@ import {
 	type PositioningVirtualElement,
 	type TreeOpenChangeData,
 } from "@fluentui/react-components";
-import {
-	ColumnTriple20Regular,
-	CheckboxChecked20Regular,
-	TextAdd20Regular,
-	Filter20Regular,
-	ArrowSort20Regular,
-	MathSymbols20Regular,
-	TableLink20Regular,
-	Add20Regular,
-	Delete20Regular,
-} from "@fluentui/react-icons";
+import { Add20Regular, Delete20Regular } from "@fluentui/react-icons";
 import type {
 	FetchNode,
 	EntityNode,
@@ -61,11 +52,11 @@ import type {
 	LinkEntityNode,
 	NodeId,
 } from "../../model/nodes";
-import { NON_RETURNING_LINK_TYPES, validateQueryRules } from "../../model/fetchxmlRules";
+import { validateQueryRules } from "../../model/fetchxmlRules";
 import { nodeEntities } from "../../model/advisories";
 import {
-	countDescendants,
 	deleteConfirmationText,
+	deleteTargetOf,
 	displayNameOf,
 	readableAttribute,
 	readableCondition,
@@ -74,11 +65,11 @@ import {
 	readableLink,
 	readableOrder,
 	showsNoAttributesHint,
+	type DeleteTarget,
 	type ReadableLabel,
 } from "../../model/treeLabels";
 import { debugLog, debugWarn } from "../../../../shared/utils/debug";
 import { SelectAttributesDialog } from "../Dialogs/SelectAttributesDialog";
-import { withReason } from "../../../../shared/components/WithReason";
 import { metadataCache } from "../../state/cache";
 import type { AttributeMetadata } from "../../api/pptbClient";
 import {
@@ -93,6 +84,12 @@ import { TreeStatusIcon, type TreeStatusFinding } from "./TreeStatusIcon";
 import { optionSetKey, useConditionOptionSets } from "./useConditionOptionSets";
 import { loadEntityAttributes } from "../../api/dataverseMetadata";
 import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
+import {
+	addItemsFor,
+	renderAddMenuItems,
+	type AddItem,
+	type TreeAddHandlers,
+} from "./treeAddItems";
 
 /** Captions show when the tree is at least this wide (#283, the design's breakpoint) */
 export const CAPTION_MIN_WIDTH = 340;
@@ -230,25 +227,6 @@ type NodeBadge = { text: string; color?: "danger" | "brand" | "informative"; tit
 const badgeList = (...items: (NodeBadge | false | undefined)[]): NodeBadge[] =>
 	items.filter((b): b is NodeBadge => !!b);
 
-/** An item of a row's Add menu (#24) */
-interface AddItem {
-	key: string;
-	label: string;
-	icon: ReactElement;
-	/** Why it can't be added here: the item is shown disabled, with this in its Tooltip (#279) */
-	disabledReason?: string;
-	onClick: () => void;
-}
-
-/** What a delete removes, for the confirmation (#24) */
-interface DeleteTarget {
-	id: NodeId;
-	/** "Delete link-entity contact?" */
-	title: string;
-	/** Items inside the node: 0 deletes without asking */
-	descendants: number;
-}
-
 /** One tree row */
 interface RowSpec {
 	id: NodeId;
@@ -306,6 +284,43 @@ const FUNCTION_TEXT: Record<string, string> = {
 	max: "Max",
 };
 
+/**
+ * What the tree toolbar (#283) asks of the tree: the open state and the row commands live here, so
+ * Expand all, Collapse all, Delete and Change entity… act as the rows do
+ */
+export interface TreeViewControl {
+	/** Opens every branch */
+	expandAll: () => void;
+	/**
+	 * Closes every branch below the query: the query stays open, so its root entity shows, closed
+	 * (owner decision, 2026-12-14)
+	 */
+	collapseAll: () => void;
+	/** Deletes as the row's Delete does: asks first when there are items inside (#24), then focus moves on (#186) */
+	requestDelete: (target: DeleteTarget) => void;
+	/** Select attributes… of an entity or link-entity, as its Add menu does */
+	selectAttributes: (entity: EntityNode | LinkEntityNode) => void;
+	/** Opens the root row's Change entity… (#280), as its own button does */
+	openChangeEntity: () => void;
+}
+
+/** The ids of every node that can hold rows: the query, the entity, filters and link-entities */
+function branchIds(fetch: FetchNode): NodeId[] {
+	const ids: NodeId[] = [fetch.id];
+	const visitFilter = (filter: FilterNode) => {
+		ids.push(filter.id);
+		filter.subfilters.forEach(visitFilter);
+		filter.links?.forEach(visitContainer);
+	};
+	const visitContainer = (container: EntityNode | LinkEntityNode) => {
+		ids.push(container.id);
+		container.filters.forEach(visitFilter);
+		container.links.forEach(visitContainer);
+	};
+	visitContainer(fetch.entity);
+	return ids;
+}
+
 interface TreeViewProps {
 	fetchQuery: FetchNode;
 	/** Fluent Tree size, from the grid and tree density (#228) */
@@ -339,6 +354,13 @@ interface TreeViewProps {
 	consumeRootFocus?: () => false | HTMLElement | null;
 	/** Bumped when consumeRootFocus has something for a tree that didn't change (a cancel) */
 	rootFocusSeq?: number;
+	/** For the tree toolbar (#283), which sits outside the tree */
+	controlRef?: Ref<TreeViewControl>;
+	/**
+	 * Called with true once the tree is on screen, and false when it goes (its error boundary's
+	 * fallback replaced it), so the toolbar's tree commands can say they're unavailable (#283)
+	 */
+	onShownChange?: (shown: boolean) => void;
 }
 
 export function TreeView({
@@ -361,8 +383,19 @@ export function TreeView({
 	renderChangeEntity,
 	consumeRootFocus,
 	rootFocusSeq = 0,
+	controlRef,
+	onShownChange,
 }: TreeViewProps) {
 	const styles = useStyles();
+
+	// On screen, for the tree toolbar (#283). Only mount and unmount count, so the latest callback is
+	// read from a ref.
+	const shownChange = useRef(onShownChange);
+	shownChange.current = onShownChange;
+	useEffect(() => {
+		shownChange.current?.(true);
+		return () => shownChange.current?.(false);
+	}, []);
 
 	// Query-rule errors and warnings per node, the ones the properties panel shows (#90b; #283,
 	// owner decision 3: no info findings)
@@ -698,101 +731,49 @@ export function TreeView({
 		else removeNode(target.id);
 	};
 
-	/** The Add items of an entity or link-entity, in the order of #24 */
-	const entityAddItems = (entity: EntityNode | LinkEntityNode): AddItem[] => {
-		// exists / in / any / not any / all / not all return nothing: attributes and orders fail (0x80041121)
-		const canHaveAttributes =
-			entity.type === "entity" || !NON_RETURNING_LINK_TYPES.has(entity.linkType);
-		// Only one top-level filter per entity / link-entity
-		const hasFilter = entity.filters.length > 0;
-		const noAttributes = canHaveAttributes
-			? undefined
-			: `This ${entity.type === "link-entity" ? `"${entity.linkType}" ` : ""}link returns no attributes, so it can't have attributes or sorts`;
-		const oneFilter = hasFilter
-			? `This ${entity.type === "link-entity" ? "link-entity" : "entity"} already has a filter. Add conditions to it, or add a sub-filter`
-			: undefined;
-		return [
-			{
-				key: "all",
-				label: "All attributes",
-				icon: <ColumnTriple20Regular />,
-				disabledReason: noAttributes,
-				onClick: () => onAddAllAttributes(entity.id),
-			},
-			{
-				key: "select",
-				label: "Select attributes…",
-				icon: <CheckboxChecked20Regular />,
-				disabledReason: noAttributes,
-				onClick: () => void handleOpenSelectAttributes(entity),
-			},
-			{
-				key: "blank",
-				label: "Blank attribute",
-				icon: <TextAdd20Regular />,
-				disabledReason: noAttributes,
-				onClick: () => onAddAttribute(entity.id),
-			},
-			{
-				key: "order",
-				label: "Order by",
-				icon: <ArrowSort20Regular />,
-				disabledReason: noAttributes,
-				onClick: () => onAddOrder(entity.id),
-			},
-			{
-				key: "filter",
-				label: "Filter",
-				icon: <Filter20Regular />,
-				disabledReason: oneFilter,
-				onClick: () => onAddFilter(entity.id),
-			},
-			{
-				key: "link",
-				label: "Link-entity",
-				icon: <TableLink20Regular />,
-				onClick: () => onAddLinkEntity(entity.id),
-			},
-		];
+	// What the Add items do: the rows' and the tree toolbar's (#283)
+	const addHandlers: TreeAddHandlers = {
+		onAddAttribute,
+		onAddAllAttributes,
+		onAddOrder,
+		onAddFilter,
+		onAddSubfilter,
+		onAddCondition,
+		onAddLinkEntity,
+		onSelectAttributes: (entity) => void handleOpenSelectAttributes(entity),
 	};
 
-	const filterAddItems = (filter: FilterNode): AddItem[] => [
-		{
-			key: "condition",
-			label: "Condition",
-			icon: <MathSymbols20Regular />,
-			onClick: () => onAddCondition(filter.id),
+	// The tree toolbar's commands (#283)
+	useImperativeHandle(controlRef, () => ({
+		expandAll: () => {
+			// This query's roots are open now; what's remembered of other queries' roots stays (#375)
+			collapsedByUser.current.delete(fetchQuery.id);
+			collapsedByUser.current.delete(fetchQuery.entity.id);
+			setOpenItems(new Set(branchIds(fetchQuery)));
 		},
-		{
-			key: "subfilter",
-			label: "Sub-filter",
-			icon: <Filter20Regular />,
-			onClick: () => onAddSubfilter(filter.id),
+		collapseAll: () => {
+			// The query stays open and its root entity shows, closed (owner decision, 2026-12-14). Only
+			// what this closes is remembered: this query coming back (Undo, Redo) keeps its root closed
+			// and its query row open (#375).
+			collapsedByUser.current.delete(fetchQuery.id);
+			collapsedByUser.current.add(fetchQuery.entity.id);
+			setOpenItems(new Set([fetchQuery.id]));
 		},
-		{
-			key: "link",
-			label: "Link-entity (any/not any/all)",
-			icon: <TableLink20Regular />,
-			onClick: () => onAddLinkEntity(filter.id),
+		requestDelete,
+		selectAttributes: (entity) => void handleOpenSelectAttributes(entity),
+		openChangeEntity: () => {
+			if (!renderChangeEntity) return;
+			// The root row is inside the query's row: open that first, so the root row and its popover show
+			collapsedByUser.current.delete(fetchQuery.id);
+			setOpenItems((prev) =>
+				prev.has(fetchQuery.id) ? prev : new Set([...prev, fetchQuery.id]),
+			);
+			setEntityPickerOpen(true);
+			requestAnimationFrame(() =>
+				rowElement(fetchQuery.entity.id)?.scrollIntoView({ block: "nearest" }),
+			);
 		},
-	];
-
-	const renderMenuItems = (items: AddItem[]) =>
-		items.map((item) => (
-			<Fragment key={item.key}>
-				{withReason(
-					<MenuItem
-						icon={item.icon}
-						disabled={!!item.disabledReason}
-						onClick={item.onClick}
-					>
-						{item.label}
-					</MenuItem>,
-					item.disabledReason,
-					"after",
-				)}
-			</Fragment>
-		));
+	}));
 
 	/** Opens the row's context menu at a point (right-click, Shift+F10 or the context-menu key) */
 	const openContextMenu = (
@@ -922,7 +903,7 @@ export function TreeView({
 													</MenuTrigger>
 													<MenuPopover onClick={stopRowSelect}>
 														<MenuList>
-															{renderMenuItems(row.addItems)}
+															{renderAddMenuItems(row.addItems)}
 														</MenuList>
 													</MenuPopover>
 												</Menu>
@@ -1032,7 +1013,7 @@ export function TreeView({
 				onOpenChange: setEntityPickerOpen,
 			}),
 			keepActions: entityPickerOpen,
-			addItems: entityAddItems(entity),
+			addItems: addItemsFor(entity, addHandlers),
 			children: containerChildren(entity),
 		});
 	};
@@ -1042,7 +1023,7 @@ export function TreeView({
 			id: node.id,
 			icon: nodeIcon(NODE_ICONS.allAttributes),
 			label: "All attributes",
-			deleteTarget: { id: node.id, title: "Delete all attributes?", descendants: 0 },
+			deleteTarget: deleteTargetOf(node),
 		});
 
 	/** @param entityName - The entity / link-entity the attribute belongs to */
@@ -1067,14 +1048,11 @@ export function TreeView({
 			icon: nodeIcon({ role: "column", icon: attributeIcon(meta) }),
 			...readable(readableAttribute(attr, meta)),
 			badges,
-			deleteTarget: { id: attr.id, title: `Delete attribute ${attr.name}?`, descendants: 0 },
+			deleteTarget: deleteTargetOf(attr),
 		});
 	};
 
 	const renderOrderNode = (order: OrderNode) => {
-		// Aggregate queries sort by alias (#90); show entityname prefix for link-entity orders
-		const target = order.alias ? `${order.alias} (alias)` : (order.attribute ?? "");
-		const displayName = order.entityname ? `${order.entityname}.${target}` : target;
 		return renderRow({
 			id: order.id,
 			icon: nodeIcon(
@@ -1084,7 +1062,7 @@ export function TreeView({
 			...readable(
 				readableOrder(order, metaOf(entities.get(order.id)?.name, order.attribute)),
 			),
-			deleteTarget: { id: order.id, title: `Delete order ${displayName}?`, descendants: 0 },
+			deleteTarget: deleteTargetOf(order),
 		});
 	};
 
@@ -1098,12 +1076,8 @@ export function TreeView({
 				filter.hint === "union" && { text: "Union" },
 				filter.isQuickFindFields && { text: "Quick find" },
 			),
-			addItems: filterAddItems(filter),
-			deleteTarget: {
-				id: filter.id,
-				title: `Delete filter (${filter.conjunction})?`,
-				descendants: countDescendants(filter),
-			},
+			addItems: addItemsFor(filter, addHandlers),
+			deleteTarget: deleteTargetOf(filter),
 			children: [
 				...filter.conditions.map((cond) => renderConditionNode(cond, containerName)),
 				...filter.subfilters.map((subfilter) => renderFilterNode(subfilter, containerName)),
@@ -1126,11 +1100,7 @@ export function TreeView({
 			id: condition.id,
 			icon: nodeIcon(NODE_ICONS.condition),
 			...readable(label),
-			deleteTarget: {
-				id: condition.id,
-				title: `Delete condition ${condition.attribute}?`,
-				descendants: 0,
-			},
+			deleteTarget: deleteTargetOf(condition),
 		});
 	};
 
@@ -1144,12 +1114,8 @@ export function TreeView({
 				readableLink(link, entityDisplayNameOf(link.name), primaryIdOf(parentName)),
 			),
 			hint: showsNoAttributesHint(link) ? "(no attributes)" : undefined,
-			addItems: entityAddItems(link),
-			deleteTarget: {
-				id: link.id,
-				title: `Delete link-entity ${link.alias || link.name}?`,
-				descendants: countDescendants(link),
-			},
+			addItems: addItemsFor(link, addHandlers),
+			deleteTarget: deleteTargetOf(link),
 			children: containerChildren(link),
 		});
 
@@ -1186,7 +1152,7 @@ export function TreeView({
 			>
 				<MenuPopover onClick={stopRowSelect}>
 					<MenuList>
-						{contextMenu.addItems && renderMenuItems(contextMenu.addItems)}
+						{contextMenu.addItems && renderAddMenuItems(contextMenu.addItems)}
 						{contextMenu.addItems && contextMenu.deleteTarget && <MenuDivider />}
 						{contextMenu.deleteTarget && (
 							<MenuItem

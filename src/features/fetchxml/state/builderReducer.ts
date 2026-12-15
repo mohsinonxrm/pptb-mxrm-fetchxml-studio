@@ -216,6 +216,26 @@ function withColumnFilterQuery(
 	};
 }
 
+/**
+ * The selection in a changed query (#283 review): the selected node's copy in the new tree, so what
+ * acts on the selection (Properties, the tree toolbar's Add and Delete) never sees the old copy.
+ * A selected node the change removed is no longer selected, as after a delete; with `toRoot`, the
+ * root entity is selected instead, as after the results grid's column filters.
+ */
+function reselect(
+	state: BuilderState,
+	fetchQuery: FetchNode,
+	toRoot = false,
+): Pick<BuilderState, "selectedNodeId" | "selectedNode"> {
+	const selectedNode = state.selectedNodeId
+		? findNodeById(fetchQuery, state.selectedNodeId)
+		: null;
+	if (selectedNode) return { selectedNodeId: state.selectedNodeId, selectedNode };
+	if (toRoot && state.selectedNodeId)
+		return { selectedNodeId: fetchQuery.entity.id, selectedNode: fetchQuery.entity };
+	return { selectedNodeId: null, selectedNode: null };
+}
+
 // Helper to find node by ID in the tree
 export function findNodeById(node: unknown, targetId: NodeId): SelectedNode {
 	if (!node || typeof node !== "object") return null;
@@ -730,6 +750,8 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			return {
 				...state,
 				fetchQuery: updatedFetchForBulk,
+				// The entity's attributes changed: a selected entity is a new object (#283 review)
+				...reselect(state, updatedFetchForBulk),
 				loadedView: null, // Clear view info - query modified
 				layoutNeedsSync: true, // Attributes changed - layout needs update
 			};
@@ -1090,16 +1112,11 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				};
 			});
 
-			// Update selected node if it's the one we just modified
-			const newSelectedNode =
-				state.selectedNodeId === action.nodeId
-					? findNodeById(updatedFetch, action.nodeId)
-					: state.selectedNode;
-
 			return {
 				...state,
 				fetchQuery: updatedFetch,
-				selectedNode: newSelectedNode,
+				// The selected node, or one that holds the updated node, is a new object (#283 review)
+				...reselect(state, updatedFetch),
 				loadedView: null, // Clear view info - query modified
 				layoutNeedsSync: true, // Layout may need to sync with FetchXML changes
 			};
@@ -1211,7 +1228,10 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			entity = targetId
 				? { ...entity, links: placeInLinks(entity.links) }
 				: { ...entity, orders: isMultiSort ? withOrder(entity.orders) : [newOrder] };
-			return { ...state, fetchQuery: { ...state.fetchQuery, entity } };
+			const sorted = { ...state.fetchQuery, entity };
+			// The entity and link-entities with new orders are new objects (#283 review); a selected
+			// sort the new one replaced leaves the root selected, as the grid's column filters do
+			return { ...state, fetchQuery: sorted, ...reselect(state, sorted, true) };
 		}
 
 		case "SET_RETRIEVE_ALL_RECORDS": {
