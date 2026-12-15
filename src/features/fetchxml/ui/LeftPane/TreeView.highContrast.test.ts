@@ -92,6 +92,8 @@ function forced(element: Element, { hover = false } = {}): Record<string, string
 		if (!matches) continue;
 		for (const name of [...rule.style]) {
 			const priority = rule.style.getPropertyPriority(name);
+			// As the cascade does: a later normal declaration doesn't override an important one
+			if (!priority && out[name]?.endsWith("!important")) continue;
 			out[name] = (
 				rule.style.getPropertyValue(name) + (priority ? ` !${priority}` : "")
 			).toLowerCase();
@@ -139,7 +141,9 @@ describe("the selected tree node in high contrast (#361)", () => {
 		);
 		await show(query, query.entity.links[0].id);
 		const main = selectedLayout().querySelector(".fui-TreeItemLayout__main")!;
-		const hint = [...main.querySelectorAll("span")].find((s) => s.textContent?.trim());
+		const hint = [...main.querySelectorAll("span")].find((s) =>
+			/attribute/i.test(s.textContent ?? ""),
+		);
 		expect(hint?.textContent).toMatch(/attribute/i);
 		const declared = forced(hint!);
 		expect(declared["forced-color-adjust"]).toBe("none");
@@ -162,5 +166,32 @@ describe("the selected tree node in high contrast (#361)", () => {
 			expect(declared.color).toBe("highlighttext");
 			expect(Object.keys(declared).filter((k) => k.startsWith("border"))).toEqual([]);
 		}
+	});
+
+	// rowaggregate without an alias: a rule error on the attribute (#283)
+	const WITH_ERROR = parse(
+		`<fetch><entity name="account"><attribute name="name" rowaggregate="CountChildren" /></entity></fetch>`,
+	);
+	const statusIcon = (id: NodeId) =>
+		document.querySelector<HTMLElement>(
+			`[role="treeitem"][data-fui-tree-item-value="${id}"] > .fui-TreeItemLayout [role="img"]`,
+		)!;
+
+	it("keeps the error icon's shape in the system text colour on a row that isn't selected (#283)", async () => {
+		await show(WITH_ERROR, WITH_ERROR.entity.id);
+		const icon = statusIcon(WITH_ERROR.entity.attributes[0].id);
+		expect(icon.querySelector("svg")).not.toBeNull();
+		expect(forced(icon).color).toBe("canvastext");
+	});
+
+	it("draws the error icon in HighlightText on the selected row, without the backplate (#283)", async () => {
+		const attr = WITH_ERROR.entity.attributes[0].id;
+		await show(WITH_ERROR, attr);
+		const declared = forced(statusIcon(attr));
+		expect(declared["forced-color-adjust"]).toBe("none");
+		expect(declared.color).toBe("highlighttext !important");
+		expect(forced(statusIcon(attr).querySelector("svg")!).color).toBe(
+			"highlighttext !important",
+		);
 	});
 });

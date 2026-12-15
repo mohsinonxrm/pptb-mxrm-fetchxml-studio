@@ -50,7 +50,7 @@ describe("app: running a query", () => {
 			const app = await renderApp({ launch: { fetchXml: accountQuery() } });
 			await app.waitFor(() => !!button("Run", document));
 			expect(treeRow("Fetch query")).toBeTruthy();
-			expect(treeRow("name")).toBeTruthy();
+			expect(treeRow("Account Name")).toBeTruthy();
 			await click(button("Run", document));
 			await app.waitFor(() => /Rows: 5\b/.test(app.status()));
 			expect(

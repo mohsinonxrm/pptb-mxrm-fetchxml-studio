@@ -57,7 +57,7 @@ const dialogTitle = () => openDialog()?.querySelector("h2")?.textContent;
  * should: dismiss it the way a user would
  */
 const ready = async (app: Awaited<ReturnType<typeof renderApp>>) => {
-	await app.waitFor(() => !!treeItem("name"));
+	await app.waitFor(() => !!treeItem("Account Name"));
 	const gotIt = [...document.querySelectorAll<HTMLElement>("button")].find(
 		(b) => b.textContent?.trim() === "Got it",
 	);
@@ -127,7 +127,7 @@ describe("app: keyboard shortcuts", () => {
 			expect(
 				header()?.querySelector('[role="toolbar"][aria-label="Query commands"]'),
 			).toBeTruthy();
-			await act(async () => treeItem("name")?.focus());
+			await act(async () => treeItem("Account Name")?.focus());
 			await press(active(), { key: "F6", ctrlKey: true });
 			// The output's first stop is its selected tab
 			expect(output()?.contains(active())).toBe(true);
@@ -137,7 +137,7 @@ describe("app: keyboard shortcuts", () => {
 			await press(active(), { key: "F6", ctrlKey: true });
 			// Back to where focus was in the builder
 			expect(pane()?.contains(active())).toBe(true);
-			expect(active()).toBe(treeItem("name"));
+			expect(active()).toBe(treeItem("Account Name"));
 			await press(active(), { key: "F6", ctrlKey: true, shiftKey: true });
 			expect(header()?.contains(active())).toBe(true);
 			app.expectClean();
@@ -159,7 +159,7 @@ describe("app: keyboard shortcuts", () => {
 			await click(copy);
 			const toast = () => document.querySelector<HTMLElement>(".fui-Toast");
 			await app.waitFor(() => !!toast());
-			await act(async () => treeItem("name")?.focus());
+			await act(async () => treeItem("Account Name")?.focus());
 			await press(active(), { key: "F2" });
 			// Focus is on the toast's list item, which holds the toast
 			await app.waitFor(() => active()?.getAttribute("role") === "listitem");
@@ -206,7 +206,7 @@ describe("app: keyboard shortcuts", () => {
 			);
 			await click(document.querySelector<HTMLElement>('nav button[aria-label="Query tree"]'));
 			await app.waitFor(() => pane() === null && !!peek());
-			await act(async () => treeItem("name")?.focus());
+			await act(async () => treeItem("Account Name")?.focus());
 			await press(active(), { key: "F6", ctrlKey: true });
 			expect(output()?.contains(active())).toBe(true);
 			await app.waitFor(() => !peek());
@@ -223,7 +223,7 @@ describe("app: keyboard shortcuts", () => {
 			try {
 				const app = await renderApp({ launch: { fetchXml: QUERY } });
 				await ready(app);
-				await click(treeItem("name"));
+				await click(treeItem("Account Name"));
 				await click(button("Edit properties", document) ?? undefined);
 				const drawer = () =>
 					document.querySelector<HTMLElement>('[role="dialog"][aria-modal="false"]');
