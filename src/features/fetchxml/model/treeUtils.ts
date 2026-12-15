@@ -27,6 +27,27 @@ export function resolveEntityname(
 }
 
 /**
+ * The link-entity an aggregate `<order alias>` with `entityname` takes its alias from: the one with
+ * that alias, else the one with that name, even when it's the root entity's name. Verified live
+ * (2026-12-14, #401): with a self-join, aliased or not, a root `<order alias="pname"
+ * entityname="account">` finds pname on the account link-entity. Undefined when no link-entity has
+ * that alias or name; the alias is then looked up on the root entity.
+ */
+export function aliasOrderLink(
+	links: readonly LinkEntityNode[],
+	entityname: string,
+): LinkEntityNode | undefined {
+	return links.find((l) => l.alias === entityname) ?? links.find((l) => l.name === entityname);
+}
+
+/** The joined link-entities, at any depth, in document order (not link-entities inside filters). */
+export function joinedLinkEntities(fetch: FetchNode): LinkEntityNode[] {
+	const visit = (container: EntityNode | LinkEntityNode): LinkEntityNode[] =>
+		container.links.flatMap((link) => [link, ...visit(link)]);
+	return visit(fetch.entity);
+}
+
+/**
  * A self-join link-entity (#401): no alias, and the root entity's name. entityname can't name it,
  * because the root's name means the root entity (resolveEntityname).
  */
@@ -453,16 +474,22 @@ export function findOrdersUsingAlias(
 	alias: string,
 ): OrderNode[] {
 	if (!fetchNode?.entity || !alias) return [];
-	// entityname as Dataverse resolves it: the root's name is the root, even in a self-join (#401)
-	const links = collectAllLinkEntities(fetchNode);
-	const names = (o: OrderNode) =>
-		o.entityname ? resolveEntityname(fetchNode, links, o.entityname) : fetchNode.entity;
-	if (container.type === "entity")
-		return container.orders.filter((o) => o.alias === alias && names(o) === container);
-	return [
-		...container.orders.filter((o) => o.alias === alias),
-		...fetchNode.entity.orders.filter(
-			(o) => o.alias === alias && !!o.entityname && names(o) === container,
-		),
-	];
+	const inScope = container.orders.filter(
+		(o) =>
+			o.alias === alias &&
+			(container.type === "link-entity" ||
+				!o.entityname ||
+				// The root's name with no joined link-entity of that alias or name: the root's alias (#401)
+				(o.entityname === fetchNode.entity.name &&
+					!aliasOrderLink(joinedLinkEntities(fetchNode), o.entityname))),
+	);
+	if (container.type === "link-entity") {
+		const names = new Set([container.alias, container.name].filter(Boolean));
+		inScope.push(
+			...fetchNode.entity.orders.filter(
+				(o) => o.alias === alias && o.entityname && names.has(o.entityname),
+			),
+		);
+	}
+	return inScope;
 }

@@ -20,7 +20,7 @@ import type {
 } from "./nodes";
 import { operatorRequiresValue, operatorValueShape } from "./operators";
 import { adviseQuery } from "./queryAdvisor";
-import { isUnaliasedSelfJoin, resolveEntityname } from "./treeUtils";
+import { aliasOrderLink } from "./treeUtils";
 
 export type RuleSeverity = "error" | "warning" | "info";
 export type RuleKind = "invalid" | "ignored" | "advice";
@@ -178,17 +178,12 @@ export function valueofScopes(fetch: FetchNode): Map<string, ValueOfScope> {
 /**
  * Attributes an aggregate `<order alias>` can see. Dataverse resolves the alias only within the
  * order's own scope: the entity / link-entity the order is in, or, for an order in the root entity
- * with `entityname`, the entity it names (verified: other aliases fail with 0x8004110a). entityname
- * resolves as Dataverse does: an alias, then the root entity's name, then a link-entity's name (#401).
+ * with `entityname`, that link-entity (verified: other aliases fail with 0x8004110a). Its alias, else
+ * its name, even the root entity's name in a self-join (aliasOrderLink, verified live 2026-12-14, #401).
  */
-function orderAliasScope(
-	fetch: FetchNode,
-	order: OrderNode,
-	scope: Scope,
-	links: LinkEntityNode[],
-): AttributeNode[] {
+function orderAliasScope(order: OrderNode, scope: Scope, links: LinkEntityNode[]): AttributeNode[] {
 	if (scope.isRoot && order.entityname) {
-		const target = resolveEntityname(fetch, links, order.entityname);
+		const target = aliasOrderLink(links, order.entityname);
 		if (target) return target.attributes;
 	}
 	return scope.container.attributes;
@@ -457,12 +452,14 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 	);
 	/** Why an entityname can't be resolved, or undefined when it can (verified live 2026-11-14, #345) */
 	const unknownEntityname = (name: string): string | undefined => {
-		// The root's name while an unaliased link-entity with the same name is joined (a self-join):
-		// verified live (2026-11-26, #401), Dataverse rejects the condition with this message
+		// The root's name while a link-entity with the same name is joined, at any depth, with or without
+		// an alias (a self-join): Dataverse rejects the condition with this message (verified live
+		// 2026-11-26 and 2026-12-14, #401). A same-named link-entity inside a filter doesn't count. A
+		// link-entity whose alias is the root's name is what entityname names (an alias comes first).
 		if (
 			name === fetch.entity.name &&
 			!joinedLinks.some((l) => l.alias === name) &&
-			joinedLinks.some((l) => isUnaliasedSelfJoin(fetch, l))
+			joinedLinks.some((l) => l.name === name)
 		)
 			return `Ambiguous reference (entityname=${name}). At least one of link-entity nodes has the same entity name as the main entity (Dataverse rejects it: 0x80041108).`;
 		// The root entity, a joined link-entity's alias, or the logical name of exactly one joined link-entity
@@ -511,13 +508,14 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 					message: `Ordering by alias '${order.alias}' only works in aggregate queries; use 'attribute' instead (Dataverse rejects it: 0x80041132).`,
 				});
 			} else if (aggregate && order.alias) {
-				const visible = orderAliasScope(fetch, order, scope, links);
+				const visible = orderAliasScope(order, scope, links);
 				if (!visible.some((a) => a.alias === order.alias)) {
-					// The root entity's name names the root, even in a self-join (#401)
+					// The root's name with no link-entity of that alias or name looks on the root (#401)
+					const onRoot =
+						order.entityname === fetch.entity.name &&
+						!aliasOrderLink(links, order.entityname);
 					const where =
-						scope.isRoot &&
-						order.entityname &&
-						resolveEntityname(fetch, links, order.entityname)?.type !== "entity"
+						scope.isRoot && order.entityname && !onRoot
 							? `link-entity '${order.entityname}'`
 							: isLink(scope.container)
 								? `link-entity '${scope.container.alias ?? scope.container.name}'`

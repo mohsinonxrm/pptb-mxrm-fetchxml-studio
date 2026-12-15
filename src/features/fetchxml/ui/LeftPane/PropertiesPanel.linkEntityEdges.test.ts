@@ -77,9 +77,9 @@ describe("placeholder parent whose To attribute was picked first", () => {
 });
 
 describe("entityname = the root entity's name in a self-join", () => {
-	// Root account, one joined account link-entity (alias parent). The rule (fetchxmlRules
-	// unknownEntityname) resolves entityname="account" to the root entity first; the condition
-	// editor's new by-name fallback resolves it to the link-entity instead.
+	// Root account, one joined account link-entity (alias parent). entityname="account" means the
+	// root entity, and Dataverse rejects it on a condition while a same-named link-entity is joined,
+	// aliased or not (verified live 2026-12-14, #401). The condition editor shows it as the root.
 	const xml = `<fetch>
 		<entity name="account">
 			<attribute name="name" />
@@ -88,11 +88,13 @@ describe("entityname = the root entity's name in a self-join", () => {
 		</entity>
 	</fetch>`;
 
-	it("the rule accepts it as the root entity", () => {
+	it("the rule rejects it as ambiguous, with Dataverse's message (#401)", () => {
 		const findings = validateQueryRules(parseFetchXml(xml).fetchNode!).filter(
 			(f) => f.attribute === "entityname",
 		);
-		expect(findings).toEqual([]);
+		expect(findings.map((f) => [f.severity, f.message])).toEqual([
+			["error", expect.stringContaining("Ambiguous reference (entityname=account)")],
+		]);
 	});
 
 	it("the condition editor shows it as the root entity too, as the rule reads it", async () => {

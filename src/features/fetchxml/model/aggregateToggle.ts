@@ -5,7 +5,7 @@
  * for confirmation and applies them as node updates.
  */
 import type { EntityNode, FetchNode, LinkEntityNode, NodeId, OrderNode } from "./nodes";
-import { resolveEntityname } from "./treeUtils";
+import { aliasOrderLink } from "./treeUtils";
 
 export interface AggregateOffChange {
 	element: "fetch" | "attribute" | "order";
@@ -24,19 +24,16 @@ export interface AggregateOffPlan {
 type Container = EntityNode | LinkEntityNode;
 
 /**
- * Attributes an aggregate order alias refers to (same scoping Dataverse uses). entityname resolves
- * as Dataverse does: an alias, then the root entity's name, then a link-entity's name (#401).
+ * Attributes an aggregate order alias refers to (same scoping Dataverse uses): with entityname, the
+ * link-entity of that alias, else of that name, even the root's name in a self-join (aliasOrderLink).
  */
 function aliasScope(
-	fetch: FetchNode,
 	order: OrderNode,
 	container: Container,
 	isRoot: boolean,
 	links: LinkEntityNode[],
 ): Container {
-	if (isRoot && order.entityname) {
-		return resolveEntityname(fetch, links, order.entityname) ?? container;
-	}
+	if (isRoot && order.entityname) return aliasOrderLink(links, order.entityname) ?? container;
 	return container;
 }
 
@@ -83,7 +80,7 @@ export function planAggregateOff(fetch: FetchNode): AggregateOffPlan {
 	for (const { container, isRoot } of containers) {
 		for (const order of container.orders) {
 			if (!order.alias) continue;
-			const source = aliasScope(fetch, order, container, isRoot, links).attributes.find(
+			const source = aliasScope(order, container, isRoot, links).attributes.find(
 				(a) => a.alias === order.alias,
 			);
 			if (source?.groupby) {

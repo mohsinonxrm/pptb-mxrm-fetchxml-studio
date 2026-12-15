@@ -247,11 +247,7 @@ describe("app: the results grid", () => {
 					item,
 					"Give this link-entity an alias to sort by its columns",
 				);
-			// Filter by… isn't changed
-			const filter = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-				(i) => i.textContent?.startsWith("Filter by"),
-			);
-			expect(filter?.getAttribute("aria-disabled")).not.toBe("true");
+			// Filter by… on this column isn't checked here: what it should do is #440 (owner decision pending)
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,

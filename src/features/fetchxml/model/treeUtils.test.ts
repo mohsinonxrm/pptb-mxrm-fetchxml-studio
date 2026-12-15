@@ -250,19 +250,48 @@ describe("resolveEntityname (#401)", () => {
 	});
 });
 
-describe("findOrdersUsingAlias: self-join (#401)", () => {
-	const fetch = parseFetchXml(
-		`<fetch aggregate="true"><entity name="account"><attribute name="name" alias="g" groupby="true" />` +
-			`<order entityname="account" alias="g" />` +
-			`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer"><attribute name="name" alias="g" groupby="true" /></link-entity>` +
-			`</entity></fetch>`,
-	).fetchNode!;
-	it("a root order with the root's name uses the root's alias", () => {
-		expect(findOrdersUsingAlias(fetch, fetch.entity, "g").map((o) => o.id)).toEqual([
-			fetch.entity.orders[0].id,
-		]);
+describe("findOrdersUsingAlias: entityname (#401)", () => {
+	const ids = (orders: { id: string }[]) => orders.map((o) => o.id);
+	it("a root order with the root's name takes its alias from the self-join (verified live)", () => {
+		const fetch = parseFetchXml(
+			`<fetch aggregate="true"><entity name="account"><attribute name="name" alias="g" groupby="true" />` +
+				`<order entityname="account" alias="g" />` +
+				`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer"><attribute name="name" alias="g" groupby="true" /></link-entity>` +
+				`</entity></fetch>`,
+		).fetchNode!;
+		expect(ids(findOrdersUsingAlias(fetch, fetch.entity.links[0], "g"))).toEqual(
+			ids(fetch.entity.orders),
+		);
+		expect(findOrdersUsingAlias(fetch, fetch.entity, "g")).toEqual([]);
 	});
-	it("not the unaliased self-join's", () => {
-		expect(findOrdersUsingAlias(fetch, fetch.entity.links[0], "g")).toEqual([]);
+	it("a root order with the root's name and no same-named link-entity uses the root's alias", () => {
+		const fetch = parseFetchXml(
+			`<fetch aggregate="true"><entity name="account"><attribute name="name" alias="g" groupby="true" />` +
+				`<order entityname="account" alias="g" /></entity></fetch>`,
+		).fetchNode!;
+		expect(ids(findOrdersUsingAlias(fetch, fetch.entity, "g"))).toEqual(
+			ids(fetch.entity.orders),
+		);
+	});
+	it("a same-named any link-entity in a filter doesn't hide the joined one", () => {
+		const fetch = parseFetchXml(
+			`<fetch aggregate="true"><entity name="contact"><attribute name="contactid" alias="n" aggregate="count" />` +
+				`<filter><link-entity name="account" from="primarycontactid" to="contactid" link-type="any" /></filter>` +
+				`<link-entity name="account" from="accountid" to="parentcustomerid" link-type="outer"><attribute name="name" alias="an" groupby="true" /></link-entity>` +
+				`<order entityname="account" alias="an" /></entity></fetch>`,
+		).fetchNode!;
+		expect(ids(findOrdersUsingAlias(fetch, fetch.entity.links[0], "an"))).toEqual(
+			ids(fetch.entity.orders),
+		);
+	});
+	it("two joined link-entities with the same name both see a root order with that name", () => {
+		const fetch = parseFetchXml(
+			`<fetch aggregate="true"><entity name="contact"><attribute name="contactid" alias="n" aggregate="count" />` +
+				`<link-entity name="account" from="accountid" to="parentcustomerid" link-type="outer"><attribute name="name" alias="an" groupby="true" /></link-entity>` +
+				`<link-entity name="account" from="primarycontactid" to="contactid" link-type="outer"><attribute name="name" alias="an" groupby="true" /></link-entity>` +
+				`<order entityname="account" alias="an" /></entity></fetch>`,
+		).fetchNode!;
+		for (const link of fetch.entity.links)
+			expect(ids(findOrdersUsingAlias(fetch, link, "an"))).toEqual(ids(fetch.entity.orders));
 	});
 });

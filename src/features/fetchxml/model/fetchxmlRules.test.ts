@@ -927,53 +927,83 @@ describe("entityname on conditions and orders (#345, verified live 2026-11-14)",
 });
 
 /**
- * Self-join (#401, verified live 2026-11-26): an unaliased link-entity with the root entity's name.
- * entityname with the root's name means the root entity: an order sorts the root, and a condition is
- * rejected as ambiguous.
+ * Self-join (#401): a joined link-entity with the root entity's name. Verified live (2026-11-26 and
+ * 2026-12-14): a root condition with entityname = the root's name is rejected whenever such a
+ * link-entity is joined, at any depth, aliased or not; a same-named link-entity inside a filter
+ * doesn't count. A root attribute order with the root's name sorts the root, and an aggregate root
+ * order finds its alias on the same-named link-entity.
  */
 describe("self-join: entityname with the root entity's name (#401)", () => {
 	const ACCOUNT = (inner: string, fetchAttrs = "") =>
 		`<fetch${fetchAttrs}><entity name="account"><attribute name="name" />${inner}</entity></fetch>`;
 	const PARENT = (alias = "", inner = `<attribute name="name" />`) =>
 		`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer"${alias}>${inner}</link-entity>`;
+	const CONTACT = (inner: string) =>
+		`<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="c">${inner}</link-entity>`;
 	const COND = (entityname: string) =>
 		`<filter><condition entityname="${entityname}" attribute="name" operator="not-null" /></filter>`;
 	const invalid = (xml: string) =>
 		validateQueryRules(parseFetchXml(xml).fetchNode!).filter((f) => f.kind === "invalid");
+	const AMBIGUOUS =
+		"Ambiguous reference (entityname=account). At least one of link-entity nodes has the same entity name as the main entity (Dataverse rejects it: 0x80041108).";
 
-	it("rejects a condition with the root's name, with Dataverse's message (0x80041108)", () => {
-		const findings = invalid(ACCOUNT(`${COND("account")}${PARENT()}`));
-		expect(findings).toHaveLength(1);
-		expect(findings[0]).toMatchObject({
-			element: "condition",
-			attribute: "entityname",
-			severity: "error",
-			message:
-				"Ambiguous reference (entityname=account). At least one of link-entity nodes has the same entity name as the main entity (Dataverse rejects it: 0x80041108).",
-		});
-	});
-	it("rejects it when the self-join is nested in another link-entity", () => {
-		const nested = `<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="c">${PARENT()}</link-entity>`;
-		expect(invalid(ACCOUNT(`${COND("account")}${nested}`)).map((f) => f.message)).toEqual([
-			expect.stringContaining("Ambiguous reference (entityname=account)"),
-		]);
-	});
+	it.each([
+		["an unaliased self-join", ACCOUNT(`${COND("account")}${PARENT()}`)],
+		["an aliased self-join", ACCOUNT(`${COND("account")}${PARENT(` alias="p"`)}`)],
+		[
+			"an unaliased self-join nested in another link-entity",
+			ACCOUNT(`${COND("account")}${CONTACT(PARENT())}`),
+		],
+		[
+			"an aliased self-join nested in another link-entity",
+			ACCOUNT(`${COND("account")}${CONTACT(PARENT(` alias="a2"`))}`),
+		],
+	])(
+		"rejects a condition with the root's name with %s, with Dataverse's message (0x80041108)",
+		(_, xml) => {
+			const findings = invalid(xml);
+			expect(findings).toHaveLength(1);
+			expect(findings[0]).toMatchObject({
+				element: "condition",
+				attribute: "entityname",
+				severity: "error",
+				message: AMBIGUOUS,
+			});
+		},
+	);
 	it.each([
 		[
-			"a condition with the root's name, the self-join aliased",
-			ACCOUNT(`${COND("account")}${PARENT(` alias="p"`)}`),
+			"a condition with the root's name, the same-named link-entity only inside a filter",
+			ACCOUNT(
+				`<filter><condition entityname="account" attribute="name" operator="not-null" /><link-entity name="account" from="parentaccountid" to="accountid" link-type="any" /></filter>`,
+			),
+		],
+		["a condition with the root's name, no same-named link-entity", ACCOUNT(COND("account"))],
+		// An alias comes first: entityname names the link-entity with that alias
+		[
+			"a condition with the root's name when a link-entity's alias is the root's name",
+			ACCOUNT(`${COND("account")}${CONTACT("").replace(`alias="c"`, `alias="account"`)}`),
+		],
+		[
+			"a condition with the root's name when the self-join's alias is the root's name",
+			ACCOUNT(`${COND("account")}${PARENT(` alias="account"`)}`),
+		],
+		[
+			"a condition with the root's name when another link-entity's alias is the root's name, a self-join joined",
+			ACCOUNT(
+				`${COND("account")}${PARENT()}${CONTACT("").replace(`alias="c"`, `alias="account"`)}`,
+			),
 		],
 		["a condition with the self-join's alias", ACCOUNT(`${COND("p")}${PARENT(` alias="p"`)}`)],
 		[
 			"a root order with the root's name (it sorts the root)",
 			ACCOUNT(`${PARENT()}<order attribute="name" entityname="account" />`),
 		],
-		["a condition with the root's name, no self-join", ACCOUNT(COND("account"))],
 	])("accepts %s", (_, xml) => {
 		expect(invalid(xml)).toEqual([]);
 	});
 
-	describe("an aggregate order's alias is looked up on the root entity", () => {
+	describe("an aggregate root order with the root's name finds its alias on the self-join", () => {
 		const AGG = (link: string, order: string) =>
 			ACCOUNT(
 				`<attribute name="accountid" alias="n" aggregate="count" />${link}${order}`,
@@ -982,16 +1012,31 @@ describe("self-join: entityname with the root entity's name (#401)", () => {
 				`<attribute name="name" />`,
 				`<attribute name="name" alias="g" groupby="true" />`,
 			);
-		const LINK = PARENT("", `<attribute name="name" alias="pg" groupby="true" />`);
-		it("accepts the root's alias", () => {
-			expect(invalid(AGG(LINK, `<order alias="g" entityname="account" />`))).toEqual([]);
+		const LINK = (alias = "") =>
+			PARENT(alias, `<attribute name="name" alias="pname" groupby="true" />`);
+		it.each([
+			["unaliased", LINK()],
+			["aliased", LINK(` alias="p"`)],
+		])("accepts the self-join's alias (%s, verified live)", (_, link) => {
+			expect(invalid(AGG(link, `<order alias="pname" entityname="account" />`))).toEqual([]);
 		});
-		it("rejects the self-join's alias, on the root entity", () => {
+		it("rejects the root's alias, on link-entity 'account'", () => {
 			expect(
-				invalid(AGG(LINK, `<order alias="pg" entityname="account" />`)).map(
+				invalid(AGG(LINK(), `<order alias="g" entityname="account" />`)).map(
 					(f) => f.message,
 				),
-			).toEqual([expect.stringContaining("Alias 'pg' isn't defined on the root entity")]);
+			).toEqual([
+				expect.stringContaining("Alias 'g' isn't defined on link-entity 'account'"),
+			]);
+		});
+		it("without a same-named link-entity, looks on the root entity", () => {
+			const other = `<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer" alias="c"><attribute name="fullname" alias="cn" groupby="true" /></link-entity>`;
+			expect(invalid(AGG(other, `<order alias="g" entityname="account" />`))).toEqual([]);
+			expect(
+				invalid(AGG(other, `<order alias="cn" entityname="account" />`)).map(
+					(f) => f.message,
+				),
+			).toEqual([expect.stringContaining("Alias 'cn' isn't defined on the root entity")]);
 		});
 	});
 });

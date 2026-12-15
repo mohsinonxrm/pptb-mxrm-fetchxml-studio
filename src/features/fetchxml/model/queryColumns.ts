@@ -18,7 +18,12 @@ import type {
 	LinkEntityNode,
 	OrderNode,
 } from "./nodes";
-import { findOrdersUsingAlias, isUnaliasedSelfJoin, resolveEntityname } from "./treeUtils";
+import {
+	aliasOrderLink,
+	findOrdersUsingAlias,
+	isUnaliasedSelfJoin,
+	resolveEntityname,
+} from "./treeUtils";
 import { getOrderMetadataIssue, type AttributeTypeInfo } from "./attributeCapabilities";
 
 export interface QueryColumn {
@@ -291,8 +296,11 @@ export function planSortByColumn(
 		: { attribute: column.attribute.name };
 	if (column.isRoot) return { spec };
 	const link = column.container as LinkEntityNode;
-	const sameName = collectQueryColumnsLinks(fetch).filter((l) => l.name === link.name).length;
-	const target = link.alias ?? (sameName === 1 ? link.name : undefined);
+	// Its name only when entityname with that name names it: no other link-entity has that alias or
+	// name (resolveEntityname, an alias first)
+	const byName =
+		resolveEntityname(fetch, collectQueryColumnsLinks(fetch), link.name, true) === link;
+	const target = link.alias ?? (byName ? link.name : undefined);
 	return target ? { spec: { ...spec, entityname: target } } : { spec, insideLink: link };
 }
 
@@ -322,11 +330,16 @@ export function sortedColumns(fetch: FetchNode): Map<string, "ascending" | "desc
 			if (matches && !result.has(column.key)) result.set(column.key, direction);
 		}
 	};
-	// entityname as Dataverse resolves it: in a self-join, the root's name is the root entity (#401)
+	// entityname as Dataverse resolves it (#401, verified live): an attribute order with the root's name
+	// sorts the root, even in a self-join; an aggregate order's alias is looked up on the link-entity
+	// of that alias or name (aliasOrderLink)
 	for (const order of fetch.entity.orders) {
-		const target = order.entityname
-			? resolveEntityname(fetch, links, order.entityname)
-			: fetch.entity;
+		const target = !order.entityname
+			? fetch.entity
+			: order.alias
+				? (aliasOrderLink(links, order.entityname) ??
+					(order.entityname === fetch.entity.name ? fetch.entity : undefined))
+				: resolveEntityname(fetch, links, order.entityname);
 		if (target) mark(order, target);
 	}
 	for (const link of links) for (const order of link.orders) mark(order, link);

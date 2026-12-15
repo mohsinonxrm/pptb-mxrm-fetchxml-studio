@@ -103,8 +103,13 @@ export function ConditionEditor({
 	// Which attribute's metadata has been read (found or not), so loading is told apart from failing
 	const [attributeReadFor, setAttributeReadFor] = useState<string | null>(null);
 
+	// Joined link-entities entityname can name. Not an unaliased one with the root entity's name (a
+	// self-join): the root's name means the root, and Dataverse rejects it on a condition (#401)
 	const linkEntityReferences = useMemo(
-		() => collectLinkEntityReferences(fetchQuery),
+		() =>
+			collectLinkEntityReferences(fetchQuery).filter(
+				(r) => r.alias || r.entityName !== fetchQuery.entity.name,
+			),
 		[fetchQuery],
 	);
 	// entityname applies to conditions in the root entity's filters (filters on link-entity, after the join)
@@ -113,14 +118,17 @@ export function ConditionEditor({
 		[fetchQuery, node.id],
 	);
 	// The alias, or the logical name of exactly one joined link-entity (both verified live, #345).
-	// The root entity's own name means the root, as the entityname rule reads it.
+	// An alias comes first; then the root entity's own name means the root (#401).
 	const byName =
 		node.entityname === fetchQuery.entity.name
 			? []
 			: linkEntityReferences.filter((r) => r.entityName === node.entityname);
 	const entityTarget = node.entityname
-		? (linkEntityReferences.find((r) => r.identifier === node.entityname) ??
-			(byName.length === 1 ? byName[0] : undefined))
+		? (linkEntityReferences.find((r) => r.alias === node.entityname) ??
+			(node.entityname === fetchQuery.entity.name
+				? undefined
+				: (linkEntityReferences.find((r) => r.identifier === node.entityname) ??
+					(byName.length === 1 ? byName[0] : undefined))))
 		: undefined;
 	const effectiveEntityName =
 		isInRootFilter && entityTarget ? entityTarget.entityName : entityName;
