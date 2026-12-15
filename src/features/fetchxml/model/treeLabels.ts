@@ -1,10 +1,20 @@
 /**
  * Labels and counts for the query tree (#24, #25): link-entity labels that name the lookup, the
- * "(no attributes)" hint, and how many items a delete also removes.
+ * "(no attributes)" hint, and how many items a delete also removes. Readable labels (#283): each
+ * row reads as words ("Status equals Active"), with its logical form as a quieter caption.
  */
 
-import type { EntityNode, FilterNode, LinkEntityNode } from "./nodes";
+import type {
+	AttributeNode,
+	ConditionNode,
+	EntityNode,
+	FilterNode,
+	LinkEntityNode,
+	OrderNode,
+} from "./nodes";
+import type { AttributeMetadata } from "../api/pptbClient";
 import { NON_RETURNING_LINK_TYPES } from "./fetchxmlRules";
+import { ALL_OPERATORS } from "./operators";
 
 /**
  * The lookup a link-entity joins on (#25): the parent's `to` attribute for many-to-one, the related
@@ -73,4 +83,262 @@ export function deleteConfirmationText(descendants: number): string {
 	return descendants === 1
 		? "This also deletes the item inside it."
 		: `This also deletes the ${descendants} items inside it.`;
+}
+
+// ============ READABLE LABELS (#283) ============
+
+/**
+ * A tree row's text (#283): what the row reads, and the logical form shown after it, quieter, when
+ * the pane is wide enough. No caption when the label already is the logical form (metadata not
+ * loaded yet, or no display name).
+ */
+export interface ReadableLabel {
+	label: string;
+	caption?: string;
+	/** The full value(s) the label cut short (a lookup's GUID, owner decision 2), for a tooltip */
+	fullValue?: string;
+}
+
+/** The attribute metadata a label reads: the display name, the type and the choices */
+export type LabelAttribute = Partial<
+	Pick<AttributeMetadata, "DisplayName" | "AttributeType" | "AttributeTypeName" | "OptionSet">
+>;
+
+/** An attribute's or entity's display name; undefined when it has none */
+export const displayNameOf = (meta: Pick<LabelAttribute, "DisplayName"> | undefined) =>
+	meta?.DisplayName?.UserLocalizedLabel?.Label?.trim() || undefined;
+
+/** The root entity (#280): its display name, with the logical name as caption */
+export function readableEntity(logicalName: string, displayName?: string): ReadableLabel {
+	return displayName && displayName !== logicalName
+		? { label: displayName, caption: logicalName }
+		: { label: logicalName };
+}
+
+/** An attribute: its display name ("Account Name (as n)"), with the logical name as caption */
+export function readableAttribute(
+	attr: Pick<AttributeNode, "name" | "alias">,
+	meta?: LabelAttribute,
+): ReadableLabel {
+	const as = attr.alias ? ` (as ${attr.alias})` : "";
+	const display = attr.name ? displayNameOf(meta) : undefined;
+	if (!display || display === attr.name) return { label: `${attr.name}${as}` };
+	return { label: `${display}${as}`, caption: attr.name };
+}
+
+/**
+ * An order: "Sort: Account Name ascending", with the logical name as caption. An aggregate query
+ * sorts by alias: "Sort: total descending". A root order on a link-entity's attribute keeps its
+ * entityname: "Sort: pc.Full Name ascending".
+ */
+export function readableOrder(
+	order: Pick<OrderNode, "attribute" | "alias" | "descending" | "entityname">,
+	meta?: LabelAttribute,
+): ReadableLabel {
+	const direction = order.descending ? "descending" : "ascending";
+	const prefix = order.entityname ? `${order.entityname}.` : "";
+	if (order.alias) return { label: `Sort: ${prefix}${order.alias} ${direction}` };
+	if (!order.attribute) return { label: `Sort: (no attribute) ${direction}` };
+	const logical = `${prefix}${order.attribute}`;
+	const display = displayNameOf(meta);
+	if (!display || display === order.attribute) return { label: `Sort: ${logical} ${direction}` };
+	return { label: `Sort: ${prefix}${display} ${direction}`, caption: logical };
+}
+
+/** A filter: "All of these (and)" or "Any of these (or)", with "filter" as caption */
+export function readableFilter(filter: Pick<FilterNode, "conjunction">): ReadableLabel {
+	return {
+		label: filter.conjunction === "or" ? "Any of these (or)" : "All of these (and)",
+		caption: "filter",
+	};
+}
+
+/** The join words of a link type: inner join and outer join; the others as written */
+const JOIN_WORDS: Partial<Record<LinkEntityNode["linkType"], string>> = {
+	inner: "inner join",
+	outer: "outer join",
+};
+
+/**
+ * A link-entity: "Contact (pc) · outer join", the linked entity's display name, its alias and the
+ * join. The caption is linkEntityLabel's ("pc (outer)", "contact via primarycontactid (inner)").
+ */
+export function readableLink(
+	link: Pick<LinkEntityNode, "name" | "alias" | "from" | "to" | "linkType" | "relationshipType">,
+	displayName: string | undefined,
+	parentPrimaryId?: string,
+): ReadableLabel {
+	const logical = linkEntityLabel(link, parentPrimaryId);
+	if (!displayName) return { label: logical };
+	const alias = link.alias ? ` (${link.alias})` : "";
+	const join = JOIN_WORDS[link.linkType] ?? link.linkType;
+	return { label: `${displayName}${alias} · ${join}`, caption: logical };
+}
+
+/** A value as written, avoiding scientific notation for numbers */
+export function formatLogicalValue(val: unknown): string {
+	if (typeof val === "number") {
+		if (Math.abs(val) < 1e-10 && val !== 0) {
+			// Very small numbers - use high precision
+			return val.toFixed(20).replace(/\.?0+$/, "");
+		} else if (Number.isInteger(val)) {
+			// Integer - no decimal point needed
+			return val.toString();
+		} else {
+			// Decimal - preserve precision but remove trailing zeros
+			return val.toFixed(10).replace(/\.?0+$/, "");
+		}
+	}
+	if (Array.isArray(val)) {
+		// Format array values (for between, in, etc.)
+		return val.map((v) => formatLogicalValue(v)).join(", ");
+	}
+	return String(val);
+}
+
+const hasValue = (value: ConditionNode["value"]) =>
+	value !== undefined && value !== null && value !== "";
+
+/**
+ * A condition in logical names, as the tree showed it before #283: "revenue gt = 1000000",
+ * "revenue gt → creditlimit". Mid-edit a condition can have no attribute or operator yet (picking
+ * an attribute clears the operator): it says so instead of printing "undefined" (1.4.3).
+ */
+export function conditionLogicalText(
+	condition: Pick<ConditionNode, "attribute" | "operator" | "value" | "valueof">,
+): string {
+	const requiresValue =
+		ALL_OPERATORS.find((op) => op.value === condition.operator)?.requiresValue ?? true;
+	const text = `${condition.attribute || "(no attribute)"} ${condition.operator || "(no operator)"}`;
+	if (requiresValue && condition.valueof) return `${text} → ${condition.valueof}`;
+	if (requiresValue && hasValue(condition.value))
+		return `${text} = ${formatLogicalValue(condition.value)}`;
+	return text;
+}
+
+/** What a condition label needs besides the condition (#283) */
+export interface ConditionLabelContext {
+	/** The condition attribute's metadata; undefined while it loads. OptionSet for choice labels. */
+	attribute?: LabelAttribute;
+	/** For valueof: the other attribute's display name */
+	valueofDisplayName?: string;
+	/** For numbers; the user's locale when omitted */
+	locale?: string;
+}
+
+const NUMBER_TYPES = new Set(["Integer", "BigInt", "Decimal", "Double", "Money"]);
+const CHOICE_TYPES = new Set(["Picklist", "State", "Status"]);
+const LOOKUP_TYPES = new Set(["Lookup", "Customer", "Owner"]);
+const GUID = /^\{?([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i;
+
+/** The operator's words in a sentence: "Does not equal" → "does not equal", "In (list)" → "in" */
+function operatorWords(operator: string): { words: string; requiresValue: boolean } {
+	const op = ALL_OPERATORS.find((o) => o.value === operator);
+	if (!op) return { words: operator, requiresValue: true };
+	const label = op.label.replace(/\s*\([^)]*\)$/, "");
+	return {
+		words: label.charAt(0).toLowerCase() + label.slice(1),
+		requiresValue: op.requiresValue,
+	};
+}
+
+/** A number as the user's locale writes it, keeping the decimals as written; undefined if not one */
+function localeNumber(text: string, locale?: string): string | undefined {
+	const trimmed = text.trim();
+	if (/^[+-]?\d+$/.test(trimmed)) return new Intl.NumberFormat(locale).format(BigInt(trimmed));
+	const decimal = /^[+-]?\d*\.(\d+)$/.exec(trimmed);
+	if (!decimal) return undefined;
+	const digits = Math.min(decimal[1].length, 20);
+	return new Intl.NumberFormat(locale, {
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits,
+	}).format(Number(trimmed));
+}
+
+/**
+ * One value in words: a choice's option label, a two-option column's label, a lookup's record name
+ * (uiname, else the GUID's first 8 characters: owner decision 2), a number in the user's locale.
+ */
+function valueWords(
+	value: string | number | boolean,
+	condition: Pick<ConditionNode, "value" | "valueAttributes" | "extraAttributes">,
+	ctx: ConditionLabelContext,
+): { text: string; shortened?: boolean } {
+	const raw = typeof value === "string" ? value : formatLogicalValue(value);
+	const meta = ctx.attribute;
+	const type = meta?.AttributeType ?? "";
+	const optionLabel = (option?: { Label?: { UserLocalizedLabel?: { Label?: string } } }) =>
+		option?.Label?.UserLocalizedLabel?.Label || undefined;
+	const isMultiSelect = meta?.AttributeTypeName?.Value === "MultiSelectPicklistType";
+	if (CHOICE_TYPES.has(type) || isMultiSelect) {
+		const option = meta?.OptionSet?.Options?.find((o) => String(o.Value) === raw.trim());
+		return { text: optionLabel(option) ?? raw };
+	}
+	if (type === "Boolean") {
+		const truthy = ["1", "true"].includes(raw.trim().toLowerCase());
+		const falsy = ["0", "false"].includes(raw.trim().toLowerCase());
+		const option = truthy
+			? meta?.OptionSet?.TrueOption
+			: falsy
+				? meta?.OptionSet?.FalseOption
+				: undefined;
+		return { text: optionLabel(option) ?? raw };
+	}
+	if (LOOKUP_TYPES.has(type)) {
+		// Saved views write the record's name as uiname: on each <value>, or on the condition
+		const uiname = Array.isArray(condition.value)
+			? condition.valueAttributes?.[raw]?.uiname
+			: (condition.extraAttributes?.uiname ?? condition.valueAttributes?.[raw]?.uiname);
+		if (uiname) return { text: uiname };
+		const guid = GUID.exec(raw.trim());
+		if (guid) return { text: `${guid[1]}…`, shortened: true };
+		return { text: raw };
+	}
+	if (NUMBER_TYPES.has(type)) return { text: localeNumber(raw, ctx.locale) ?? raw };
+	return { text: raw };
+}
+
+/**
+ * A condition in words (#283): "Status equals Active", "Annual Revenue is greater than 1,000,000",
+ * "Created On last 3 days", "Status contains data". The attribute's display name, the operator's
+ * words (the model-driven app's, #231) and the value: option labels, numbers in the user's locale,
+ * a lookup's record name, "between 1 and 5", lists joined with ", ", valueof as the other
+ * attribute's display name. The caption is the logical text. Without the attribute's display name
+ * (metadata loading), or without an attribute or operator, the logical text is the label.
+ */
+export function readableCondition(
+	condition: Pick<
+		ConditionNode,
+		"attribute" | "operator" | "value" | "valueof" | "valueAttributes" | "extraAttributes"
+	>,
+	ctx: ConditionLabelContext = {},
+): ReadableLabel {
+	const logical = conditionLogicalText(condition);
+	const display = displayNameOf(ctx.attribute);
+	if (!condition.attribute || !condition.operator || !display) return { label: logical };
+	const { words, requiresValue } = operatorWords(condition.operator);
+	const subject = `${display} ${words}`;
+	if (!requiresValue) return { label: subject, caption: logical };
+	if (condition.valueof)
+		return {
+			label: `${subject} ${ctx.valueofDisplayName ?? condition.valueof}`,
+			caption: logical,
+		};
+	if (!hasValue(condition.value)) return { label: subject, caption: logical };
+	const values = Array.isArray(condition.value) ? condition.value : [condition.value!];
+	const parts = values.map((v) => valueWords(v, condition, ctx));
+	const op = ALL_OPERATORS.find((o) => o.value === condition.operator);
+	// between / not-between: "between 1 and 5"
+	const range = op?.requiresTwoValues && op.valueType === "number" && parts.length === 2;
+	const text = range
+		? `${parts[0].text} and ${parts[1].text}`
+		: parts.map((p) => p.text).join(", ");
+	// "Last x days" with 3: "last 3 days"
+	const label = /\bx\b/.test(words)
+		? `${display} ${words.replace(/\bx\b/, text)}`
+		: `${subject} ${text}`;
+	const fullValue = parts.some((p) => p.shortened)
+		? values.map((v) => formatLogicalValue(v)).join(", ")
+		: undefined;
+	return { label, caption: logical, ...(fullValue && { fullValue }) };
 }
