@@ -421,3 +421,32 @@ describe("TreeToolbar: while the tree couldn't be shown (#283)", () => {
 		expect(all?.getAttribute("aria-disabled")).not.toBe("true");
 	});
 });
+
+describe("TreeToolbar: no Fluent warnings (#283 PPTB check)", () => {
+	it("opening Add, More and Add inside More doesn't warn about MenuList and Menu props", async () => {
+		const warn = vi.spyOn(console, "warn");
+		try {
+			const widths = stubOverflowWidths({ container: 1000 });
+			await show({ tree: treeWith(FILTER), canUndo: true, undoLabel: "Delete filter" });
+			// Add, then More (a click on the trigger again closes each)
+			await click(addButton());
+			expect(menus()).toHaveLength(1);
+			await click(addButton());
+			await click(more());
+			expect(textsOf(menus()[0])).toContain("Expand all");
+			await click(more());
+			expect(menus()).toEqual([]);
+			// Add inside More
+			await widths.resize({ container: 16 + 40 });
+			await click(more());
+			await click(itemsOf(menus()[0])[0]);
+			expect(textsOf(menus()[1])).toContain("Condition");
+			const menuWarnings = warn.mock.calls.filter((args) =>
+				String(args[0]).includes("both MenuList and Menu props"),
+			);
+			expect(menuWarnings).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+});
