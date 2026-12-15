@@ -49,7 +49,7 @@ import { isViewDirty } from "../features/fetchxml/model/viewDirty";
 import { isT2TSupported } from "../features/fetchxml/api/invocation";
 import { useLaunchContext } from "../shared/hooks/useLaunchContext";
 import { useSendToTools } from "../shared/hooks/useSendToTools";
-import { TreeView } from "../features/fetchxml/ui/LeftPane/TreeView";
+import { TreeView, type TreeViewControl } from "../features/fetchxml/ui/LeftPane/TreeView";
 import { TreeToolbar } from "../features/fetchxml/ui/LeftPane/TreeToolbar";
 import { AnnouncerProvider, SilentAnnouncements } from "../shared/feedback/Announcer";
 import { useAnnouncer } from "../shared/feedback/useAnnouncer";
@@ -254,6 +254,8 @@ function AppContent({
 	const railPropertiesRef = useRef<HTMLButtonElement>(null);
 	const paneRef = useRef<HTMLElement>(null);
 	const treeRegionRef = useRef<HTMLDivElement>(null);
+	// The tree's commands, for the tree toolbar above it (#283)
+	const treeControl = useRef<TreeViewControl>(null);
 	const peekPropertiesRef = useRef<HTMLDivElement>(null);
 	const pendingFocus = useRef<"collapse" | "expand" | "peek" | null>(null);
 	const railButton = (part: PeekPart) =>
@@ -615,6 +617,29 @@ function AppContent({
 				redoLabel={redoLabel}
 				onUndo={undoRedo.undo}
 				onRedo={undoRedo.redo}
+				// Add, Delete and More (#283): on the selected node, as its row's commands do
+				tree={
+					builder.fetchQuery
+						? {
+								selectedNode: builder.selectedNode,
+								addHandlers: {
+									onAddAttribute: builder.addAttribute,
+									onAddAllAttributes: builder.addAllAttributes,
+									onAddOrder: builder.addOrder,
+									onAddFilter: builder.addFilter,
+									onAddSubfilter: builder.addSubfilter,
+									onAddCondition: builder.addCondition,
+									onAddLinkEntity: builder.addLinkEntity,
+									onSelectAttributes: (entity) =>
+										treeControl.current?.selectAttributes(entity),
+								},
+								onDelete: (target) => treeControl.current?.requestDelete(target),
+								onExpandAll: () => treeControl.current?.expandAll(),
+								onCollapseAll: () => treeControl.current?.collapseAll(),
+								onChangeEntity: () => treeControl.current?.openChangeEntity(),
+							}
+						: undefined
+				}
 			/>
 			<TreeNoticeBar notice={treeNotice.notice} onDismiss={treeNotice.dismiss} />
 			{builder.fetchQuery ? (
@@ -649,6 +674,7 @@ function AppContent({
 						)}
 						consumeRootFocus={changeEntity.consumeRootFocus}
 						rootFocusSeq={changeEntity.rootFocusSeq}
+						controlRef={treeControl}
 					/>
 				</PaneErrorBoundary>
 			) : (

@@ -3,6 +3,7 @@ import {
 	conditionLogicalText,
 	countDescendants,
 	deleteConfirmationText,
+	deleteTargetOf,
 	linkEntityLabel,
 	linkEntityLookup,
 	readableAttribute,
@@ -622,5 +623,52 @@ describe("readableCondition review fixes (#283)", () => {
 				en(meta("State")),
 			).label,
 		).toBe("Status does not equal Active");
+	});
+});
+
+describe("deleteTargetOf (#24, #283)", () => {
+	const fetch = parseFetchXml(`<fetch aggregate="true">
+	<entity name="account">
+		<attribute name="name" alias="n" groupby="true" />
+		<order alias="n" />
+		<filter type="or">
+			<condition attribute="statecode" operator="eq" value="0" />
+			<condition attribute="name" operator="like" value="a%" />
+		</filter>
+		<link-entity name="contact" from="contactid" to="primarycontactid" alias="pc">
+			<all-attributes />
+			<order attribute="fullname" />
+		</link-entity>
+	</entity>
+</fetch>`).fetchNode!;
+	const { entity } = fetch;
+	const [filter] = entity.filters;
+	const [contact] = entity.links;
+
+	it("names what the row's Delete removes, and how many items inside it", () => {
+		expect(deleteTargetOf(entity.attributes[0])).toEqual({
+			id: entity.attributes[0].id,
+			title: "Delete attribute name?",
+			descendants: 0,
+		});
+		expect(deleteTargetOf(entity.orders[0])?.title).toBe("Delete order n (alias)?");
+		expect(deleteTargetOf(filter)).toEqual({
+			id: filter.id,
+			title: "Delete filter (or)?",
+			descendants: 2,
+		});
+		expect(deleteTargetOf(filter.conditions[0])?.title).toBe("Delete condition statecode?");
+		expect(deleteTargetOf(contact)).toEqual({
+			id: contact.id,
+			title: "Delete link-entity pc?",
+			descendants: 2,
+		});
+		expect(deleteTargetOf(contact.allAttributes!)?.title).toBe("Delete all attributes?");
+		expect(deleteTargetOf(contact.orders[0])?.title).toBe("Delete order fullname?");
+	});
+
+	it("has nothing for the query and the root entity, which can't be deleted", () => {
+		expect(deleteTargetOf(fetch)).toBeUndefined();
+		expect(deleteTargetOf(entity)).toBeUndefined();
 	});
 });

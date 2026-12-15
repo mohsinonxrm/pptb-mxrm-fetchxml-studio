@@ -5,11 +5,14 @@
  */
 
 import type {
+	AllAttributesNode,
 	AttributeNode,
 	ConditionNode,
 	EntityNode,
+	FetchNode,
 	FilterNode,
 	LinkEntityNode,
+	NodeId,
 	OrderNode,
 } from "./nodes";
 import type { AttributeMetadata } from "../api/pptbClient";
@@ -83,6 +86,62 @@ export function deleteConfirmationText(descendants: number): string {
 	return descendants === 1
 		? "This also deletes the item inside it."
 		: `This also deletes the ${descendants} items inside it.`;
+}
+
+/** Any node the tree shows as a row */
+export type TreeRowNode =
+	| FetchNode
+	| EntityNode
+	| AllAttributesNode
+	| AttributeNode
+	| OrderNode
+	| FilterNode
+	| ConditionNode
+	| LinkEntityNode;
+
+/** What a delete removes, for the confirmation (#24) */
+export interface DeleteTarget {
+	id: NodeId;
+	/** "Delete link-entity contact?" */
+	title: string;
+	/** Items inside the node: 0 deletes without asking */
+	descendants: number;
+}
+
+/**
+ * What deleting a node removes (#24): the row's Delete, the context menu, the Delete key and the
+ * tree toolbar's Delete (#283) all use it. Undefined for the query and the root entity, which can't
+ * be deleted (New query and Change entity… replace them).
+ */
+export function deleteTargetOf(node: TreeRowNode): DeleteTarget | undefined {
+	switch (node.type) {
+		case "all-attributes":
+			return { id: node.id, title: "Delete all attributes?", descendants: 0 };
+		case "attribute":
+			return { id: node.id, title: `Delete attribute ${node.name}?`, descendants: 0 };
+		case "order": {
+			// Aggregate queries sort by alias (#90); the entityname prefix for link-entity orders
+			const target = node.alias ? `${node.alias} (alias)` : (node.attribute ?? "");
+			const name = node.entityname ? `${node.entityname}.${target}` : target;
+			return { id: node.id, title: `Delete order ${name}?`, descendants: 0 };
+		}
+		case "filter":
+			return {
+				id: node.id,
+				title: `Delete filter (${node.conjunction})?`,
+				descendants: countDescendants(node),
+			};
+		case "condition":
+			return { id: node.id, title: `Delete condition ${node.attribute}?`, descendants: 0 };
+		case "link-entity":
+			return {
+				id: node.id,
+				title: `Delete link-entity ${node.alias || node.name}?`,
+				descendants: countDescendants(node),
+			};
+		default:
+			return undefined;
+	}
 }
 
 // ============ READABLE LABELS (#283) ============
