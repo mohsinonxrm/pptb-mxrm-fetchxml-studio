@@ -1,11 +1,13 @@
 /**
- * The builder pane's command beside the scope chip (#234): shown while access is being checked and
+ * The builder pane's command beside the scope chip (#234, #281, #280): shown while access is being checked and
  * after, and the same element throughout, so focus on it (Collapse, Pin) survives the check.
  */
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, flush, installHost, removeHost, render } from "../../../../shared/testing/ui";
-import { EntitySelector } from "./EntitySelector";
+import { ScopeBar } from "./ScopeBar";
+import { EntityScopeProvider } from "../../state/EntityScopeProvider";
+import { FirstRunPicker } from "../LeftPane/FirstRunPicker";
 
 const access = vi.hoisted(() => ({
 	current: { accessSummary: null as unknown, loading: true, noAccessMode: false, error: null },
@@ -19,16 +21,21 @@ afterEach(() => {
 	removeHost();
 });
 
+// The pane's top (#281, #280): the scope bar inside the entity scope provider
 const selector = () =>
-	createElement(EntitySelector, {
-		selectedEntity: null,
-		onEntityChange: () => {},
-		entityScopeMode: "all",
-		onEntityScopeModeChange: () => {},
-		advancedFindOnly: false,
-		onAdvancedFindOnlyChange: () => {},
-		headerAction: createElement("button", { type: "button", id: "pane-action" }, "Pane action"),
-	});
+	createElement(
+		EntityScopeProvider,
+		{
+			entityScopeMode: "all",
+			onEntityScopeModeChange: () => {},
+			advancedFindOnly: false,
+			onAdvancedFindOnlyChange: () => {},
+			changeEntity: () => {},
+		},
+		createElement(ScopeBar, {
+			action: createElement("button", { type: "button", id: "pane-action" }, "Pane action"),
+		}),
+	);
 
 describe("the scope header's pane command", () => {
 	it("is there while access is checked, and keeps focus once it has been", async () => {
@@ -85,15 +92,19 @@ describe("the Entity picker's hint (#279)", () => {
 			noAccessMode: false,
 			error: null,
 		};
+		// The first-run picker at the top of the tree (#280)
 		await render(
-			createElement(EntitySelector, {
-				selectedEntity: null,
-				onEntityChange: () => {},
-				entityScopeMode: "publisher-solution",
-				onEntityScopeModeChange: () => {},
-				advancedFindOnly: false,
-				onAdvancedFindOnlyChange: () => {},
-			}),
+			createElement(
+				EntityScopeProvider,
+				{
+					entityScopeMode: "publisher-solution",
+					onEntityScopeModeChange: () => {},
+					advancedFindOnly: false,
+					onAdvancedFindOnlyChange: () => {},
+					changeEntity: () => {},
+				},
+				createElement(FirstRunPicker),
+			),
 		);
 		await flush(5);
 		const combo = document.querySelector('[role="combobox"]');

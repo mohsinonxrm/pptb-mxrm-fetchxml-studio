@@ -1,7 +1,7 @@
 /**
  * Per-connection memo for Dataverse calls that don't change during a session (#71): WhoAmI and
  * privilege checks. Concurrent callers share one in-flight request, so startup sends each call
- * once instead of once per component (AppShell, EntitySelector, the record actions, Save view).
+ * once instead of once per component (AppShell, the entity scope provider, the record actions, Save view).
  *
  * The answers belong to the connected user and environment: call resetDataverseSessionCache()
  * when the active connection changes (or is removed), so the next call asks Dataverse again.

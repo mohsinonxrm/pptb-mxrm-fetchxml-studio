@@ -1082,7 +1082,7 @@ async function retrieveUserPrivilege(userId: string, privilegeName: string): Pro
 
 /**
  * Check if user has a specific privilege using RetrieveUserPrivilegeByPrivilegeName. Memoized per
- * user and privilege for the connection (#71): AppShell, EntitySelector, the record actions and
+ * user and privilege for the connection (#71): AppShell, the entity scope provider, the record actions and
  * Save view asked for the same privileges; resetDataverseSessionCache() clears it.
  */
 export async function checkPrivilegeByName(

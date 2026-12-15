@@ -60,7 +60,7 @@ const baseProps = (over: Partial<ScopeChipProps> = {}): ScopeChipProps => ({
 	...over,
 });
 
-/** The bar with state for the mode, as EntitySelector keeps it */
+/** The bar with state for the mode, as the entity scope provider keeps it */
 function Harness({ initialMode = "all" as EntityScopeMode, tip = false, onTipDismiss = () => {} }) {
 	const [mode, setMode] = useState<EntityScopeMode>(initialMode);
 	return createElement(BuilderPaneBar, {
