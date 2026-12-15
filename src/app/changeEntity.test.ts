@@ -86,6 +86,13 @@ async function changeFromRow(app: AppHarness, name: string) {
 	const change = rootRow()?.querySelector<HTMLElement>('button[aria-label="Change entity…"]');
 	expect(change).toBeTruthy();
 	await click(change);
+	// The popover focuses its picker but doesn't open the list (#280 PPTB check): open it, as
+	// clicking the field does, rather than relying on the focus timing (flaky in CI)
+	const field = () =>
+		document.querySelector<HTMLInputElement>(".fui-PopoverSurface [role=combobox]");
+	await app.waitFor(() => !!field());
+	await click(field());
+	field()?.focus();
 	await app.waitFor(() => !!option(name));
 	await click(option(name));
 	await flush(5);
