@@ -102,11 +102,21 @@ export interface ReadableLabel {
 /** The attribute metadata a label reads: the display name, the type and the choices */
 export type LabelAttribute = Partial<
 	Pick<AttributeMetadata, "DisplayName" | "AttributeType" | "AttributeTypeName" | "OptionSet">
->;
+> & {
+	/** IntegerAttributeMetadata.Format: None, Duration, TimeZone, Language or Locale */
+	Format?: string;
+};
 
 /** An attribute's or entity's display name; undefined when it has none */
 export const displayNameOf = (meta: Pick<LabelAttribute, "DisplayName"> | undefined) =>
 	meta?.DisplayName?.UserLocalizedLabel?.Label?.trim() || undefined;
+
+/** A condition's or order's link-entity, as written: "pc." (#283) */
+const entityPrefix = (entityname: string | undefined) => (entityname ? `${entityname}.` : "");
+
+/** An operator's definition; the deprecated neq works like ne (verified), so it reads like ne */
+const operatorDefinition = (operator: string) =>
+	ALL_OPERATORS.find((o) => o.value === (operator === "neq" ? "ne" : operator));
 
 /** The root entity (#280): its display name, with the logical name as caption */
 export function readableEntity(logicalName: string, displayName?: string): ReadableLabel {
@@ -136,7 +146,7 @@ export function readableOrder(
 	meta?: LabelAttribute,
 ): ReadableLabel {
 	const direction = order.descending ? "descending" : "ascending";
-	const prefix = order.entityname ? `${order.entityname}.` : "";
+	const prefix = entityPrefix(order.entityname);
 	if (order.alias) return { label: `Sort: ${prefix}${order.alias} ${direction}` };
 	if (!order.attribute) return { label: `Sort: (no attribute) ${direction}` };
 	const logical = `${prefix}${order.attribute}`;
@@ -205,11 +215,13 @@ const hasValue = (value: ConditionNode["value"]) =>
  * an attribute clears the operator): it says so instead of printing "undefined" (1.4.3).
  */
 export function conditionLogicalText(
-	condition: Pick<ConditionNode, "attribute" | "operator" | "value" | "valueof">,
+	condition: Pick<ConditionNode, "attribute" | "operator" | "value" | "valueof" | "entityname">,
 ): string {
-	const requiresValue =
-		ALL_OPERATORS.find((op) => op.value === condition.operator)?.requiresValue ?? true;
-	const text = `${condition.attribute || "(no attribute)"} ${condition.operator || "(no operator)"}`;
+	const requiresValue = operatorDefinition(condition.operator)?.requiresValue ?? true;
+	const attribute = condition.attribute
+		? `${entityPrefix(condition.entityname)}${condition.attribute}`
+		: "(no attribute)";
+	const text = `${attribute} ${condition.operator || "(no operator)"}`;
 	if (requiresValue && condition.valueof) return `${text} → ${condition.valueof}`;
 	if (requiresValue && hasValue(condition.value))
 		return `${text} = ${formatLogicalValue(condition.value)}`;
@@ -233,7 +245,7 @@ const GUID = /^\{?([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 /** The operator's words in a sentence: "Does not equal" → "does not equal", "In (list)" → "in" */
 function operatorWords(operator: string): { words: string; requiresValue: boolean } {
-	const op = ALL_OPERATORS.find((o) => o.value === operator);
+	const op = operatorDefinition(operator);
 	if (!op) return { words: operator, requiresValue: true };
 	const label = op.label.replace(/\s*\([^)]*\)$/, "");
 	return {
@@ -249,10 +261,12 @@ function localeNumber(text: string, locale?: string): string | undefined {
 	const decimal = /^[+-]?\d*\.(\d+)$/.exec(trimmed);
 	if (!decimal) return undefined;
 	const digits = Math.min(decimal[1].length, 20);
+	// The string, not Number(): a Money or Decimal value keeps every digit (Intl.NumberFormat
+	// formats a decimal string exactly)
 	return new Intl.NumberFormat(locale, {
 		minimumFractionDigits: digits,
 		maximumFractionDigits: digits,
-	}).format(Number(trimmed));
+	}).format(trimmed as unknown as number);
 }
 
 /**
@@ -261,12 +275,18 @@ function localeNumber(text: string, locale?: string): string | undefined {
  */
 function valueWords(
 	value: string | number | boolean,
-	condition: Pick<ConditionNode, "value" | "valueAttributes" | "extraAttributes">,
+	condition: Pick<ConditionNode, "operator" | "value" | "valueAttributes" | "extraAttributes">,
 	ctx: ConditionLabelContext,
 ): { text: string; shortened?: boolean } {
 	const raw = typeof value === "string" ? value : formatLogicalValue(value);
 	const meta = ctx.attribute;
 	const type = meta?.AttributeType ?? "";
+	const shortGuid = () => {
+		const guid = GUID.exec(raw.trim());
+		return guid ? { text: `${guid[1]}…`, shortened: true } : { text: raw };
+	};
+	// Hierarchy operators take a record's ID: cut short like a lookup's (owner decision 2)
+	if (operatorDefinition(condition.operator)?.hierarchyPrimaryKeyOnly) return shortGuid();
 	const optionLabel = (option?: { Label?: { UserLocalizedLabel?: { Label?: string } } }) =>
 		option?.Label?.UserLocalizedLabel?.Label || undefined;
 	const isMultiSelect = meta?.AttributeTypeName?.Value === "MultiSelectPicklistType";
@@ -290,10 +310,11 @@ function valueWords(
 			? condition.valueAttributes?.[raw]?.uiname
 			: (condition.extraAttributes?.uiname ?? condition.valueAttributes?.[raw]?.uiname);
 		if (uiname) return { text: uiname };
-		const guid = GUID.exec(raw.trim());
-		if (guid) return { text: `${guid[1]}…`, shortened: true };
-		return { text: raw };
+		return shortGuid();
 	}
+	// A whole number column with a format (Language, Time Zone, Duration, Locale) is a code, not a
+	// quantity: 1033 stays 1033. Its Format isn't in the tree's metadata, so only a known None groups.
+	if (type === "Integer" && meta?.Format !== "None") return { text: raw };
 	if (NUMBER_TYPES.has(type)) return { text: localeNumber(raw, ctx.locale) ?? raw };
 	return { text: raw };
 }
@@ -309,13 +330,21 @@ function valueWords(
 export function readableCondition(
 	condition: Pick<
 		ConditionNode,
-		"attribute" | "operator" | "value" | "valueof" | "valueAttributes" | "extraAttributes"
+		| "attribute"
+		| "operator"
+		| "value"
+		| "valueof"
+		| "valueAttributes"
+		| "extraAttributes"
+		| "entityname"
 	>,
 	ctx: ConditionLabelContext = {},
 ): ReadableLabel {
 	const logical = conditionLogicalText(condition);
-	const display = displayNameOf(ctx.attribute);
-	if (!condition.attribute || !condition.operator || !display) return { label: logical };
+	const attributeName = displayNameOf(ctx.attribute);
+	if (!condition.attribute || !condition.operator || !attributeName) return { label: logical };
+	// A link-entity's attribute keeps its entityname, as orders do: "pc.Created On today"
+	const display = `${entityPrefix(condition.entityname)}${attributeName}`;
 	const { words, requiresValue } = operatorWords(condition.operator);
 	const subject = `${display} ${words}`;
 	if (!requiresValue) return { label: subject, caption: logical };
@@ -327,7 +356,7 @@ export function readableCondition(
 	if (!hasValue(condition.value)) return { label: subject, caption: logical };
 	const values = Array.isArray(condition.value) ? condition.value : [condition.value!];
 	const parts = values.map((v) => valueWords(v, condition, ctx));
-	const op = ALL_OPERATORS.find((o) => o.value === condition.operator);
+	const op = operatorDefinition(condition.operator);
 	// between / not-between: "between 1 and 5"
 	const range = op?.requiresTwoValues && op.valueType === "number" && parts.length === 2;
 	const text = range

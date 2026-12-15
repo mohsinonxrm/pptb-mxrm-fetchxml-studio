@@ -21,8 +21,9 @@ const useStyles = makeStyles({
 			color: "CanvasText",
 		},
 	},
-	error: { color: tokens.colorPaletteRedForeground1 },
-	warning: { color: tokens.colorPaletteYellowForeground2 },
+	// Fluent 2 status colours
+	error: { color: tokens.colorStatusDangerForeground1 },
+	warning: { color: tokens.colorStatusWarningForeground3 },
 });
 
 /** "Error: …" / "Warning: …", errors first */

@@ -192,14 +192,28 @@ const useStyles = makeStyles({
 		color: tokens.colorNeutralForeground3,
 		fontSize: tokens.fontSizeBase200,
 	},
-	// The error or warning icon at the row's end (#283), before the badges or the row's commands
-	status: {
-		marginLeft: "auto",
+	// The row's text on one line (#283, owner decision B): it takes the room left and ends in "…",
+	// so a row keeps its height as display names and choice labels arrive. The caption is at its
+	// end, so it's cut first. The whole text stays in the accessible name and description.
+	main: {
+		flexGrow: 1,
+		minWidth: 0,
+		overflow: "hidden",
+		whiteSpace: "nowrap",
+		textOverflow: "ellipsis",
 	},
-	withStatus: {
-		"& > .fui-TreeItemLayout__actions, & > .fui-TreeItemLayout__aside": {
-			marginLeft: 0,
+	// The badges, the row's commands and the status icon are never squeezed out
+	layout: {
+		"& > .fui-TreeItemLayout__aside, & > .fui-TreeItemLayout__actions": {
+			flexShrink: 0,
 		},
+	},
+	// The error or warning icon at the row's end (#283), after the badges, or the row's commands
+	// that replace them on hover and focus, so it doesn't move when they show
+	status: {
+		order: 1,
+		flexShrink: 0,
+		paddingRight: tokens.spacingHorizontalS,
 	},
 	// Delete in the context menu (#24)
 	danger: {
@@ -865,9 +879,10 @@ export function TreeView({
 			>
 				<TreeItemLayout
 					className={mergeClasses(
+						styles.layout,
 						row.id === selectedNodeId && styles.selected,
-						findings && styles.withStatus,
 					)}
+					main={{ className: styles.main }}
 					iconBefore={row.icon}
 					// Always shown, unlike the aside, which the row's commands replace on hover and focus:
 					// the message stays in the row's accessible name (#283)

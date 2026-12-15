@@ -15,9 +15,12 @@ import {
 	click,
 	describedBy,
 	flush,
+	installHost,
+	removeHost,
 	render,
 	stubOverflowWidths,
 } from "../../../../shared/testing/ui";
+import { builderReducer, initialState } from "../../state/builderReducer";
 
 const text = (label: string) => ({ UserLocalizedLabel: { Label: label } });
 const attribute = (
@@ -54,6 +57,7 @@ const METADATA = new Map<string, Map<string, AttributeMetadata>>([
 				attribute("revenue", "Annual Revenue", "Money"),
 				attribute("statecode", "Status", "State"),
 				attribute("primarycontactid", "Primary Contact", "Lookup"),
+				attribute("parentaccountid", "Parent Account", "Lookup"),
 			].map((a) => [a.LogicalName, a]),
 		),
 	],
@@ -350,5 +354,188 @@ describe("a lookup's GUID cut short (#283, owner decision 2)", () => {
 		expect(lookup.getAttribute("aria-description")).toContain(
 			"{3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c}",
 		);
+	});
+});
+
+/** The style declarations (outside media queries) that apply to the element, in sheet order */
+function declared(element: Element): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const sheet of [...document.styleSheets])
+		for (const rule of [...sheet.cssRules]) {
+			if (!(rule instanceof CSSStyleRule)) continue;
+			let matches = false;
+			try {
+				matches = element.matches(rule.selectorText);
+			} catch {
+				continue;
+			}
+			if (matches)
+				for (const name of [...rule.style]) out[name] = rule.style.getPropertyValue(name);
+		}
+	return out;
+}
+
+describe("rows on one line (#283, owner decision B)", () => {
+	it("keeps the label on one line, cut with an ellipsis, taking the room left", async () => {
+		await show(parse(QUERY));
+		const text = declared(main(row("Status equals Active")!));
+		expect(text["white-space"]).toBe("nowrap");
+		expect(text["text-overflow"]).toBe("ellipsis");
+		expect(text.overflow).toBe("hidden");
+		expect(text["min-width"]).toBe("0px");
+		expect(text["flex-grow"]).toBe("1");
+	});
+
+	it("never squeezes the badges or the status icon, and puts the icon after them", async () => {
+		await show(
+			parse(
+				`<fetch><entity name="account"><attribute name="name" rowaggregate="CountChildren" /></entity></fetch>`,
+			),
+		);
+		const layout = row("Account Name")!.querySelector(":scope > .fui-TreeItemLayout")!;
+		const aside = layout.querySelector(":scope > .fui-TreeItemLayout__aside")!;
+		const icon = layout.querySelector(":scope > .fui-TreeItemLayout__iconAfter")!;
+		expect(aside.textContent).toBe("Child count");
+		expect(declared(aside)["flex-shrink"]).toBe("0");
+		// After the badges, or the commands that replace them, so it doesn't move when they show
+		expect(declared(icon).order).toBe("1");
+		expect(declared(icon)["flex-shrink"]).toBe("0");
+		expect(declared(icon)["margin-left"]).not.toBe("auto");
+	});
+});
+
+describe("conditions on a link-entity's attribute (#283)", () => {
+	it("keep the entityname in the label and the caption", async () => {
+		treeWidth = 1280;
+		await show(
+			parse(
+				`<fetch><entity name="account"><filter><condition entityname="pc" attribute="emailaddress1" operator="not-null" /></filter><link-entity name="contact" from="contactid" to="primarycontactid" alias="pc" /></entity></fetch>`,
+			),
+		);
+		const email = row("pc.Email contains data")!;
+		expect(email.getAttribute("aria-description")).toBe("pc.emailaddress1 not-null");
+		expect(caption(email)).toBe("pc.emailaddress1 not-null");
+	});
+});
+
+describe("a saved view's record name after an edit (#283, owner decision A)", () => {
+	const GUID = "{3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c}";
+	const NAMED = `<fetch><entity name="account"><filter><condition attribute="primarycontactid" operator="eq" value="${GUID}" uiname="Rene Valdes" uitype="contact" /></filter></entity></fetch>`;
+	const edit = (updates: Record<string, unknown>) => {
+		const loaded = builderReducer(initialState, {
+			type: "LOAD_FETCHXML",
+			fetchNode: parse(NAMED),
+		});
+		const id = loaded.fetchQuery!.entity.filters[0].conditions[0].id;
+		return builderReducer(loaded, { type: "UPDATE_NODE", nodeId: id, updates }).fetchQuery!;
+	};
+
+	it("shows the new value's short ID, not the old name, after a value edit", async () => {
+		await show(parse(NAMED));
+		expect(row("Primary Contact equals Rene Valdes")).toBeTruthy();
+		await show(edit({ value: "{11111111-2222-3333-4444-555555555555}" }));
+		expect(row("Primary Contact equals 11111111…")).toBeTruthy();
+		expect(document.body.textContent).not.toContain("Rene Valdes");
+	});
+
+	it("doesn't name the record under another attribute", async () => {
+		await show(edit({ attribute: "parentaccountid" }));
+		expect(row("Parent Account equals 3f2b1c9a…")).toBeTruthy();
+		expect(document.body.textContent).not.toContain("Rene Valdes");
+	});
+});
+
+describe("choice labels: the requests (#283)", () => {
+	const STATUS = `<fetch><entity name="account"><attribute name="name" /><filter><condition attribute="statecode" operator="eq" value="0" /></filter></entity></fetch>`;
+	let queries: string[];
+	let answer: (value: unknown) => void;
+	let fail: (error: unknown) => void;
+
+	beforeEach(() => {
+		// No choices cached: they come from Dataverse
+		metadataCache.clear();
+		metadataCache.setAllEntityMetadata([entity("account", "Account", "accountid")]);
+		queries = [];
+		installHost({
+			dataverseAPI: {
+				queryData: (query: unknown) => {
+					queries.push(String(query));
+					return new Promise((resolve, reject) => {
+						answer = resolve;
+						fail = reject;
+					});
+				},
+			},
+		});
+	});
+	afterEach(() => removeHost());
+
+	const STATE_OPTIONS = {
+		LogicalName: "statecode",
+		AttributeType: "State",
+		OptionSet: {
+			Options: [
+				{ Value: 0, Label: text("Active") },
+				{ Value: 1, Label: text("Inactive") },
+			],
+		},
+	};
+	/** A copy of the metadata: new metadata (another connection) reads the choices again */
+	const copy = () => new Map([...METADATA].map(([k, v]) => [k, new Map(v)]));
+
+	it("asks once per attribute, with the type already known, however often the tree renders", async () => {
+		await show(parse(STATUS));
+		await show(parse(STATUS), copy());
+		await show(parse(STATUS), copy());
+		expect(queries).toHaveLength(1);
+		// The typed request only: no request to read the type first
+		expect(queries[0]).toContain(
+			"Attributes(LogicalName='statecode')/Microsoft.Dynamics.CRM.StateAttributeMetadata",
+		);
+		expect(row("Status equals 0")).toBeTruthy();
+		await act(async () => answer(STATE_OPTIONS));
+		await flush();
+		expect(row("Status equals Active")).toBeTruthy();
+		// Answered: later renders use the cache
+		await show(parse(STATUS), copy());
+		expect(queries).toHaveLength(1);
+	});
+
+	it("shows the value as written when the choices can't be loaded", async () => {
+		await show(parse(STATUS));
+		await act(async () => fail(new Error("0x80040220: no privilege")));
+		await flush();
+		expect(row("Status equals 0")).toBeTruthy();
+	});
+
+	it("does nothing once the tree is gone", async () => {
+		const error = vi.spyOn(console, "error");
+		await show(parse(STATUS));
+		cleanup();
+		await act(async () => answer(STATE_OPTIONS));
+		await flush();
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it("asks nothing for a condition without a value to name", async () => {
+		await show(
+			parse(
+				`<fetch><entity name="account"><filter><condition attribute="statecode" operator="not-null" /><condition attribute="statecode" operator="eq" /><condition attribute="statecode" operator="eq" valueof="statuscode" /></filter></entity></fetch>`,
+			),
+		);
+		expect(queries).toEqual([]);
+	});
+
+	it("keeps a label when its condition goes and comes back (Undo), before any answer", async () => {
+		await show(parse(STATUS));
+		await act(async () => answer(STATE_OPTIONS));
+		await flush();
+		await show(
+			parse(`<fetch><entity name="account"><attribute name="name" /></entity></fetch>`),
+		);
+		metadataCache.clear();
+		await show(parse(STATUS));
+		// The label is there at once, from what the tree already knew
+		expect(row("Status equals Active")).toBeTruthy();
 	});
 });

@@ -431,11 +431,11 @@ describe("readableCondition (#283)", () => {
 				"Primary Contact equals current user and their teams or their reporting hierarchy and their teams",
 			],
 			["eq-userlanguage", "Language equals user language"],
-			["under", "Account under 3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c"],
-			["not-under", "Account not under 3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c"],
-			["above", "Account above 3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c"],
-			["eq-or-under", "Account equals or under 3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c"],
-			["eq-or-above", "Account equals or above 3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c"],
+			["under", "Account under 3f2b1c9a…"],
+			["not-under", "Account not under 3f2b1c9a…"],
+			["above", "Account above 3f2b1c9a…"],
+			["eq-or-under", "Account equals or under 3f2b1c9a…"],
+			["eq-or-above", "Account equals or above 3f2b1c9a…"],
 		];
 		const labels = ALL_OPERATORS.map((op): [string, string] => {
 			const type = PREFERRED.find((t) => op.applicableTypes.includes(t))!;
@@ -551,5 +551,76 @@ describe("readableAttribute and readableEntity (#283)", () => {
 	it("keeps the logical name, without a caption, while metadata loads", () => {
 		expect(readableAttribute({ name: "name", alias: "n" })).toEqual({ label: "name (as n)" });
 		expect(readableEntity("account")).toEqual({ label: "account" });
+	});
+});
+
+describe("readableCondition review fixes (#283)", () => {
+	it("keeps a link-entity's entityname in the label and the caption, as written", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "createdon", operator: "today", entityname: "pc" }),
+				en(meta("DateTime")),
+			),
+		).toEqual({ label: "pc.Created On today", caption: "pc.createdon today" });
+		// #401: an entityname can be the root entity's own name; it's shown as written
+		expect(
+			readableCondition(condition({ value: 0, entityname: "account" }), en(meta("State"))),
+		).toEqual({ label: "account.Status equals Active", caption: "account.statecode eq = 0" });
+		// While metadata loads
+		expect(readableCondition(condition({ value: 0, entityname: "pc" }))).toEqual({
+			label: "pc.statecode eq = 0",
+		});
+	});
+
+	it("keeps every digit of a Money or Decimal value", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "revenue", operator: "gt", value: "922337203685477.5807" }),
+				en(meta("Money")),
+			).label,
+		).toBe("Annual Revenue is greater than 922,337,203,685,477.5807");
+	});
+
+	it("doesn't group a whole number column unless its format is None (1033 is a language)", () => {
+		const language = readableCondition(
+			condition({ attribute: "languagecode", value: 1033 }),
+			en({ DisplayName: text("Language"), AttributeType: "Integer", Format: "Language" }),
+		);
+		expect(language.label).toBe("Language equals 1033");
+		// The tree's metadata has no Format: not grouped either
+		expect(
+			readableCondition(
+				condition({ attribute: "numberofemployees", value: 5000 }),
+				en({ DisplayName: text("Employees"), AttributeType: "Integer" }),
+			).label,
+		).toBe("Employees equals 5000");
+		expect(
+			readableCondition(
+				condition({ attribute: "numberofemployees", value: 5000 }),
+				en({ DisplayName: text("Employees"), AttributeType: "Integer", Format: "None" }),
+			).label,
+		).toBe("Employees equals 5,000");
+	});
+
+	it("cuts a hierarchy operator's record ID short, with the full value kept", () => {
+		expect(
+			readableCondition(
+				condition({ attribute: "accountid", operator: "under", value: `{${GUID}}` }),
+				en(meta("Uniqueidentifier")),
+			),
+		).toEqual({
+			label: "Account under 3f2b1c9a…",
+			caption: `accountid under = {${GUID}}`,
+			fullValue: `{${GUID}}`,
+		});
+	});
+
+	it("reads the deprecated neq like ne", () => {
+		expect(
+			readableCondition(
+				condition({ operator: "neq" as ConditionNode["operator"], value: 0 }),
+				en(meta("State")),
+			).label,
+		).toBe("Status does not equal Active");
 	});
 });
