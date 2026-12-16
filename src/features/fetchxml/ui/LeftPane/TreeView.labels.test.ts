@@ -491,6 +491,9 @@ describe("choice labels: the requests (#283)", () => {
 		installHost({
 			dataverseAPI: {
 				queryData: (query: unknown) => {
+					// The attribute rows' column formats (#239) aren't choices
+					if (String(query).includes("StringAttributeMetadata"))
+						return Promise.resolve({ value: [] });
 					queries.push(String(query));
 					return new Promise((resolve, reject) => {
 						answer = resolve;

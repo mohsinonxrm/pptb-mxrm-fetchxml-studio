@@ -48,23 +48,30 @@ describe("metadataCache.clear", () => {
 	});
 });
 
-describe("metadataCache String MaxLength (#97)", () => {
-	it("has its own cache, separate from the attributes, cleared with the rest", () => {
-		metadataCache.setStringMaxLengths("contact", new Map([["fullname", 160]]));
-		metadataCache.setStringMaxLengthsPromise("account", new Promise(() => {}));
-		expect(metadataCache.getStringMaxLengths("contact")?.get("fullname")).toBe(160);
+describe("metadataCache column details (#97, #239)", () => {
+	const fullname = new Map([["fullname", { LogicalName: "fullname", MaxLength: 160 }]]);
+
+	it("has its own cache per cast, separate from the attributes, cleared with the rest", () => {
+		metadataCache.setColumnDetails("contact", "String", fullname);
+		metadataCache.setColumnDetailsPromise("account", "String", new Promise(() => {}));
+		expect(metadataCache.getColumnDetails("contact", "String")).toBe(fullname);
+		expect(metadataCache.getColumnDetails("contact", "Integer")).toBeUndefined();
 		expect(metadataCache.getEntityAttributes("contact")).toBeUndefined();
-		expect(metadataCache.getEntityAttributes("contact__stringlengths")).toBeUndefined();
+		expect(metadataCache.getEntityAttributes("contact/String")).toBeUndefined();
 
 		metadataCache.clear();
-		expect(metadataCache.getStringMaxLengths("contact")).toBeUndefined();
-		expect(metadataCache.getStringMaxLengthsPromise("account")).toBeUndefined();
+		expect(metadataCache.getColumnDetails("contact", "String")).toBeUndefined();
+		expect(metadataCache.getColumnDetailsPromise("account", "String")).toBeUndefined();
 	});
 
-	it("clearEntity forgets the entity's MaxLength values", () => {
-		metadataCache.setStringMaxLengths("contact", new Map([["fullname", 160]]));
+	it("clearEntity forgets the entity's details in every cast, and no other entity's", () => {
+		metadataCache.setColumnDetails("contact", "String", fullname);
+		metadataCache.setColumnDetails("contact", "DateTime", new Map());
+		metadataCache.setColumnDetails("contactrole", "String", fullname);
 		metadataCache.clearEntity("contact");
-		expect(metadataCache.getStringMaxLengths("contact")).toBeUndefined();
+		expect(metadataCache.getColumnDetails("contact", "String")).toBeUndefined();
+		expect(metadataCache.getColumnDetails("contact", "DateTime")).toBeUndefined();
+		expect(metadataCache.getColumnDetails("contactrole", "String")).toBe(fullname);
 	});
 });
 
