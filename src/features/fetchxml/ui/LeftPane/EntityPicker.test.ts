@@ -242,10 +242,18 @@ describe("leaving the picker, and opening it by click (#450 review)", () => {
 		expect([input()?.selectionStart, input()?.selectionEnd]).toEqual([0, "Account".length]);
 
 		await press("Escape");
-		await typeInto(input(), "con"); // typing opens the list too
-		input()?.setSelectionRange(3, 3);
+		// The first letter opens the list too, and is in the field before the next frame
+		const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+		await act(async () => {
+			const field = input()!;
+			field.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+			setValue.call(field, "c");
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			field.setSelectionRange(1, 1);
+		});
+		expect(input()?.getAttribute("aria-expanded")).toBe("true");
 		await frame();
-		expect(input()?.selectionStart).toBe(3);
+		expect([input()?.value, input()?.selectionStart]).toEqual(["c", 1]);
 	});
 });
 
