@@ -46,6 +46,22 @@ class MetadataCache {
 	// must not write its answer into the cleared cache.
 	private generation = 0;
 
+	// Who shows entity names on screen: told when knownEntity may answer differently (#449)
+	private nameListeners = new Set<() => void>();
+	private namesVersion = 0;
+
+	private namesChanged(): void {
+		this.namesVersion++;
+		for (const listener of this.nameListeners) listener();
+	}
+
+	/** For useSyncExternalStore (useKnownEntities) */
+	subscribeNames = (listener: () => void): (() => void) => {
+		this.nameListeners.add(listener);
+		return () => void this.nameListeners.delete(listener);
+	};
+	getNamesVersion = (): number => this.namesVersion;
+
 	// Cache TTL: 5 minutes
 	private readonly TTL = 5 * 60 * 1000;
 
@@ -133,6 +149,7 @@ class MetadataCache {
 			data: entities,
 			timestamp: Date.now(),
 		};
+		this.namesChanged();
 		debugLog(
 			"metadataAPI",
 			"[Cache] Global entity metadata cached:",
@@ -185,13 +202,13 @@ class MetadataCache {
 	 * drops it, so a connection change never shows another environment's names.
 	 */
 	knownEntity(logicalName: string): EntityMetadata | undefined {
-		const inList = (list: CacheEntry<EntityMetadata[]> | null) =>
-			list?.data?.find((e) => e.LogicalName === logicalName);
-		return (
-			this.entities.get(logicalName)?.data?.metadata ??
-			inList(this.allEntityMetadataCache) ??
-			inList(this.allEntitiesCache)
-		);
+		const entry = this.entities.get(logicalName);
+		const list = this.allEntityMetadataCache;
+		const own = entry?.data?.metadata;
+		const listed = list?.data?.find((e) => e.LogicalName === logicalName);
+		// The one read last, so a name changed in Dataverse shows the same everywhere
+		if (own && listed) return list!.timestamp > entry!.timestamp ? listed : own;
+		return own ?? listed;
 	}
 
 	/** What's known about an entity's attributes, however old: for labels, as knownEntity (#449) */
@@ -207,6 +224,7 @@ class MetadataCache {
 		if (!entry.data) entry.data = {};
 		entry.data.metadata = metadata;
 		entry.timestamp = Date.now();
+		this.namesChanged();
 	}
 
 	/**
@@ -360,6 +378,7 @@ class MetadataCache {
 		this.solutionsCache.clear();
 		this.filteredEntitiesCache.clear();
 		this.solutionComponentsCache.clear();
+		this.namesChanged();
 	}
 
 	/**

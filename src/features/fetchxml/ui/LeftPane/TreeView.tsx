@@ -71,6 +71,7 @@ import {
 import { debugLog, debugWarn } from "../../../../shared/utils/debug";
 import { SelectAttributesDialog } from "../Dialogs/SelectAttributesDialog";
 import { metadataCache } from "../../state/cache";
+import { useKnownEntities } from "../../state/useKnownEntities";
 import type { AttributeMetadata } from "../../api/pptbClient";
 import {
 	NODE_ICONS,
@@ -484,6 +485,8 @@ export function TreeView({
 	const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false });
 	const contextReturnFocus = useRef<HTMLElement | null>(null);
 	// A node with items inside waits for the confirmation (#24)
+	// The rows read entity names from the cache: draw them again when names arrive (#449)
+	useKnownEntities();
 	const [pendingDelete, setPendingDelete] = useState<DeleteTarget | null>(null);
 
 	// Helper to find path from root to a node (all ancestor IDs)

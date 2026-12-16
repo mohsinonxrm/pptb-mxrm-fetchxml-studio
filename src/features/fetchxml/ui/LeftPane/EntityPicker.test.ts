@@ -196,6 +196,59 @@ describe("typing in a picker that shows the query's entity (#450)", () => {
 	});
 });
 
+describe("leaving the picker, and opening it by click (#450 review)", () => {
+	const press = async (key: string) => {
+		await act(async () => {
+			input()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+		});
+		await flush(3);
+	};
+	const frame = () =>
+		act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+	it.each([["account"], [null]])(
+		"Tab or Enter in a cleared field picks nothing (entity %s); after an arrow key it does",
+		async (value) => {
+			installHost();
+			const onPick = vi.fn();
+			await show(value, onPick);
+			await flush(5);
+			for (const key of ["Tab", "Enter"]) {
+				await click(input());
+				await typeInto(input(), "z");
+				await typeInto(input(), "");
+				await flush(3);
+				await press(key);
+				expect(onPick).not.toHaveBeenCalled();
+			}
+			await click(input());
+			await typeInto(input(), "z");
+			await typeInto(input(), "");
+			await press("ArrowDown");
+			await press("Enter");
+			expect(onPick).toHaveBeenCalledOnce();
+		},
+	);
+
+	it("selects the name again when a click opens the list, but never what's being typed", async () => {
+		installHost();
+		await show("account");
+		await flush(5);
+		await act(async () => input()?.focus());
+		await frame();
+		input()?.setSelectionRange(7, 7); // where a click puts the cursor
+		await click(input());
+		await frame();
+		expect([input()?.selectionStart, input()?.selectionEnd]).toEqual([0, "Account".length]);
+
+		await press("Escape");
+		await typeInto(input(), "con"); // typing opens the list too
+		input()?.setSelectionRange(3, 3);
+		await frame();
+		expect(input()?.selectionStart).toBe(3);
+	});
+});
+
 describe("a list that couldn't load (#280 review)", () => {
 	it("says so in the list and in the hint, instead of 'No entities found'", async () => {
 		installHost();

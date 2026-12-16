@@ -284,6 +284,21 @@ describe("names after the metadata is 5 minutes old (#449)", () => {
 		expect(row("Account")).toBeTruthy();
 		expect(row("Contact (pc) · outer join")).toBeTruthy();
 	});
+
+	it("rows drawn before the entity list loaded get their names when it arrives", async () => {
+		metadataCache.clear();
+		await show(parse(QUERY));
+		expect(row("account")).toBeTruthy();
+		expect(row("pc (outer)")).toBeTruthy();
+		await act(async () =>
+			metadataCache.setAllEntityMetadata([
+				entity("account", "Account", "accountid"),
+				entity("contact", "Contact", "contactid"),
+			]),
+		);
+		expect(row("Account")).toBeTruthy();
+		expect(row("Contact (pc) · outer join")).toBeTruthy();
+	});
 });
 
 describe("status icons (#283)", () => {

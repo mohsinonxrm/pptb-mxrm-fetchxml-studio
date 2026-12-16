@@ -76,20 +76,43 @@ describe("metadataCache.knownEntity (#449)", () => {
 		vi.useFakeTimers();
 		metadataCache.setEntityMetadata("account", entity("account"));
 		metadataCache.setAllEntityMetadata([entity("contact")]);
-		metadataCache.setAllEntities([entity("team")]);
 		metadataCache.setEntityAttributes("account__all", []);
 		vi.advanceTimersByTime(AFTER_TTL);
 		expect(metadataCache.getEntityMetadata("account")).toBeUndefined();
 		expect(metadataCache.getAllEntityMetadata()).toBeUndefined();
-		for (const name of ["account", "contact", "team"])
+		for (const name of ["account", "contact"])
 			expect(metadataCache.knownEntity(name)?.LogicalName).toBe(name);
 		expect(metadataCache.knownEntityAttributes("account__all")).toEqual([]);
 		expect(metadataCache.knownEntity("nope")).toBeUndefined();
 	});
 
+	it("answers with what was read last, the entity's own metadata or the list's", () => {
+		vi.useFakeTimers();
+		const named = (SchemaName: string) => ({ ...entity("account"), SchemaName });
+		metadataCache.setEntityMetadata("account", named("own"));
+		vi.advanceTimersByTime(1000);
+		metadataCache.setAllEntityMetadata([named("list")]);
+		expect(metadataCache.knownEntity("account")?.SchemaName).toBe("list");
+		vi.advanceTimersByTime(1000);
+		metadataCache.setEntityMetadata("account", named("own again"));
+		expect(metadataCache.knownEntity("account")?.SchemaName).toBe("own again");
+	});
+
+	it("tells its listeners when names arrive or are dropped, until they unsubscribe", () => {
+		const listener = vi.fn();
+		const stop = metadataCache.subscribeNames(listener);
+		metadataCache.setEntityMetadata("account", entity("account"));
+		metadataCache.setAllEntityMetadata([entity("contact")]);
+		metadataCache.clear();
+		expect(listener).toHaveBeenCalledTimes(3);
+		stop();
+		metadataCache.setAllEntityMetadata([entity("contact")]);
+		expect(listener).toHaveBeenCalledTimes(3);
+	});
+
 	it("forgets everything on clear, so a new connection never shows the old one's names", () => {
 		metadataCache.setEntityMetadata("account", entity("account"));
-		metadataCache.setAllEntities([entity("team")]);
+		metadataCache.setAllEntityMetadata([entity("team")]);
 		metadataCache.setEntityAttributes("account__all", []);
 		metadataCache.clear();
 		expect(metadataCache.knownEntity("account")).toBeUndefined();
