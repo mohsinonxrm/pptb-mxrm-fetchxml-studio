@@ -53,7 +53,7 @@ describe("columnFilterTarget", () => {
 		});
 	});
 
-	describe("a link-entity that only the root entity's name could refer to (#440)", () => {
+	describe("a link-entity that entityname can't name (#440, #456)", () => {
 		const joined = (link: string) =>
 			parse(
 				`<fetch><entity name="account"><attribute name="name" />${link}</entity></fetch>`,
@@ -86,6 +86,44 @@ describe("columnFilterTarget", () => {
 				`<link-entity name="contact" from="contactid" to="primarycontactid" alias="account"><attribute name="fullname" /></link-entity>`,
 			);
 			expect(columnFilterTarget(contact, "account.fullname")).toEqual({ reason });
+		});
+
+		const contact = (alias = "", attribute = "fullname") =>
+			`<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer"${alias}><attribute name="${attribute}" /></link-entity>`;
+
+		it("a name two link-entities share asks for an alias; the aliased one still filters (#456)", () => {
+			const fetch = joined(contact() + contact(` alias="pc"`));
+			expect(columnFilterTarget(fetch, "contact1.fullname")).toEqual({
+				reason: "Give this link-entity an alias to filter by its columns",
+			});
+			expect(columnFilterTarget(fetch, "pc.fullname")).toEqual({
+				attribute: "fullname",
+				entityname: "pc",
+				entityName: "contact",
+			});
+		});
+
+		it("so does a name that is another link-entity's alias (#456)", () => {
+			const fetch = joined(
+				contact() +
+					`<link-entity name="systemuser" from="systemuserid" to="owninguser" alias="contact"><attribute name="fullname" /></link-entity>`,
+			);
+			expect(columnFilterTarget(fetch, "contact1.fullname")).toHaveProperty("reason");
+			expect(columnFilterTarget(fetch, "contact.fullname")).toHaveProperty(
+				"entityname",
+				"contact",
+			);
+		});
+
+		it("a same-named link-entity inside a filter doesn't count: the name is still unique", () => {
+			const fetch = joined(
+				`<filter><link-entity name="contact" from="parentcustomerid" to="accountid" link-type="any" /></filter>` +
+					contact(),
+			);
+			expect(columnFilterTarget(fetch, "contact1.fullname")).toHaveProperty(
+				"entityname",
+				"contact",
+			);
 		});
 
 		it("an aliased self-join filters by its alias, and the root entity's columns still filter", () => {
