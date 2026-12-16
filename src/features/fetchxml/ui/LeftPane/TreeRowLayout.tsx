@@ -31,11 +31,16 @@ const useStyles = makeStyles({
 });
 
 /**
- * The row menus render in a portal, and React events bubble through portals: a menu click reached the
- * row's onClick and re-selected the row, so the node the menu had just added (and selected) lost the
- * selection (#24, #25)
+ * The row's commands act on it without selecting it: deleting another row from its menu keeps the
+ * selected one, and its Properties (#282). Their menus render in portals, and React events bubble
+ * through those too: a click on an item would select the row again, over the node it had just added
+ * (#24, #25), and a right-click on one would open the row's menu a second time.
  */
-const stopRowSelect = (e: React.MouseEvent) => e.stopPropagation();
+const stop = (e: React.MouseEvent) => e.stopPropagation();
+const stopContextMenu = (e: React.MouseEvent) => {
+	e.preventDefault();
+	e.stopPropagation();
+};
 
 export interface TreeRowLayoutProps extends Omit<TreeItemLayoutProps, "actions"> {
 	/** The row's menu, read when it opens; none for a row without commands */
@@ -66,7 +71,7 @@ export function TreeRowLayout({
 							visible: keepActions || openMenu !== null || visible,
 							onVisibilityChange: (_, data) => setVisible(data.visible),
 							children: (
-								<div className={`actions ${styles.actions}`}>
+								<div className={`actions ${styles.actions}`} onClick={stop}>
 									{extraAction}
 									{menu && (
 										<Menu
@@ -88,7 +93,7 @@ export function TreeRowLayout({
 													/>
 												</Tooltip>
 											</MenuTrigger>
-											<MenuPopover onClick={stopRowSelect}>
+											<MenuPopover onContextMenu={stopContextMenu}>
 												<MenuList>
 													<TreeMenu
 														sections={openMenu ?? []}

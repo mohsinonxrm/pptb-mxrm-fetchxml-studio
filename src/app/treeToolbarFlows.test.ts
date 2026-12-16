@@ -203,7 +203,7 @@ describe("the tree toolbar (#283)", () => {
 			const add = toolbarButton("Add");
 			expect(add?.getAttribute("aria-disabled")).toBe("true");
 			expect(describedBy(add)).toBe(
-				"Select an entity, a link-entity or a filter to add to it",
+				"Nothing can be added to the query or to All attributes. Select another item",
 			);
 		},
 		FLOW_TIMEOUT,

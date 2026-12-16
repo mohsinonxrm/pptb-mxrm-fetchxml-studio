@@ -59,6 +59,8 @@ export function ChangeEntityButton({
 				className={styles.surface}
 				onKeyDown={(e) => e.stopPropagation()}
 				onClick={(e) => e.stopPropagation()}
+				// Through the portal it would open the row's menu over the picker (#282)
+				onContextMenu={(e) => e.stopPropagation()}
 			>
 				<EntityPicker
 					value={entityName}

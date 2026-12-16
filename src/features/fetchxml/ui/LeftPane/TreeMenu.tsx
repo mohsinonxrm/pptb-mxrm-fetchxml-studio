@@ -74,6 +74,7 @@ export function TreeMenu({ sections, actions }: TreeMenuProps) {
 					className={item.danger && !item.disabledReason ? styles.danger : undefined}
 					disabled={!!item.disabledReason}
 					onClick={() => item.run(actions)}
+					{...(item.opensDialog && { "aria-haspopup": "dialog" as const })}
 				>
 					{item.label}
 				</MenuItem>,

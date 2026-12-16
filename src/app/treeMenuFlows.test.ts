@@ -7,6 +7,8 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, type AppHarness } from "../shared/testing/app";
+import { clearMetadataCache } from "../features/fetchxml/api/dataverseMetadata";
+import { metadataCache } from "../features/fetchxml/state/cache";
 import {
 	button,
 	cleanup,
@@ -189,6 +191,31 @@ const toastUndo = () =>
 /** Each toast's own text, without its action */
 const toastTitles = () => toasts().map((t) => t.replace(/\.\s*Undo\s*\.?$/, "").trim());
 const undoStep = () => toolbarButton("Undo")?.getAttribute("aria-label");
+/** What the app's announcer says now, for screen readers */
+const said = () => document.querySelector('[data-fxs-announcer="polite"]')?.textContent ?? "";
+
+/**
+ * Attribute lists that arrive when the test says so: the cached ones are forgotten, and the next
+ * requests wait for `release`
+ */
+const holdAttributes = () => {
+	clearMetadataCache();
+	metadataCache.clear();
+	const api = (window as unknown as { dataverseAPI: { queryData: (q: string) => unknown } })
+		.dataverseAPI;
+	const answer = api.queryData;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	let asked = 0;
+	api.queryData = async (query: string) => {
+		if (/\/Attributes/.test(query)) {
+			asked++;
+			await held;
+		}
+		return answer(query);
+	};
+	return { asked: () => asked, release: () => act(async () => release()) };
+};
 
 describe("one menu, five hosts (#282)", () => {
 	const EXPECTED: [string, string[]][] = [
@@ -313,6 +340,59 @@ describe("one menu, five hosts (#282)", () => {
 	);
 
 	it(
+		"More actions leaves the selection alone: deleting another row keeps Properties",
+		async () => {
+			const app = await launch();
+			const selected = () =>
+				rowText(rows().find((r) => r.getAttribute("aria-selected") === "true"));
+			expect(selected()).toBe("Account");
+			await openMenu(app, "More actions", rowOf("Account Name"));
+			expect(selected()).toBe("Account");
+			await click(item("Delete"));
+			await app.waitFor(() => !rowOf("Account Name"));
+			expect(selected()).toBe("Account");
+			expect(document.querySelector("[data-properties-of]")?.textContent).toContain(
+				"Entity set",
+			);
+			expect(toolbarButton("Add")?.getAttribute("aria-disabled")).not.toBe("true");
+			// A right-click still selects the row it opens on
+			await openMenu(app, "right-click", rowOf(AND));
+			expect(selected()).toBe(AND);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"a right-click on an item of More actions doesn't open a second menu",
+		async () => {
+			const app = await launch();
+			await openMenu(app, "More actions", rowOf("Account Name"));
+			const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+			await act(async () => {
+				item("Add attribute")?.dispatchEvent(event);
+			});
+			await settle(100);
+			expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+			expect(event.defaultPrevented).toBe(true);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"items that open a dialog say so",
+		async () => {
+			const app = await launch();
+			await openMenu(app, "right-click", rowOf("Account"));
+			expect(
+				items()
+					.filter((i) => i.getAttribute("aria-haspopup") === "dialog")
+					.map(menuItemLabel),
+			).toEqual(["Select attributes…", "Change entity…"]);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
 		"Escape puts focus back: on the row, or on the button in it that opened the menu",
 		async () => {
 			const app = await launch();
@@ -373,6 +453,8 @@ describe("after an add (#282)", () => {
 			// Focus isn't left on the toast or the page: the filter's row
 			await app.waitFor(() => active() === rowOf(AND));
 			expect(undoStep()).toBe("Undo: Nothing to undo");
+			// Screen readers hear it, as from the Undo button
+			await app.waitFor(() => said() === "Undone: Add condition");
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,
@@ -473,11 +555,12 @@ describe("after an add (#282)", () => {
 	);
 
 	it(
-		"an edit isn't an add: it moves no focus and shows no toast",
+		"then its attribute, then its value: the operator stays, and the add's toast goes",
 		async () => {
 			const app = await launch();
 			await choose(app, "right-click", rowOf(AND), "Condition");
 			await app.waitFor(() => focusedField() === "Attribute");
+			expect(toasts()).toHaveLength(1);
 			await click(active());
 			const option = () =>
 				[...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
@@ -486,9 +569,99 @@ describe("after an add (#282)", () => {
 			await app.waitFor(() => !!option());
 			await click(option());
 			await app.waitFor(() => !rowOf(NEW_CONDITION));
+			// Still Equals (owner decision): only the value is left
+			expect(rowOf("Account Name equals")?.getAttribute("aria-selected")).toBe("true");
+			// The add isn't the last change any more: nothing left for that Undo to do
+			await app.waitFor(() => toasts().length === 0);
+			// Choosing it moved no focus
 			await settle();
 			expect(focusedField()).toBe("Attribute");
-			expect(toastTitles()).toEqual(['Added condition to "All of these (and)"']);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"waits for attributes that are still loading",
+		async () => {
+			const app = await launch();
+			const attributes = holdAttributes();
+			await choose(app, "Shift+F10", rowOf(AND), "Condition");
+			await app.waitFor(() => attributes.asked() > 0);
+			await settle();
+			// Back on the row meanwhile
+			expect(active()).toBe(rowOf(AND));
+			await attributes.release();
+			await app.waitFor(() => focusedField() === "Attribute");
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it.each<[string, (app: AppHarness) => Promise<void>]>([
+		[
+			"opened another menu and closed it",
+			async (app) => {
+				// Another row's, which leaves the new condition selected
+				await openMenu(app, "More actions", rowOf("Account Name"));
+				await closeMenu(app);
+			},
+		],
+		[
+			"deleted another row",
+			async (app) => {
+				await openMenu(app, "More actions", rowOf("Account Name"));
+				await click(item("Delete"));
+				await app.waitFor(() => !menu() && !rowOf("Account Name"));
+			},
+		],
+	])(
+		"doesn't jump to the field when its attributes arrive after the user %s",
+		async (_, moveOn) => {
+			const app = await launch();
+			const attributes = holdAttributes();
+			await choose(app, "Shift+F10", rowOf(AND), "Condition");
+			await app.waitFor(() => attributes.asked() > 0);
+			await settle();
+			await moveOn(app);
+			await settle();
+			const before = active();
+			expect(before?.closest('[role="treeitem"]')).toBeTruthy();
+			await attributes.release();
+			await app.waitFor(
+				() =>
+					!!document.querySelector(
+						"[data-properties-of] [data-first-field] input:not([disabled])",
+					),
+			);
+			await settle();
+			expect(active()).toBe(before);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"a link-entity starts at Relationship when its entity has some",
+		async () => {
+			const app = await launch();
+			metadataCache.setEntityRelationships("account__all", {
+				oneToMany: [],
+				manyToOne: [
+					{
+						SchemaName: "account_primary_contact",
+						RelationshipType: "OneToManyRelationship",
+						ReferencedEntity: "contact",
+						ReferencedAttribute: "contactid",
+						ReferencingEntity: "account",
+						ReferencingAttribute: "primarycontactid",
+						MetadataId: "account_primary_contact",
+						IsValidForAdvancedFind: true,
+					},
+				],
+				manyToMany: [],
+			});
+			await choose(app, "right-click", rowOf("Account"), "Link-entity");
+			await app.waitFor(() => focusedField() === "Relationship");
+			await settle();
+			expect(focusedField()).toBe("Relationship");
 		},
 		FLOW_TIMEOUT,
 	);
@@ -554,6 +727,7 @@ describe("after an add (#282)", () => {
 			await app.waitFor(() => !openDialog());
 			await settle();
 			expect(toasts()).toEqual([]);
+			expect(undoStep()).toBe("Undo: Nothing to undo");
 
 			await open();
 			await click(pick("Status"));
@@ -590,26 +764,22 @@ describe("the toast (#282)", () => {
 	);
 
 	it(
-		"Undo in a toast that's no longer about the last change does nothing",
+		"goes when Ctrl+Z undoes its change, and the step before it stays",
 		async () => {
 			const app = await launch();
 			await choose(app, "Shift+F10", rowOf("Account Name"), "Add attribute");
 			await app.waitFor(() => !!rowOf("new_attribute"));
 			await choose(app, "Shift+F10", rowOf(AND), "Condition");
 			await app.waitFor(() => !!rowOf(NEW_CONDITION) && toasts().length === 1);
-			// Undone from the keyboard: the last step is now the attribute's
-			await act(async () => rowOf("Account")?.focus());
-			await press(rowOf("Account"), { key: "z", ctrlKey: true });
+			// With focus in the toast itself: it isn't left on the page
+			const undo = toastUndo();
+			await act(async () => undo?.focus());
+			await press(undo, { key: "z", ctrlKey: true });
 			await app.waitFor(() => !rowOf(NEW_CONDITION));
-			expect(undoStep()).toBe("Undo: Add attribute (Ctrl+Z)");
-			expect(toastTitles()).toEqual(['Added condition to "All of these (and)"']);
-			await click(toastUndo());
-			await settle();
+			await app.waitFor(() => toasts().length === 0);
+			await app.waitFor(() => active() === rowOf(AND));
 			expect(rowOf("new_attribute")).toBeTruthy();
 			expect(undoStep()).toBe("Undo: Add attribute (Ctrl+Z)");
-			expect(toolbarButton("Redo")?.getAttribute("aria-label")).toBe(
-				"Redo: Add condition (Ctrl+Y)",
-			);
 		},
 		FLOW_TIMEOUT,
 	);

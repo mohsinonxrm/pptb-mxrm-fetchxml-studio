@@ -125,9 +125,7 @@ describe("app: undo and redo", () => {
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
 			await app.waitFor(() => !!treeItem("Account Name") && !!treeToolbar());
-			// With the key, which leaves the entity selected, so Properties have a text field
-			await act(async () => treeItem("Account Name")?.focus());
-			await press(treeItem("Account Name"), { key: "Delete" });
+			await deleteRow("Account Name");
 			await app.waitFor(() => !treeItem("Account Name"));
 			const field = document.querySelector<HTMLInputElement>(
 				'input[type="text"], input:not([type])',

@@ -138,6 +138,51 @@ describe("focusWhenReady", () => {
 		expect(document.activeElement).toBe(el("elsewhere"));
 	});
 
+	it("gives up when the user goes to another menu, and stays given up once it closes (late data)", async () => {
+		setLoading(true);
+		focusWhenReady(find);
+		await frames(8);
+		const menu = document.createElement("div");
+		menu.setAttribute("role", "menu");
+		document.body.append(menu);
+		await frames(4);
+		menu.remove();
+		el("trigger").focus();
+		await frames(8);
+		setLoading(false);
+		await frames(15);
+		expect(document.activeElement).toBe(el("trigger"));
+	});
+
+	it("gives up on a key press, but not on the choosing key held down, or a modifier", async () => {
+		const key = (init: KeyboardEventInit) =>
+			el("trigger").dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
+		focusWhenReady(find);
+		key({ key: "Enter", repeat: true });
+		key({ key: "Control" });
+		await until(() => document.activeElement === el("attribute"));
+
+		el("trigger").focus();
+		focusWhenReady(find);
+		key({ key: "ArrowDown" });
+		await frames(15);
+		expect(document.activeElement).toBe(el("trigger"));
+	});
+
+	it("gives up when the target goes: the selection moved on", async () => {
+		setLoading(true);
+		focusWhenReady(find);
+		await frames(8);
+		const editor = document.querySelector("[data-properties-of]")!;
+		editor.remove();
+		await frames(3);
+		setTimeout(() => document.body.append(editor), 0);
+		await frames(3);
+		setLoading(false);
+		await frames(15);
+		expect(document.activeElement).toBe(el("trigger"));
+	});
+
 	it("can be stopped", async () => {
 		focusWhenReady(find)();
 		await frames(12);

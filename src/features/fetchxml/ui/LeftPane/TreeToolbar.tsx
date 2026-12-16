@@ -48,7 +48,8 @@ const RedoIcon = bundleIcon(ArrowRedo20Filled, ArrowRedo20Regular);
 /** Why Add and Delete can't act (#283) */
 const TREE_TOOLBAR_REASONS = {
 	noQuery: "Choose an entity first",
-	addNothing: "Select an entity, a link-entity or a filter to add to it",
+	addNoSelection: "Select an item in the tree to add to it",
+	addNothing: "Nothing can be added to the query or to All attributes. Select another item",
 	deleteNothing: "Select an item in the tree to delete it",
 	deleteQuery: "The query can't be deleted. Use New instead",
 	// The query tree's error boundary title (AppShell)
@@ -137,7 +138,9 @@ export function TreeToolbar({
 				? TREE_TOOLBAR_REASONS.noQuery
 				: addSections.length
 					? undefined
-					: TREE_TOOLBAR_REASONS.addNothing,
+					: node
+						? TREE_TOOLBAR_REASONS.addNothing
+						: TREE_TOOLBAR_REASONS.addNoSelection,
 			menu: (
 				<MenuList>
 					{tree && <TreeMenu sections={addSections} actions={tree.actions} />}

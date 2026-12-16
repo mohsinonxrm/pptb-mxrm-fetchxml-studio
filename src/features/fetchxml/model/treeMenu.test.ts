@@ -105,6 +105,32 @@ describe("the items of each row (#282)", () => {
 		expect(ran(ROOT, "condition")).toEqual([["onAddCondition", FILTER.id]]);
 	});
 
+	it("with several filters, prefers an and filter, and never quick find when there's another", () => {
+		const target = (filters: string) => {
+			const fetch = parse(`<fetch><entity name="account">${filters}</entity></fetch>`);
+			const [[, id]] = ran(fetch.entity, "condition", fetch) as [string, string][];
+			return fetch.entity.filters.findIndex((f) => f.id === id);
+		};
+		const and = `<filter type="and"><condition attribute="a" operator="null" /></filter>`;
+		const or = `<filter type="or"><condition attribute="b" operator="null" /></filter>`;
+		const quick = (type: string) =>
+			`<filter type="${type}" isquickfindfields="1"><condition attribute="c" operator="like" value="{0}" /></filter>`;
+		expect(target(or + and)).toBe(1);
+		expect(target(quick("or") + or + and)).toBe(2);
+		expect(target(quick("and") + or)).toBe(1);
+		expect(target(quick("and") + and)).toBe(1);
+		expect(target(or + or)).toBe(0);
+		// Nothing else to add to
+		expect(target(quick("or") + quick("and"))).toBe(0);
+	});
+
+	it("says which items open a dialog", () => {
+		const opening = [...items(ROOT), ...items(CONTACT), ...items(FILTER)]
+			.filter((i) => i.opensDialog)
+			.map((i) => i.key);
+		expect(opening).toEqual(["select-attributes", "change-entity", "select-attributes"]);
+	});
+
 	it("a link-entity: named with its alias, no Change entity…, and it can be deleted", () => {
 		expect(shape(CONTACT)).toEqual([
 			"Add to Contact (pc): All attributes, Select attributes…, Blank attribute, Order by, Filter, Link-entity",

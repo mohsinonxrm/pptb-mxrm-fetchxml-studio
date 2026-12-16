@@ -51,6 +51,8 @@ export interface TreeMenuItem {
 	shortcut?: string;
 	/** Destructive: danger text */
 	danger?: boolean;
+	/** It opens a dialog or a popover */
+	opensDialog?: boolean;
 	/** Why it can't act here: the item is shown disabled, with this in its Tooltip (#279) */
 	disabledReason?: string;
 	run: (actions: TreeMenuActions) => void;
@@ -79,11 +81,21 @@ function noAttributesReason(owner: EntityNode | LinkEntityNode): string | undefi
 		: undefined;
 }
 
+/**
+ * The filter a new condition goes into. The tree makes one per entity or link-entity, but FetchXML can
+ * hold several, each narrowing the results: an "and" filter first (a condition in an "or" widens
+ * them), and never a quick find filter when there's another, since its conditions are searched as one.
+ */
+function filterForConditions(entity: EntityNode | LinkEntityNode): FilterNode | undefined {
+	const plain = entity.filters.filter((f) => !f.isQuickFindFields);
+	return plain.find((f) => f.conjunction === "and") ?? plain[0] ?? entity.filters[0];
+}
+
 /** What can be added to an entity or link-entity, in the order of #24 */
 function entityItems(entity: EntityNode | LinkEntityNode): TreeMenuItem[] {
 	const disabledReason = noAttributesReason(entity);
-	// Only one top-level filter per entity / link-entity: with one, conditions go into it (#282)
-	const filter = entity.filters[0] as FilterNode | undefined;
+	// With a filter, conditions go into it: no second one (#282)
+	const filter = filterForConditions(entity);
 	return [
 		{
 			key: "all-attributes",
@@ -94,6 +106,7 @@ function entityItems(entity: EntityNode | LinkEntityNode): TreeMenuItem[] {
 		{
 			key: "select-attributes",
 			label: "Select attributes…",
+			opensDialog: true,
 			disabledReason,
 			run: (on) => on.onSelectAttributes(entity),
 		},
@@ -225,6 +238,7 @@ export function treeMenuFor(
 							{
 								key: "change-entity" as const,
 								label: "Change entity…",
+								opensDialog: true,
 								run: (on: TreeMenuActions) => on.onChangeEntity(),
 							},
 						],

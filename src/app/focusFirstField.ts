@@ -46,10 +46,12 @@ export const treeRowOf = (nodeId: string, doc: Document = document): HTMLElement
 		`[role="treeitem"][data-fui-tree-item-value="${CSS.escape(nodeId)}"]`,
 	);
 
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta"]);
+
 /**
- * Focuses what `find` returns once it's there and everything has settled. Stops without focusing when
- * the user presses the pointer anywhere or is in a text field already, when focus moves elsewhere
- * meanwhile, or when it takes too long.
+ * Focuses what `find` returns once it's there and everything has settled. Gives up for good, without
+ * focusing, as soon as the user does something else (a press of the pointer or a key, another menu,
+ * focus somewhere else), when the target goes, or when it takes too long.
  * Returns a function that stops it.
  */
 export function focusWhenReady(find: () => FocusTarget, doc: Document = document): () => void {
@@ -64,6 +66,11 @@ export function focusWhenReady(find: () => FocusTarget, doc: Document = document
 	const stop = () => {
 		cancelAnimationFrame(frame);
 		doc.removeEventListener("pointerdown", stop, true);
+		doc.removeEventListener("keydown", onKeyDown, true);
+	};
+	// Not the key that chose the item, held down, or a modifier on its own
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (!event.repeat && !MODIFIERS.has(event.key)) stop();
 	};
 	const tick = () => {
 		if (performance.now() > deadline) return stop();
@@ -71,7 +78,10 @@ export function focusWhenReady(find: () => FocusTarget, doc: Document = document
 		const found = find();
 		targetFrames = found && found === target ? targetFrames + 1 : 0;
 		target = found;
-		settled = !found || hasOpenPopup(doc) ? 0 : settled + 1;
+		const quiet = !!found && !hasOpenPopup(doc);
+		// It had settled: a menu opening now is the user's, and a target that went was changed away
+		if (!quiet && settled >= SETTLED_FRAMES) return stop();
+		settled = quiet ? settled + 1 : 0;
 		if (settled < SETTLED_FRAMES) return;
 		const active = doc.activeElement;
 		if (settled === SETTLED_FRAMES) {
@@ -84,6 +94,7 @@ export function focusWhenReady(find: () => FocusTarget, doc: Document = document
 		target.focus();
 	};
 	doc.addEventListener("pointerdown", stop, true);
+	doc.addEventListener("keydown", onKeyDown, true);
 	frame = requestAnimationFrame(tick);
 	return stop;
 }

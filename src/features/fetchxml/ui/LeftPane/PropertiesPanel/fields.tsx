@@ -70,7 +70,7 @@ const infoLabel = (label: Content, info?: Content) =>
 
 /**
  * Field with an InfoLabel (Fluent "Field › Info button" pattern). `firstField` marks the field an
- * add from the tree's menu puts focus in (#282, useFocusAfterAdd), when it isn't simply the first one.
+ * add from the tree's menu puts focus in (#282, focusFirstField.ts), when it isn't simply the first one.
  */
 export function InfoField({
 	label,

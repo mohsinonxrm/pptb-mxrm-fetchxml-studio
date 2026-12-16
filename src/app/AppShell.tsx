@@ -37,6 +37,7 @@ import { ChangeEntityButton } from "../features/fetchxml/ui/LeftPane/ChangeEntit
 import { ChangeEntityDialog } from "../features/fetchxml/ui/LeftPane/ChangeEntityDialog";
 import { useChangeEntity } from "./hooks/useChangeEntity";
 import { useTreeActions } from "./hooks/useTreeActions";
+import { useUndoToast } from "./hooks/useUndoToast";
 import { FIELD_SELECTOR } from "./focusFirstField";
 import { AppBar } from "../features/fetchxml/ui/AppBar/AppBar";
 import { EditorSyncContext } from "../features/fetchxml/ui/RightPane/editorSync";
@@ -484,12 +485,6 @@ function AppContent({
 	});
 	// Undo and Redo (#192): the tree toolbar and Ctrl+Z / Ctrl+Y outside text fields, announced
 	const undoRedo = useUndoRedo(builder.history);
-	// Change entity (#280): the tree's root, its properties and the first-run picker all go through it
-	const changeEntity = useChangeEntity({
-		fetchQuery: builder.fetchQuery,
-		setEntity: builder.setEntity,
-		history: builder.history,
-	});
 	// Focus that an undo left on the page, or in its toast, goes to the selected tree row, else to the
 	// tree toolbar (undoing the first entity pick leaves no tree, but Redo), else to the rail when the
 	// pane is collapsed. A hidden pane takes nothing.
@@ -507,15 +502,27 @@ function AppContent({
 			if (el && document.activeElement === el) return;
 		}
 	};
+	// A change with a toast that offers Undo (#282)
+	const changeWithUndo = useUndoToast({
+		lastEntryId: builder.history.lastEntryId,
+		undoStep: undoRedo.undoStep,
+		restoreFocus: focusTree,
+	});
+	// Change entity (#280): the tree's root, its properties and the first-run picker all go through it
+	const changeEntity = useChangeEntity({
+		fetchQuery: builder.fetchQuery,
+		setEntity: builder.setEntity,
+		changeWithUndo,
+	});
 	// What the tree's menus do (#282): the change, its toast with Undo, and focus on the new node's
 	// first field, opening the drawer or the Properties peek when that's where it is
 	const treeActions = useTreeActions({
 		builder,
+		changeWithUndo,
 		revealProperties: () => {
 			if (layout.propertiesHost === "drawer") layout.setInspectorOpen(true);
 			else if (layout.pane === "peek") layout.openPeek("props");
 		},
-		restoreFocus: focusTree,
 	});
 	// What a run does, for screen readers (#186)
 	useRunAnnouncements(queryExecution);

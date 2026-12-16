@@ -23,6 +23,8 @@ const FILTER = ROOT.filters[0];
 const CONDITION = FILTER.conditions[0];
 const EXISTS_LINK = ROOT.links[0];
 const ALL_ATTRIBUTES = ROOT.links[1].allAttributes!;
+const NOTHING_TO_ADD =
+	"Nothing can be added to the query or to All attributes. Select another item";
 
 const treeWith = (selectedNode: TreeRowNode | null, treeShown = true): TreeToolbarTree => ({
 	fetchQuery: QUERY,
@@ -220,15 +222,15 @@ describe("TreeToolbar: Add (#283)", () => {
 	});
 
 	it.each([
-		["all attributes", ALL_ATTRIBUTES],
-		["the query", QUERY],
-		["nothing", null],
-	] as const)("is disabled with its reason on %s", async (_, node) => {
+		["all attributes", ALL_ATTRIBUTES, NOTHING_TO_ADD],
+		["the query", QUERY, NOTHING_TO_ADD],
+		["nothing", null, "Select an item in the tree to add to it"],
+	] as const)("is disabled with its reason on %s", async (_, node, reason) => {
 		await show({ tree: treeWith(node) });
 		const add = addButton();
 		expect(add?.getAttribute("aria-disabled")).toBe("true");
 		expect(add?.hasAttribute("disabled")).toBe(false);
-		expect(describedBy(add)).toBe("Select an entity, a link-entity or a filter to add to it");
+		expect(describedBy(add)).toBe(reason);
 		await click(add);
 		expect(menus()).toEqual([]);
 	});
