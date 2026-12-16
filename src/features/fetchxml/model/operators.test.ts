@@ -4,6 +4,8 @@ import {
 	adaptValueForOperator,
 	getOperatorsForAttribute,
 	getOperatorsForAttributeType,
+	keepsOperator,
+	operatorNeedsTime,
 	operatorRequiresValue,
 	operatorValueShape,
 } from "./operators";
@@ -113,6 +115,43 @@ describe("getOperatorsForAttribute (#87)", () => {
 		expect(ops({ AttributeType: "String" })).toEqual(
 			expect.arrayContaining(["gt", "ge", "lt", "le"]),
 		);
+	});
+});
+
+describe("keepsOperator: a condition's operator when its attribute changes (#282)", () => {
+	const type = (AttributeType: string, rest = {}) => ({ AttributeType, ...rest });
+	it.each([
+		["eq", type("String"), true],
+		["eq", type("State"), true],
+		["like", type("String"), true],
+		["like", type("Money"), false],
+		["gt", type("Money"), true],
+		["last-x-days", type("DateTime"), true],
+		["last-x-days", type("String"), false],
+		["last-x-hours", type("DateTime", { DateTimeBehavior: { Value: "UserLocal" } }), true],
+		["last-x-hours", type("DateTime", { DateTimeBehavior: { Value: "DateOnly" } }), false],
+		["not-null", type("Lookup"), true],
+		["under", type("Uniqueidentifier", { IsPrimaryId: true }), true],
+		["under", type("Lookup"), false],
+		// Deprecated, works as ne
+		["neq", type("String"), true],
+	] as const)("%s on %j: %s", (operator, attribute, kept) => {
+		expect(keepsOperator(operator, attribute)).toBe(kept);
+		// As the Operator list offers it
+		const listed = operator === "neq" ? "ne" : operator;
+		expect(getOperatorsForAttribute(attribute).some((o) => o.value === listed)).toBe(kept);
+	});
+
+	it("stays without an attribute, or while its type isn't known", () => {
+		expect(keepsOperator("like", undefined)).toBe(true);
+		expect(keepsOperator("like", {})).toBe(true);
+		expect(keepsOperator(undefined, type("String"))).toBe(true);
+	});
+
+	it("knows which operators the date-only behaviour decides", () => {
+		expect(operatorNeedsTime("last-x-hours")).toBe(true);
+		expect(operatorNeedsTime("last-x-days")).toBe(false);
+		expect(operatorNeedsTime(undefined)).toBe(false);
 	});
 });
 
