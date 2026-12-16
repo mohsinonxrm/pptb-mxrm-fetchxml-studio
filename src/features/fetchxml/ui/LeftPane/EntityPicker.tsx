@@ -4,10 +4,11 @@
  * matches any of them. Used by the tree's root (Change entity…), the root's properties and the
  * first-run picker. With no connection its list says "Not connected".
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { Combobox, Option, makeStyles, tokens } from "@fluentui/react-components";
 import { entityDisplayName, useEntityScope } from "../../state/entityScopeContext";
 import { usePptbContext } from "../../../../shared/hooks/usePptbContext";
+import { usePickerText } from "../../../../shared/components/usePickerText";
 
 const useStyles = makeStyles({
 	// Fluent's Combobox has a built-in minimum width (~250px); in a narrow pane it drew over other
@@ -31,9 +32,6 @@ const useStyles = makeStyles({
 		lineHeight: tokens.lineHeightBase200,
 	},
 });
-
-/** The keys that move through the open list */
-const LIST_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp"]);
 
 export interface EntityPickerProps {
 	/** The query's root entity (logical name), or null on first run */
@@ -72,44 +70,21 @@ export function EntityPicker({
 			})),
 		[scope.entities],
 	);
-	// An entity outside the scope shows by its logical name (#57)
-	const selectedText = (logical: string | null) =>
-		logical ? (options.find((o) => o.value === logical)?.text ?? logical) : "";
-
-	// The field shows the query's entity, reset only when that name changes, never while typing: a list
-	// that's equal but a new array (a re-render upstream) wiped what was typed (PPTB check)
-	const selectedLabel = selectedText(value);
-	const [query, setQuery] = useState(selectedLabel);
-	useEffect(() => {
-		setQuery(selectedLabel);
-	}, [selectedLabel]);
-
-	// Typing replaces the entity shown, from the first letter (#450): its name is selected when the field
-	// gets the focus or the list opens. In the next frame, because a click puts the cursor in the text
-	// first; not once something is typed.
-	const inputRef = useRef<HTMLInputElement>(null);
-	const selectShownName = () =>
-		requestAnimationFrame(() => {
-			const input = inputRef.current;
-			if (input && input === document.activeElement && input.value === selectedLabel)
-				input.select();
-		});
-	// Whether the user moved through the list with the keys since they last typed or opened it with the mouse
-	const movedInList = useRef(false);
-
-	const search = query.trim().toLowerCase();
-	const showsSelection = query === selectedText(value);
-	const filtered = useMemo(
-		() =>
-			!search || showsSelection
-				? options
-				: options.filter(
-						(o) =>
-							o.text.toLowerCase().includes(search) ||
-							o.caption.toLowerCase().includes(search),
-					),
-		[options, search, showsSelection],
-	);
+	// An entity outside the scope shows by its logical name (#57). The picker keeps showing the query's
+	// entity until it changes: the change may still be asked about, and cancelled.
+	const shown = value ? (options.find((o) => o.value === value)?.text ?? value) : "";
+	// The same entity changes nothing (Change entity ignores it), but the row's popover still closes
+	const { search, pickerProps } = usePickerText({ shown, onPick });
+	const filtered = useMemo(() => {
+		const needle = search.toLowerCase();
+		return needle
+			? options.filter(
+					(o) =>
+						o.text.toLowerCase().includes(needle) ||
+						o.caption.toLowerCase().includes(needle),
+				)
+			: options;
+	}, [options, search]);
 	// ~2,000 Options, built once per list or search, not on every render while the picker has focus
 	// (Fluent renders the listbox while the field is focused) (review). The space keeps the option's
 	// name readable: "Account account · accounts".
@@ -143,46 +118,14 @@ export function EntityPicker({
 
 	return (
 		<Combobox
-			ref={inputRef}
+			{...pickerProps}
 			className={styles.combobox}
 			input={{ className: styles.input }}
 			aria-label={ariaLabel}
 			aria-labelledby={ariaLabelledBy}
 			aria-describedby={ariaDescribedBy}
 			placeholder={placeholder}
-			value={query}
 			selectedOptions={value ? [value] : []}
-			onChange={(e) => {
-				movedInList.current = false;
-				setQuery(e.target.value);
-			}}
-			onFocus={selectShownName}
-			onKeyDown={(e) => {
-				if (LIST_KEYS.has(e.key)) movedInList.current = true;
-			}}
-			onOptionSelect={(e, data) => {
-				// Not a pick: Fluent clears the selection when the typed text doesn't start an option's
-				// name. Taking it as one wiped what was typed (#450).
-				if (!data.optionValue) return;
-				// Fluent highlights the first entity when the text is cleared, and Tab or Enter picks what's
-				// highlighted: leaving an empty field isn't choosing that entity (#450 review)
-				if (e.type === "keydown" && !query.trim() && !movedInList.current) {
-					setQuery(selectedLabel);
-					return;
-				}
-				// Any pick: the same entity changes nothing (Change entity ignores it), but the row's
-				// popover still closes (review)
-				onPick(data.optionValue);
-				// The picker shows the query's entity; a change that's cancelled leaves it as it was
-				setQuery(selectedText(value));
-			}}
-			onOpenChange={(e, data) => {
-				if (data.open) {
-					// Not on close: Fluent closes the list before it reports the pick
-					if (e.type !== "keydown") movedInList.current = false;
-					selectShownName();
-				} else setQuery(selectedText(value));
-			}}
 			// Below the field, as tall as the room there: with ~2,000 entities the list is taller than the
 			// window. Measured against the window, not the popover or the scrolling Properties panel
 			// around the field, or Fluent moves it beside the field (PPTB check).

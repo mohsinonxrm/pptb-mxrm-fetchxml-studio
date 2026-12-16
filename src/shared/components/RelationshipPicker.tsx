@@ -15,7 +15,6 @@ import {
 	useId,
 	Spinner,
 	tokens,
-	type ComboboxProps,
 } from "@fluentui/react-components";
 import { debugLog } from "../utils/debug";
 import {
@@ -33,6 +32,7 @@ import {
 	filterRelationshipOptions,
 	type RelationshipOption,
 } from "../../features/fetchxml/model/relationshipOptions";
+import { usePickerText } from "./usePickerText";
 
 export type { RelationshipOption } from "../../features/fetchxml/model/relationshipOptions";
 
@@ -109,7 +109,6 @@ export function RelationshipPicker({
 					: undefined,
 		);
 	}, [error, namesError, retry]);
-	const [query, setQuery] = useState<string>("");
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	// Reload when the "Advanced Find only" setting changes (#57)
 	const advancedFindOnly = useAdvancedFindOnly();
@@ -188,44 +187,30 @@ export function RelationshipPicker({
 		};
 	}, [entityLogicalName, advancedFindOnly, attempt]);
 
-	// Sync query with selected value
 	useEffect(() => {
-		if (value) {
-			const rel = relationships.find((r) => r.schemaName === value);
-			setSelectedId(rel?.id ?? null);
-			setQuery(rel ? rel.displayText : value);
-		} else {
-			setSelectedId(null);
-			setQuery("");
-		}
+		setSelectedId(
+			value ? (relationships.find((r) => r.schemaName === value)?.id ?? null) : null,
+		);
 	}, [value, relationships]);
 
-	// Manual filtering that preserves grouping; the selected value's own text shows every option
 	const selected = relationships.find((r) => r.id === selectedId);
-	const searchQuery = selected && query === selected.displayText ? "" : query;
-	const filteredRelationships = useMemo(
-		() => filterRelationshipOptions(relationships, searchQuery),
-		[relationships, searchQuery],
-	);
-
-	const onOptionSelect: ComboboxProps["onOptionSelect"] = (_e, data) => {
-		const id = data.optionValue;
-		debugLog("relationshipPicker", "Relationship selected:", { id });
-
-		if (id) {
+	const { search, pickerProps } = usePickerText({
+		shown: selected?.displayText ?? value ?? "",
+		onPick: (id) => {
 			const rel = relationships.find((r) => r.id === id);
-			if (rel) {
-				debugLog("relationshipPicker", "Found relationship details:", rel);
-				setSelectedId(rel.id);
-				setQuery(rel.displayText);
-				onChange(rel);
-			}
-		} else {
-			// Handle clear
-			setSelectedId(null);
-			setQuery("");
-		}
-	};
+			debugLog("relationshipPicker", "Relationship selected:", rel);
+			if (!rel) return;
+			setSelectedId(rel.id);
+			onChange(rel);
+		},
+		onClear: () => setSelectedId(null),
+	});
+
+	// Manual filtering that preserves grouping
+	const filteredRelationships = useMemo(
+		() => filterRelationshipOptions(relationships, search),
+		[relationships, search],
+	);
 
 	if (loading) {
 		return <Spinner size="tiny" label="Loading relationships…" />;
@@ -250,10 +235,8 @@ export function RelationshipPicker({
 		<Combobox
 			aria-labelledby={comboId}
 			listbox={LISTBOX_PROPS}
-			value={query}
+			{...pickerProps}
 			selectedOptions={selectedId ? [selectedId] : []}
-			onOptionSelect={onOptionSelect}
-			onChange={(ev) => setQuery(ev.target.value)}
 			placeholder={
 				relationships.length === 0 && entityLogicalName
 					? "No relationships found"
@@ -262,8 +245,8 @@ export function RelationshipPicker({
 			disabled={disabled || relationships.length === 0}
 			clearable
 		>
-			{filteredRelationships.length === 0 && searchQuery.trim() ? (
-				<Option disabled>{`No relationships match "${searchQuery.trim()}"`}</Option>
+			{filteredRelationships.length === 0 && search ? (
+				<Option disabled>{`No relationships match "${search}"`}</Option>
 			) : (
 				RELATIONSHIP_CATEGORIES.map((category) => {
 					const options = filteredRelationships.filter((r) => r.category === category);

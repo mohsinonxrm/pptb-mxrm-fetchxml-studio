@@ -6,6 +6,7 @@
 import { useMemo } from "react";
 import { Combobox, Option, Field, makeStyles, tokens, Text } from "@fluentui/react-components";
 import type { Solution } from "../../api/pptbClient";
+import { usePickerText } from "../../../../shared/components/usePickerText";
 
 const useStyles = makeStyles({
 	container: {
@@ -60,18 +61,16 @@ export function SolutionPicker({
 		);
 	}, [solutions]);
 
-	// Handle selection change
-	const handleOptionSelect = (
-		_: unknown,
-		data: { optionValue?: string; optionText?: string },
-	) => {
-		if (data.optionValue === "__none__") {
-			onSolutionChange(null);
-		} else {
-			const solution = solutions.find((s) => s.solutionid === data.optionValue);
-			onSolutionChange(solution || null);
-		}
-	};
+	const { search, pickerProps } = usePickerText({
+		shown: selectedSolution ? selectedSolution.friendlyname || selectedSolution.uniquename : "",
+		onPick: (id) => onSolutionChange(solutions.find((s) => s.solutionid === id) ?? null),
+	});
+	const needle = search.toLowerCase();
+	const shownSolutions = sortedSolutions.filter(
+		(s) =>
+			(s.friendlyname ?? "").toLowerCase().includes(needle) ||
+			s.uniquename.toLowerCase().includes(needle),
+	);
 
 	return (
 		<div className={styles.container}>
@@ -79,18 +78,28 @@ export function SolutionPicker({
 				<Combobox
 					className={styles.combobox}
 					placeholder="Select solution (optional)"
-					value={selectedSolution?.friendlyname || ""}
-					onOptionSelect={handleOptionSelect}
+					{...pickerProps}
+					selectedOptions={selectedSolution ? [selectedSolution.solutionid] : []}
 					disabled={disabled}
 				>
-					<Option value="__none__" text="">
-						<span
-							style={{ fontStyle: "italic", color: tokens.colorNeutralForeground3 }}
-						>
-							None - don't add to any solution
-						</span>
-					</Option>
-					{sortedSolutions.map((solution) => (
+					{!needle && (
+						<Option value="__none__" text="">
+							<span
+								style={{
+									fontStyle: "italic",
+									color: tokens.colorNeutralForeground3,
+								}}
+							>
+								None - don't add to any solution
+							</span>
+						</Option>
+					)}
+					{needle && shownSolutions.length === 0 && (
+						<Option disabled value="" text="">
+							No solutions match your search
+						</Option>
+					)}
+					{shownSolutions.map((solution) => (
 						<Option
 							key={solution.solutionid}
 							value={solution.solutionid}
