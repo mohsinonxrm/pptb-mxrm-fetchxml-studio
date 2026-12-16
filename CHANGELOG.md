@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔧 Fixed
 
+- **Filter by… on a self-join's column no longer stops the query running (#440).** In a self-join, **Filter by…** on a column of a link-entity with no alias added a condition whose `entityname` was the root entity's name, which Dataverse rejects (0x80041108). The header menu now shows **Filter by…** disabled with "Give this link-entity an alias to filter by its columns", as it already does for sorting (#401; owner decisions). The same goes for two link-entities to one entity when this one has no alias (#456). A link-entity whose alias is the root entity's name is disabled too, and asks for a different alias: Dataverse reads that name as the root entity.
 - **Whole numbers in the tree's conditions are grouped for your locale (#239).** "Employees equals 5,000", as other numbers already read, once the column's format is known to be a plain number. Durations, time zones, languages and locales stay as written ("Language equals 1033").
 
 ### 🏗️ Technical

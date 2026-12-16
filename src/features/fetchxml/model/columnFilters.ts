@@ -17,8 +17,9 @@
  * https://learn.microsoft.com/power-apps/developer/data-platform/fetchxml/filter-rows#filters-on-link-entity
  */
 
-import type { ConditionNode, FetchNode, FilterNode, NodeId } from "./nodes";
-import { resolveColumn } from "./queryColumns";
+import type { ConditionNode, FetchNode, FilterNode, LinkEntityNode, NodeId } from "./nodes";
+import { collectQueryColumnsLinks, resolveColumn } from "./queryColumns";
+import { resolveEntityname } from "./treeUtils";
 
 /** What a column filter's condition targets */
 export interface ColumnFilterTarget {
@@ -29,7 +30,21 @@ export interface ColumnFilterTarget {
 	entityName: string;
 }
 
-/** The condition a column filter targets, or why the column can't be filtered */
+/** A link-entity without an alias, whose name doesn't name it alone (a self-join, #440; two joins to one entity, #456) */
+export const NEEDS_ALIAS_FILTER_REASON = "Give this link-entity an alias to filter by its columns";
+/** A link-entity aliased with the root entity's name: entityname would mean the root entity (#440) */
+export const ROOT_NAME_ALIAS_FILTER_REASON =
+	"This link-entity's alias is the root entity's name. Change the alias to filter by its columns";
+
+/**
+ * The condition a column filter targets, or why the column can't be filtered.
+ *
+ * On a condition, entityname with the root entity's name always means the root entity: Dataverse
+ * rejects it in a self-join (0x80041108) and filters the root entity otherwise (verified live
+ * 2026-12-14, #401). A name two joined link-entities share is rejected too (0x80041108, #345), and one
+ * that's another link-entity's alias means that one. Owner decisions (2026-12-15): such columns are
+ * disabled with a reason, like sorting a self-join (#440, #456).
+ */
 export function columnFilterTarget(
 	fetch: FetchNode,
 	columnKey: string,
@@ -42,10 +57,16 @@ export function columnFilterTarget(
 	const column = resolveColumn(fetch, columnKey);
 	if (!column) return { reason: "This column isn't an attribute in the query." };
 	if (column.isRoot) return { attribute: column.attribute.name, entityName: fetch.entity.name };
-	const link = column.container;
+	const link = column.container as LinkEntityNode;
+	if (link.alias === fetch.entity.name) return { reason: ROOT_NAME_ALIAS_FILTER_REASON };
+	if (
+		!link.alias &&
+		resolveEntityname(fetch, collectQueryColumnsLinks(fetch), link.name, true) !== link
+	)
+		return { reason: NEEDS_ALIAS_FILTER_REASON };
 	return {
 		attribute: column.attribute.name,
-		entityname: "alias" in link && link.alias ? link.alias : link.name,
+		entityname: link.alias || link.name,
 		entityName: link.name,
 	};
 }
