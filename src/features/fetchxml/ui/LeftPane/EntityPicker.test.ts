@@ -3,7 +3,7 @@
  * matches any of them; an entity outside the scope shows by its logical name (#57); and the list
  * says why it's empty (no connection, no scope).
  */
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	cleanup,
@@ -160,6 +160,39 @@ describe("what's typed (PPTB check)", () => {
 		);
 		await flush(3);
 		expect(input()?.value).toBe("cont");
+	});
+});
+
+describe("typing in a picker that shows the query's entity (#450)", () => {
+	it("keeps text that starts no entity's name, and filters by it", async () => {
+		installHost();
+		const onPick = vi.fn();
+		await show("account", onPick);
+		await flush(5);
+		await click(input());
+		// Fluent clears the selection for these and reports it as an option select with no value
+		for (const [typed, found] of [
+			["cr8a1", ["Project cr8a1_project · cr8a1_projects"]],
+			["ontact", ["Contact contact · contacts"]],
+			["zzz", ["No entities found"]],
+		] as const) {
+			await typeInto(input(), typed);
+			await flush(3);
+			expect(input()?.value).toBe(typed);
+			expect(options()).toEqual(found);
+		}
+		expect(onPick).not.toHaveBeenCalled();
+	});
+
+	it("selects the entity's name when it gets the focus, so typing replaces it", async () => {
+		installHost();
+		await show("account");
+		await flush(5);
+		await act(async () => {
+			input()?.focus();
+			await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+		});
+		expect([input()?.selectionStart, input()?.selectionEnd]).toEqual([0, "Account".length]);
 	});
 });
 

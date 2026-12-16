@@ -23,7 +23,7 @@ import {
 	parseLayoutXml,
 } from "../model/layoutxml";
 import type { SortPlan } from "../model/queryColumns";
-import { collectLinkEntityAliases, generateUniqueAlias } from "../model/aliasUtils";
+import { collectTakenAliases, generateUniqueAlias } from "../model/aliasUtils";
 import {
 	addColumnFilter,
 	clearColumnFilters,
@@ -917,7 +917,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			}
 
 			// Collect existing aliases to ensure uniqueness
-			const existingAliases = collectLinkEntityAliases(state.fetchQuery);
+			const existingAliases = collectTakenAliases(state.fetchQuery);
 			const uniqueAlias = generateUniqueAlias("new_entity", existingAliases);
 
 			// Create new link-entity node
@@ -974,7 +974,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			}
 
 			// Collect existing aliases to ensure uniqueness
-			const existingAliases = collectLinkEntityAliases(state.fetchQuery);
+			const existingAliases = collectTakenAliases(state.fetchQuery);
 			const uniqueAlias = generateUniqueAlias(action.name, existingAliases);
 
 			// Create new link-entity node with provided configuration

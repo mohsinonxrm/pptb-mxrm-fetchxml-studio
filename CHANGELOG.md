@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔧 Fixed
+
+- **The tree keeps its readable names (#449).** About 5 minutes after they loaded, entity rows went back to logical names ("account", "parent (outer)") until the metadata was read again. Names on screen now use what's already loaded, however old; the same goes for related columns' headers, the relationship picker, Add related columns and the record dialogs. Since 1.8.0-beta.1.
+- **Typing in Change entity… works for any part of a name (#450).** Text that didn't start an entity's display name, such as a logical name, was erased as you typed. The field's text is also selected when it gets the focus, so typing replaces it. Since 1.8.0-beta.1.
+- **A self-join no longer gets the root entity's name as its alias (#451).** Picking a relationship from an entity to itself, such as account to its parent account, filled in the alias `account`, which Dataverse reads as the root entity, so the columns couldn't be filtered. The alias is now `account_a1`. A new link-entity's alias also no longer takes the name of a link-entity that has no alias.
+
 ## [1.8.0-beta.1] - 2026-12-14
 
 ### 🔧 Changed

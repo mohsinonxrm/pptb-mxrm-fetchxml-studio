@@ -37,7 +37,7 @@ import {
 import { planManyToManyJoin } from "../../../../model/manyToMany";
 import { loadEntityMetadata } from "../../../../api/dataverseMetadata";
 import { useBuilder } from "../../../../state/builderContext";
-import { collectLinkEntityAliases, generateUniqueAlias } from "../../../../model/aliasUtils";
+import { collectTakenAliases, generateUniqueAlias } from "../../../../model/aliasUtils";
 import { findLinkAliasReferences, type LinkAliasReference } from "../../../../model/treeUtils";
 import { DOCS } from "../docLinks";
 import { useEditorStyles } from "../editorStyles";
@@ -300,7 +300,7 @@ export function LinkEntityEditor({
 			updates.name &&
 			fetchQuery
 		) {
-			const otherAliases = collectLinkEntityAliases(fetchQuery);
+			const otherAliases = collectTakenAliases(fetchQuery);
 			otherAliases.delete(node.alias);
 			updates.alias = generateUniqueAlias(updates.name, otherAliases);
 		}

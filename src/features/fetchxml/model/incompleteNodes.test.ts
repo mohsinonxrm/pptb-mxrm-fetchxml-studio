@@ -13,7 +13,7 @@ import { generateFetchXml } from "./fetchxml";
 import { parseFetchXml } from "./fetchxmlParser";
 import { conditionValueIssue, validateQueryRules, valueofScopes } from "./fetchxmlRules";
 import { planAggregateOff } from "./aggregateToggle";
-import { collectLinkEntityAliases } from "./aliasUtils";
+import { collectTakenAliases } from "./aliasUtils";
 import { columnFilterTarget, columnFilterConditions, findColumnFilterGroup } from "./columnFilters";
 import {
 	collectQueryColumns,
@@ -119,7 +119,7 @@ function consumeAll(fetch: FetchNode) {
 	collectAllFilters(fetch).forEach((f) => f.conditions.forEach((c) => conditionValueIssue(c)));
 	planAggregateOff(fetch);
 	planAggregateOff({ ...fetch, options: { ...fetch.options, aggregate: true } });
-	collectLinkEntityAliases(fetch);
+	collectTakenAliases(fetch);
 	collectQueryColumns(fetch).forEach((c) => {
 		resolveColumn(fetch, c.key);
 		columnFilterTarget(fetch, c.key);

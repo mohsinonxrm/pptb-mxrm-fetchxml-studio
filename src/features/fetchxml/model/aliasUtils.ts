@@ -39,13 +39,15 @@ export function sanitizeAlias(raw: string): string {
 }
 
 /**
- * Every link-entity alias in the query, including link-entities inside filters (#94: those were
- * skipped, so a generated alias could collide with one).
+ * The names a new link-entity's alias can't have: other link-entities' aliases, the root entity's
+ * name (entityname with it means the root entity, #401, so a self-join couldn't be filtered or sorted
+ * by its columns, #451), and the names of link-entities without an alias, which that name refers to.
  */
-export function collectLinkEntityAliases(fetch: FetchNode): Set<string> {
-	return new Set(
-		collectAllLinkEntities(fetch).flatMap((link) => (link.alias ? [link.alias] : [])),
-	);
+export function collectTakenAliases(fetch: FetchNode): Set<string> {
+	return new Set([
+		fetch.entity.name,
+		...collectAllLinkEntities(fetch).map((link) => link.alias || link.name),
+	]);
 }
 
 /**

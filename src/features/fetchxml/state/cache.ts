@@ -179,6 +179,27 @@ class MetadataCache {
 	}
 
 	/**
+	 * What's known about an entity, however old: for names and labels on screen (#449). The other
+	 * getters return nothing once an entry is stale, so a loader reads it again; a render that used
+	 * them fell back to logical names after 5 minutes, as nothing asked for a reload. clear() still
+	 * drops it, so a connection change never shows another environment's names.
+	 */
+	knownEntity(logicalName: string): EntityMetadata | undefined {
+		const inList = (list: CacheEntry<EntityMetadata[]> | null) =>
+			list?.data?.find((e) => e.LogicalName === logicalName);
+		return (
+			this.entities.get(logicalName)?.data?.metadata ??
+			inList(this.allEntityMetadataCache) ??
+			inList(this.allEntitiesCache)
+		);
+	}
+
+	/** What's known about an entity's attributes, however old: for labels, as knownEntity (#449) */
+	knownEntityAttributes(cacheKey: string): AttributeMetadata[] | undefined {
+		return this.entities.get(cacheKey)?.data?.attributes;
+	}
+
+	/**
 	 * Set entity metadata in cache
 	 */
 	setEntityMetadata(logicalName: string, metadata: EntityMetadata): void {

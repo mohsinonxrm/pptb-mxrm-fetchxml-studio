@@ -136,10 +136,21 @@ export function EntityPicker({
 			value={query}
 			selectedOptions={value ? [value] : []}
 			onChange={(e) => setQuery(e.target.value)}
+			// Typing replaces the entity shown, from the first letter (#450). After the click that gave
+			// the focus, which puts the cursor in the text.
+			onFocus={(e) => {
+				const input = e.target;
+				requestAnimationFrame(() => {
+					if (document.activeElement === input) input.select();
+				});
+			}}
 			onOptionSelect={(_, data) => {
+				// Not a pick: Fluent clears the selection when the typed text doesn't start an option's
+				// name. Taking it as one wiped what was typed (#450).
+				if (!data.optionValue) return;
 				// Any pick: the same entity changes nothing (Change entity ignores it), but the row's
 				// popover still closes (review)
-				if (data.optionValue) onPick(data.optionValue);
+				onPick(data.optionValue);
 				// The picker shows the query's entity; a change that's cancelled leaves it as it was
 				setQuery(selectedText(value));
 			}}

@@ -68,6 +68,36 @@ describe("metadataCache String MaxLength (#97)", () => {
 	});
 });
 
+describe("metadataCache.knownEntity (#449)", () => {
+	const AFTER_TTL = 6 * 60 * 1000;
+	afterEach(() => void vi.useRealTimers());
+
+	it("still knows an entity once its entry is stale, while the loaders' getter asks for a reload", () => {
+		vi.useFakeTimers();
+		metadataCache.setEntityMetadata("account", entity("account"));
+		metadataCache.setAllEntityMetadata([entity("contact")]);
+		metadataCache.setAllEntities([entity("team")]);
+		metadataCache.setEntityAttributes("account__all", []);
+		vi.advanceTimersByTime(AFTER_TTL);
+		expect(metadataCache.getEntityMetadata("account")).toBeUndefined();
+		expect(metadataCache.getAllEntityMetadata()).toBeUndefined();
+		for (const name of ["account", "contact", "team"])
+			expect(metadataCache.knownEntity(name)?.LogicalName).toBe(name);
+		expect(metadataCache.knownEntityAttributes("account__all")).toEqual([]);
+		expect(metadataCache.knownEntity("nope")).toBeUndefined();
+	});
+
+	it("forgets everything on clear, so a new connection never shows the old one's names", () => {
+		metadataCache.setEntityMetadata("account", entity("account"));
+		metadataCache.setAllEntities([entity("team")]);
+		metadataCache.setEntityAttributes("account__all", []);
+		metadataCache.clear();
+		expect(metadataCache.knownEntity("account")).toBeUndefined();
+		expect(metadataCache.knownEntity("team")).toBeUndefined();
+		expect(metadataCache.knownEntityAttributes("account__all")).toBeUndefined();
+	});
+});
+
 describe("metadataCache.generationGuard", () => {
 	it("tells a request started before a clear that its answer is stale", () => {
 		const isCurrent = metadataCache.generationGuard();

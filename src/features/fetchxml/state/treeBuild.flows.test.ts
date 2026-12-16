@@ -816,6 +816,22 @@ describe("6. defaults and unique aliases", () => {
 		});
 		expect(linkById(t.query, target)?.alias).toBe("team_a1");
 	});
+
+	it("addLinkEntityWithConfig never gives a self-join the root entity's name (#451)", async () => {
+		const t = await startBuilder("account");
+		let link = "";
+		await t.run((b) => {
+			link = b.addLinkEntityWithConfig(
+				t.query.entity.id,
+				"account",
+				"accountid",
+				"parentaccountid",
+				"outer",
+				"N1",
+			);
+		});
+		expect(linkById(t.query, link)?.alias).toBe("account_a1");
+	});
 });
 
 // ---------------------------------------------------------------------------------------------
