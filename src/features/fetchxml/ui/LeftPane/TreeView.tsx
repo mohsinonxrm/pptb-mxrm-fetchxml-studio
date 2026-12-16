@@ -82,6 +82,7 @@ import {
 import { TreeNodeIcon } from "./TreeNodeIcon";
 import { TreeStatusIcon, type TreeStatusFinding } from "./TreeStatusIcon";
 import { optionSetKey, useConditionOptionSets } from "./useConditionOptionSets";
+import { useColumnFormats } from "./useColumnFormats";
 import { loadEntityAttributes } from "../../api/dataverseMetadata";
 import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
 import {
@@ -417,6 +418,7 @@ export function TreeView({
 	const metaOf = (entityName: string | undefined, attribute: string | undefined) =>
 		entityName && attribute ? attributeMetadata?.get(entityName)?.get(attribute) : undefined;
 	const optionSets = useConditionOptionSets(fetchQuery, attributeMetadata, entities);
+	const formatOf = useColumnFormats(fetchQuery, attributeMetadata, entities);
 
 	// Captions show when the tree is at least 340 px wide (#283): the docked pane, the peek and the
 	// drawer alike
@@ -1044,8 +1046,11 @@ export function TreeView({
 		if (attr.rowAggregate) badges.push({ text: "Child count" });
 		return renderRow({
 			id: attr.id,
-			// The column type's icon (#230); the generic one while metadata loads
-			icon: nodeIcon({ role: "column", icon: attributeIcon(meta) }),
+			// The column type's icon (#230), the generic one while metadata loads; then its format's (#239)
+			icon: nodeIcon({
+				role: "column",
+				icon: attributeIcon(meta, formatOf(entityName, meta)),
+			}),
 			...readable(readableAttribute(attr, meta)),
 			badges,
 			deleteTarget: deleteTargetOf(attr),
@@ -1092,7 +1097,11 @@ export function TreeView({
 		const meta = metaOf(entityName, condition.attribute);
 		const optionSet = optionSets.get(optionSetKey(entityName, condition.attribute));
 		const label = readableCondition(condition, {
-			attribute: meta && { ...meta, ...(optionSet && { OptionSet: optionSet }) },
+			attribute: meta && {
+				...meta,
+				...(optionSet && { OptionSet: optionSet }),
+				Format: formatOf(entityName, meta),
+			},
 			valueofDisplayName: displayNameOf(metaOf(entityName, condition.valueof)),
 		});
 

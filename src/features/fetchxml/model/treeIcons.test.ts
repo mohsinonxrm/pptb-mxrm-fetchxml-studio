@@ -5,6 +5,9 @@ import {
 	NODE_ICONS,
 	UNKNOWN_ATTRIBUTE_ICON,
 	attributeIcon,
+	attributeTypeName,
+	columnFormatText,
+	normalizeColumnFormat,
 	normalizeTreeIconStyle,
 	sourceTypeBadge,
 } from "./treeIcons";
@@ -109,5 +112,73 @@ describe("tree icons (#230)", () => {
 		expect(normalizeTreeIconStyle("color")).toBe("color");
 		for (const v of ["tinted", "tiles", undefined, null, 1])
 			expect(normalizeTreeIconStyle(v)).toBe("tinted");
+	});
+});
+
+describe("column formats (#239)", () => {
+	// [base type, the property's raw value, the icon]
+	const FORMATS: [string, unknown, string][] = [
+		["StringType", { Value: "Email" }, "Mail"],
+		["StringType", { Value: "Phone" }, "Call"],
+		["StringType", { Value: "Url" }, "Globe"],
+		["StringType", { Value: "TickerSymbol" }, "DataTrending"],
+		["IntegerType", "Duration", "Timer"],
+		["IntegerType", "TimeZone", "GlobeClock"],
+		["IntegerType", "Language", "LocalLanguage"],
+		["DateTimeType", "DateOnly", "CalendarLtr"],
+	];
+
+	it.each(FORMATS)("%s with %j gets its own icon", (type, raw, icon) => {
+		expect(attributeIcon(attr(type), raw)).toBe(icon);
+	});
+
+	it("reads the names Learn's Column format table uses too (PhoneNumber, URL)", () => {
+		expect(attributeIcon(attr("StringType"), { Value: "PhoneNumber" })).toBe("Call");
+		expect(attributeIcon(attr("StringType"), { Value: "URL" })).toBe("Globe");
+	});
+
+	it("changes the icon of its own base type only", () => {
+		for (const [type, raw] of FORMATS)
+			for (const other of LEARN_TYPES.filter((t) => t !== type)) {
+				expect(attributeIcon(attr(other), raw), `${JSON.stringify(raw)} on ${other}`).toBe(
+					ATTRIBUTE_TYPE_ICONS[other],
+				);
+				expect(normalizeColumnFormat(other, raw)).toBeUndefined();
+			}
+		expect(attributeIcon(undefined, { Value: "Email" })).toBe(UNKNOWN_ATTRIBUTE_ICON);
+	});
+
+	it("keeps the primary key's icon", () => {
+		for (const [type, raw] of FORMATS)
+			expect(attributeIcon(attr(type, { IsPrimaryId: true }), raw)).toBe("Key");
+	});
+
+	it("keeps the base icon for every other value, and while the format is unknown", () => {
+		const names = ["Text", "TextArea", "PhoneticGuide", "VersionNumber", "Json", "RichText"];
+		for (const Value of [...names, "SomethingNew", "", null, undefined])
+			expect(attributeIcon(attr("StringType"), { Value }), String(Value)).toBe("TextT");
+		for (const raw of ["None", "Locale", "", 1, null, undefined])
+			expect(attributeIcon(attr("IntegerType"), raw), String(raw)).toBe("NumberSymbol");
+		for (const raw of ["DateAndTime", null, undefined])
+			expect(attributeIcon(attr("DateTimeType"), raw), String(raw)).toBe("CalendarClock");
+	});
+
+	it("reads both raw shapes", () => {
+		expect(columnFormatText({ Value: "Email" })).toBe("Email");
+		expect(columnFormatText("Duration")).toBe("Duration");
+		expect(columnFormatText({})).toBeUndefined();
+		expect(columnFormatText(null)).toBeUndefined();
+		expect(normalizeColumnFormat("StringType", { Value: "Phone" })).toBe("PhoneNumber");
+		expect(normalizeColumnFormat("IntegerType", "Duration")).toBe("Duration");
+		expect(normalizeColumnFormat("DateTimeType", "DateOnly")).toBe("DateOnly");
+		expect(normalizeColumnFormat(undefined, "DateOnly")).toBeUndefined();
+	});
+
+	it("names the type from AttributeType when AttributeTypeName is missing", () => {
+		expect(attributeTypeName({ AttributeType: "Integer" })).toBe("IntegerType");
+		expect(attributeTypeName(undefined)).toBeUndefined();
+		expect(attributeIcon(attr(undefined, { AttributeType: "Integer" }), "Duration")).toBe(
+			"Timer",
+		);
 	});
 });

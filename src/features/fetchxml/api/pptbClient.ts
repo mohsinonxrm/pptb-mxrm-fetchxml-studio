@@ -356,22 +356,60 @@ export async function getEntityAttributes(
 	return attributes;
 }
 
+/** The column types whose format FXS reads, each with its own type cast (#239) */
+export type ColumnCast = "String" | "Integer" | "DateTime";
+
+/** What the casts add to an entity's attribute list, which can't include it */
+export interface ColumnDetails {
+	LogicalName: string;
+	/** String: conditions on ones longer than 850 characters are slow (#97) */
+	MaxLength?: number;
+	/** String: Email, Phone, Url… */
+	FormatName?: { Value?: string };
+	/** Integer: None, Duration, TimeZone, Language or Locale. DateTime: DateOnly or DateAndTime. */
+	Format?: string;
+	DateTimeBehavior?: { Value?: string };
+}
+
+const COLUMN_CAST_QUERIES: Record<ColumnCast, string> = {
+	String: "StringAttributeMetadata?$select=LogicalName,MaxLength,FormatName",
+	Integer: "IntegerAttributeMetadata?$select=LogicalName,Format",
+	DateTime: "DateTimeAttributeMetadata?$select=LogicalName,Format,DateTimeBehavior",
+};
+
 /**
- * MaxLength of every String attribute of an entity (#97: conditions on String attributes longer
- * than 850 characters are slow). MaxLength is only on the String / Memo types, so it's read with
- * the StringAttributeMetadata cast; only LogicalName and MaxLength are returned.
+ * The formats (and MaxLength, or date behaviour) of an entity's String, Integer or DateTime columns,
+ * by logical name. One request per entity and cast, cached and shared by everything that needs it:
+ * the tree's icons and whole numbers (#239), the large text attribute advice (#97) and the Excel
+ * export's dates (#184).
  * https://learn.microsoft.com/power-apps/developer/data-platform/webapi/query-metadata-web-api
  */
-export async function getStringAttributeMaxLengths(
+export async function loadColumnDetails(
 	logicalName: string,
-): Promise<AttributeMetadata[]> {
-	if (!isDataverseAvailable()) {
-		throw new Error("PPTB Dataverse API not available");
+	cast: ColumnCast,
+): Promise<Map<string, ColumnDetails>> {
+	const cached = metadataCache.getColumnDetails(logicalName, cast);
+	if (cached) return cached;
+	const inFlight = metadataCache.getColumnDetailsPromise(logicalName, cast);
+	if (inFlight) return inFlight;
+	if (!isDataverseAvailable()) throw new Error("PPTB Dataverse API not available");
+
+	const isCurrent = metadataCache.generationGuard();
+	const query = `EntityDefinitions(LogicalName='${odataString(logicalName)}')/Attributes/Microsoft.Dynamics.CRM.${COLUMN_CAST_QUERIES[cast]}`;
+	debugLog("metadataAPI", `📡 GET ${cast} column details for '${logicalName}': ${query}`);
+	const promise = window.dataverseAPI!.queryData(query).then((result) => {
+		const rows = result.value as unknown as ColumnDetails[];
+		return new Map(rows.map((row) => [row.LogicalName, row]));
+	});
+	metadataCache.setColumnDetailsPromise(logicalName, cast, promise);
+	try {
+		const details = await promise;
+		if (isCurrent()) metadataCache.setColumnDetails(logicalName, cast, details);
+		return details;
+	} catch (error) {
+		if (isCurrent()) metadataCache.clearColumnDetailsPromise(logicalName, cast);
+		throw error;
 	}
-	const query = `EntityDefinitions(LogicalName='${odataString(logicalName)}')/Attributes/Microsoft.Dynamics.CRM.StringAttributeMetadata?$select=LogicalName,MaxLength`;
-	debugLog("metadataAPI", `📡 GET String MaxLength for '${logicalName}': ${query}`);
-	const result = await window.dataverseAPI!.queryData(query);
-	return result.value as unknown as AttributeMetadata[];
 }
 
 /**
@@ -1004,7 +1042,7 @@ export interface FormattingMetadata {
 /**
  * The formats and behaviours of an entity's date attributes, and the precision of its money,
  * decimal and floating point ones (#184), which the attribute list doesn't include: one request
- * per type. Memoized per connection.
+ * per type, the dates' shared with the query tree (#239). Memoized per connection.
  */
 export function loadFormattingMetadata(
 	entityLogicalName: string,
@@ -1013,10 +1051,8 @@ export function loadFormattingMetadata(
 		const result = new Map<string, FormattingMetadata>();
 		if (!isDataverseAvailable()) return result;
 		const base = `EntityDefinitions(LogicalName='${odataString(entityLogicalName)}')/Attributes`;
-		const responses = await Promise.all([
-			window.dataverseAPI!.queryData(
-				`${base}/Microsoft.Dynamics.CRM.DateTimeAttributeMetadata?$select=LogicalName,Format,DateTimeBehavior`,
-			),
+		const [dates, ...responses] = await Promise.all([
+			loadColumnDetails(entityLogicalName, "DateTime"),
 			window.dataverseAPI!.queryData(
 				`${base}/Microsoft.Dynamics.CRM.MoneyAttributeMetadata?$select=LogicalName,Precision,PrecisionSource`,
 			),
@@ -1027,9 +1063,10 @@ export function loadFormattingMetadata(
 				`${base}/Microsoft.Dynamics.CRM.DoubleAttributeMetadata?$select=LogicalName,Precision`,
 			),
 		]);
-		for (const row of responses.flatMap(
+		const rows = responses.flatMap(
 			(response) => (response as { value?: unknown[] }).value ?? [],
-		)) {
+		);
+		for (const row of [...dates.values(), ...rows]) {
 			const { LogicalName, ...meta } = row as FormattingMetadata & { LogicalName: string };
 			result.set(LogicalName, meta);
 		}

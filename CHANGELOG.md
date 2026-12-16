@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔧 Changed
+
+- **Attribute icons in the tree show the column's format (#239).** Email, phone, URL and ticker symbol text, duration, time zone and language whole numbers, and date-only dates each have their own icon instead of their type's. **Date only** goes by the column's `Format`, not its behavior; every other format keeps the type's icon. The type's icon shows first and is refined when the format arrives, without moving the row, and stays if the read fails. Only the formats the query needs are read: for each entity, those of the base types (text, whole number, date) its attributes in the query use, at most three cached requests (owner decision, 2026-12-15).
+
+### 🔧 Fixed
+
+- **Whole numbers in the tree's conditions are grouped for your locale (#239).** "Employees equals 5,000", as other numbers already read, once the column's format is known to be a plain number. Durations, time zones, languages and locales stay as written ("Language equals 1033").
+
+### 🏗️ Technical
+
+- **Column formats (#239):** `loadColumnDetails(entity, cast)` reads the String, Integer or DateTime type cast once per entity (cached, shared while in flight, dropped on a connection change). The String read returns `MaxLength` and `FormatName` together and also serves `loadStringMaxLengths` (the large text attribute advice, #97), and the Excel export's `loadFormattingMetadata` (#184) takes its dates from the DateTime one. `useColumnFormats` works out the reads a query needs (a whole number used only in a condition counts when the condition shows a value) and `attributeIcon` takes the raw format, which counts on its own base type only. The API answers `Phone` and `Url` where Learn's *Column format* table says `PhoneNumber` and `URL` (Learn, *Format and FormatName columns*); both are accepted.
+
 ## [1.8.0-beta.1] - 2026-12-14
 
 ### 🔧 Changed

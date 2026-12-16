@@ -372,7 +372,7 @@ function valueWords(
 		return shortGuid();
 	}
 	// A whole number column with a format (Language, Time Zone, Duration, Locale) is a code, not a
-	// quantity: 1033 stays 1033. Its Format isn't in the tree's metadata, so only a known None groups.
+	// quantity: 1033 stays 1033. The tree reads the Format separately (#239), so only a known None groups.
 	if (type === "Integer" && meta?.Format !== "None") return { text: raw };
 	if (NUMBER_TYPES.has(type)) return { text: localeNumber(raw, ctx.locale) ?? raw };
 	return { text: raw };

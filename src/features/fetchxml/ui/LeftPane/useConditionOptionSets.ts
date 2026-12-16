@@ -32,8 +32,15 @@ const hasChoices = (meta: AttributeMetadata | undefined) =>
 	(CHOICE_TYPES.has(meta.AttributeType) ||
 		meta.AttributeTypeName?.Value === "MultiSelectPicklistType");
 
+/** Whether the condition has a value its label shows: not null / not-null, valueof or an empty one */
+export function showsValue(cond: ConditionNode): boolean {
+	if (cond.valueof || !operatorRequiresValue(cond.operator)) return false;
+	const value = Array.isArray(cond.value) ? cond.value : [cond.value];
+	return value.some((v) => v !== undefined && v !== null && v !== "");
+}
+
 /** Every condition in the query */
-function conditionsOf(fetch: FetchNode): ConditionNode[] {
+export function conditionsOf(fetch: FetchNode): ConditionNode[] {
 	const out: ConditionNode[] = [];
 	const visitFilter = (f: FilterNode) => {
 		out.push(...f.conditions);
@@ -58,10 +65,7 @@ export function useConditionOptionSets(
 		const keys = new Set<string>();
 		for (const cond of conditionsOf(fetchQuery)) {
 			const entity = entities.get(cond.id)?.name;
-			if (!entity || !cond.attribute || cond.valueof) continue;
-			if (!operatorRequiresValue(cond.operator)) continue;
-			const value = Array.isArray(cond.value) ? cond.value : [cond.value];
-			if (!value.some((v) => v !== undefined && v !== null && v !== "")) continue;
+			if (!entity || !cond.attribute || !showsValue(cond)) continue;
 			if (hasChoices(attributeMetadata?.get(entity)?.get(cond.attribute)))
 				keys.add(optionSetKey(entity, cond.attribute));
 		}

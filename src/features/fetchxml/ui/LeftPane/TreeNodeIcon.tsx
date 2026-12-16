@@ -82,6 +82,22 @@ import {
 	Shapes20Filled,
 	TextColumnOne20Regular,
 	TextColumnOne20Filled,
+	Mail20Regular,
+	Mail20Filled,
+	Call20Regular,
+	Call20Filled,
+	Globe20Regular,
+	Globe20Filled,
+	DataTrending20Regular,
+	DataTrending20Filled,
+	Timer20Regular,
+	Timer20Filled,
+	GlobeClock20Regular,
+	GlobeClock20Filled,
+	LocalLanguage20Regular,
+	LocalLanguage20Filled,
+	CalendarLtr20Regular,
+	CalendarLtr20Filled,
 	type FluentIcon,
 } from "@fluentui/react-icons";
 import type { NodeRole, TreeIconName, TreeIconStyle } from "../../model/treeIcons";
@@ -142,6 +158,16 @@ const ICONS: Record<TreeIconName, { regular: FluentIcon; filled: FluentIcon; col
 		CalendarSettings: { regular: CalendarSettings20Regular, filled: CalendarSettings20Filled },
 		Shapes: { regular: Shapes20Regular, filled: Shapes20Filled },
 		TextColumnOne: { regular: TextColumnOne20Regular, filled: TextColumnOne20Filled },
+		// Column formats (#239): no Color variant, so the Color style draws them filled, as it does the
+		// text and number types they refine
+		Mail: { regular: Mail20Regular, filled: Mail20Filled },
+		Call: { regular: Call20Regular, filled: Call20Filled },
+		Globe: { regular: Globe20Regular, filled: Globe20Filled },
+		DataTrending: { regular: DataTrending20Regular, filled: DataTrending20Filled },
+		Timer: { regular: Timer20Regular, filled: Timer20Filled },
+		GlobeClock: { regular: GlobeClock20Regular, filled: GlobeClock20Filled },
+		LocalLanguage: { regular: LocalLanguage20Regular, filled: LocalLanguage20Filled },
+		CalendarLtr: { regular: CalendarLtr20Regular, filled: CalendarLtr20Filled },
 	};
 
 /** Role colours: Fluent palette tokens, with tuned light, dark and high-contrast values */
@@ -172,10 +198,10 @@ export function TreeNodeIcon({
 	const id = useId();
 	const { regular: Regular, filled: Filled, color: Color } = ICONS[icon];
 	const color = ROLE_COLOR[role];
-	if (iconStyle === "tinted") return <Regular style={{ color }} aria-hidden />;
-	if (!Color) return <Filled style={{ color }} aria-hidden />;
+	if (iconStyle === "tinted") return <Regular style={{ color }} data-icon={icon} aria-hidden />;
+	if (!Color) return <Filled style={{ color }} data-icon={icon} aria-hidden />;
 	return (
-		<span className={styles.colorWrap} aria-hidden>
+		<span className={styles.colorWrap} data-icon={icon} aria-hidden>
 			<Color idPrefix={`${id}-`} className={styles.colorOnly} />
 			<Filled className={styles.highContrastOnly} />
 		</span>
