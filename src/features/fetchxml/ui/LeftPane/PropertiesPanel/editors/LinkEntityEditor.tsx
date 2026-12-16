@@ -24,7 +24,7 @@ import {
 	OptionGroup,
 } from "@fluentui/react-components";
 import { debugLog } from "../../../../../../shared/utils/debug";
-import type { LinkEntityNode, LinkType, NodeId } from "../../../../model/nodes";
+import type { LinkEntityNode, LinkType } from "../../../../model/nodes";
 import type { RuleFinding } from "../../../../model/fetchxmlRules";
 import { NON_RETURNING_LINK_TYPES } from "../../../../model/fetchxmlRules";
 import { sanitizeAlias } from "../../../../model/aliasUtils";
@@ -121,10 +121,7 @@ export function LinkEntityEditor({
 	const aliasBefore = useRef<string | undefined>(undefined);
 	// The root entity's name typed as the alias (#457, owner decision): Dataverse reads entityname with
 	// it as the root entity, so it isn't applied. It shows while typing, as "account_2" starts with it.
-	const [refusedAlias, setRefusedAlias] = useState<{ nodeId: NodeId; typing: boolean } | null>(
-		null,
-	);
-	const refused = refusedAlias?.nodeId === node.id ? refusedAlias : null;
+	const [refused, setRefused] = useState<"typing" | "left" | null>(null);
 	const rootName = fetchQuery?.entity.name ?? "";
 
 	/** Points the references taken above at the new alias; with no alias they keep the old one (flagged) */
@@ -149,10 +146,10 @@ export function LinkEntityEditor({
 				: [];
 		}
 		if (alias && alias === rootName) {
-			setRefusedAlias({ nodeId: node.id, typing: true });
+			setRefused("typing");
 			return;
 		}
-		setRefusedAlias(null);
+		setRefused(null);
 		const references = aliasReferences.current;
 		// One undo step with the references it renames, merging while typing like any field (#192)
 		history.transaction(
@@ -543,13 +540,13 @@ export function LinkEntityEditor({
 				>
 					<Input
 						className={styles.mono}
-						value={refused?.typing ? rootName : (node.alias ?? "")}
+						value={refused === "typing" ? rootName : (node.alias ?? "")}
 						onChange={(_, data) => handleAliasChange(data.value)}
 						onBlur={() => {
-							if (refused?.typing) {
+							if (refused === "typing") {
 								// Not the part that was typed on the way ("accoun"); the reason stays
 								handleAliasChange(aliasBefore.current ?? "");
-								setRefusedAlias({ nodeId: node.id, typing: false });
+								setRefused("left");
 							}
 							aliasReferences.current = null;
 						}}
