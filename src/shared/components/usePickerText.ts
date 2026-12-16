@@ -127,16 +127,28 @@ export interface PickerOption {
 export function matchPickerOptions(options: readonly PickerOption[], search: string) {
 	const needle = search.toLowerCase();
 	const exact = (o: PickerOption) => o.value.toLowerCase() === needle;
-	const matches = options
-		.filter((o) => !needle || o.children.toLowerCase().includes(needle))
-		// Fluent highlights the first option whose text starts with what's typed, else the first one
-		.map((o) => ({ ...o, text: exact(o) ? o.value : o.children }));
-	return [...matches.filter(exact), ...matches.filter((o) => !exact(o))];
+	const matches = options.filter((o) => !needle || o.children.toLowerCase().includes(needle));
+	const found = matches.filter(exact);
+	const others = matches.filter((o) => !exact(o));
+	// Fluent looks for an option that starts with the text in the list from before the last letter, and
+	// keeps that highlight while the option is listed. New keys make the others new options, so it
+	// highlights the first one: the exact match.
+	return [
+		...found.map((o) => ({ ...o, reactKey: o.value })),
+		...others.map((o) => ({
+			...o,
+			reactKey: found.length > 0 ? `${o.value} (not exact)` : o.value,
+		})),
+	];
 }
 
-/** For useComboboxFilter: the options are already matched, and Fluent highlights by this text */
+/** For useComboboxFilter: the options are already matched, and Fluent highlights by what they show */
 export const PICKER_FILTER = {
 	filter: () => true,
 	optionToText: (option: string | { value: string }) =>
-		typeof option === "string" ? option : (option as PickerOption & { text: string }).text,
+		typeof option === "string" ? option : (option as PickerOption).children,
+	optionToReactKey: (option: string | { value: string }) =>
+		typeof option === "string"
+			? option
+			: (option as PickerOption & { reactKey: string }).reactKey,
 };
