@@ -224,8 +224,13 @@ describe("app: the results grid", () => {
 			["A to Z", "Z to A"].includes(i.textContent?.trim() ?? ""),
 		);
 
+	const filterItem = () =>
+		[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+			(i) => i.textContent?.trim() === "Filter by…",
+		);
+
 	it(
-		"a self-join's column: the arrow is on the root's column, and its header sort asks for an alias",
+		"a self-join's column: the arrow is on the root's column, and its header menu asks for an alias",
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: selfJoin() } });
 			await ready(app);
@@ -240,14 +245,18 @@ describe("app: the results grid", () => {
 					item,
 					"Give this link-entity an alias to sort by its columns",
 				);
-			// Filter by… on this column isn't checked here: what it should do is #440 (owner decision pending)
+			// Filter by… too (#440): Dataverse rejects a condition with that entityname
+			expectDisabledWithReason(
+				filterItem(),
+				"Give this link-entity an alias to filter by its columns",
+			);
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,
 	);
 
 	it(
-		"an aliased self-join's column sorts from its header",
+		"an aliased self-join's column sorts and filters from its header",
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: selfJoin(" alias='p'") } });
 			await ready(app);
@@ -259,6 +268,8 @@ describe("app: the results grid", () => {
 				expect(item.getAttribute("aria-disabled")).not.toBe("true");
 				expect(item.getAttribute("aria-describedby")).toBeNull();
 			}
+			expect(filterItem()).toBeTruthy();
+			expect(filterItem()?.getAttribute("aria-disabled")).not.toBe("true");
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,

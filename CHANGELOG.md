@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+<<<<<<< HEAD
 ### ✨ Added
 
 - **Add from attributes, sorts and conditions (#282).** Their rows had no Add; now an attribute's menu has **Add attribute**, a sort's **Add order**, and a condition's **Add condition** and **Sub-filter**, each into the entity, link-entity or filter that holds the row. An entity or link-entity that already has a filter offers **Condition (in the existing filter)** instead of a Filter item that can't be used.
@@ -29,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`model/treeMenu.ts` (#282):** `treeMenuFor(fetch, node, displayNameOf)` returns a node's menu as data (sections of items, each with its reason and what it runs), and all five hosts render it through `ui/LeftPane/TreeMenu.tsx`; `treeAddItems.tsx` is gone. `TreeRowLayout` controls each row's commands from the first render and keeps them while a menu or the root's picker is open, with the state in the row, so pointing at a row doesn't render the tree.
 - **`useTreeActions` (#282, app hooks):** runs a change, then shows its toast with the undo step that change made (`history.lastEntryId`, `undoIfLast`) and asks for focus. `app/focusFirstField.ts` waits for menus to close, for `useFocusReturn` and for a loading attribute list (`aria-busy` on `AttributePicker`), and stops when the user moves on. Editors mark the field with `InfoField`'s `firstField`.
 - **Reducer (#282, #305):** `ADD_FILTER` and `ADD_SUBFILTER` create the filter with its condition; `ADD_CONDITION` starts with an empty attribute. The delete dialog, `deleteConfirmationText` and `DeleteTarget.title` are removed.
+=======
+### 🔧 Fixed
+
+- **Filter by… on a self-join's column no longer stops the query running (#440).** In a self-join, **Filter by…** on a column of a link-entity with no alias added a condition whose `entityname` was the root entity's name, which Dataverse rejects (0x80041108). The header menu now shows **Filter by…** disabled with "Give this link-entity an alias to filter by its columns", as it already does for sorting (#401; owner decisions). The same goes for two link-entities to one entity when this one has no alias (#456). A link-entity whose alias is the root entity's name is disabled too, and asks for a different alias: Dataverse reads that name as the root entity.
+>>>>>>> eb439d83b70d8e6516bad333f4147c646ac76211
 
 ## [1.8.0-beta.1] - 2026-12-14
 
