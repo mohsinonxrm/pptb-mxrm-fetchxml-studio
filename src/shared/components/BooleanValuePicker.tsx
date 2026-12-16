@@ -8,7 +8,7 @@ import { useState, useEffect } from "react";
 import { Combobox, useComboboxFilter, useId } from "@fluentui/react-components";
 import { loadAttributeWithOptionSet } from "../../features/fetchxml/api/dataverseMetadata";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
-import { usePickerText } from "./usePickerText";
+import { PICKER_FILTER, matchPickerOptions, usePickerText } from "./usePickerText";
 
 interface BooleanOption {
 	value: boolean;
@@ -100,26 +100,19 @@ export function BooleanValuePicker({
 		onClear: () => onChange(undefined),
 	});
 
-	// Convert options to combobox format and filter by both label and boolean value
-	const comboboxOptions = options
-		.filter((opt) => {
-			if (!search) return true;
-			const searchLower = search.toLowerCase();
-			return (
-				opt.label.toLowerCase().includes(searchLower) ||
-				String(opt.value).toLowerCase().includes(searchLower)
-			);
-		})
-		.map((opt) => ({
-			children: opt.displayText,
-			value: String(opt.value), // Combobox uses string values
-		}));
-
-	// Apply Fluent UI's visual filtering only (we've already filtered the data)
-	const filteredChildren = useComboboxFilter(search, comboboxOptions, {
-		noOptionsMessage: loading ? "Loading…" : error || "No options",
-		filter: () => true, // Always return true since we pre-filtered
-	});
+	// Searched by label and by true / false, as the list shows them
+	const comboboxOptions = options.map((opt) => ({
+		children: opt.displayText,
+		value: String(opt.value), // Combobox uses string values
+	}));
+	const filteredChildren = useComboboxFilter(
+		search,
+		matchPickerOptions(comboboxOptions, search),
+		{
+			...PICKER_FILTER,
+			noOptionsMessage: loading ? "Loading…" : error || "No options",
+		},
+	);
 
 	return (
 		<Combobox

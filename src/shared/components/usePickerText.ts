@@ -1,16 +1,18 @@
 /**
  * The text of a searchable picker (a Fluent Combobox that holds one value), shared by every picker
  * (#450, #460). Fluent reports more than picks through onOptionSelect, and taking those for a choice
- * erased what was typed and cleared values:
+ * erased what was typed and changed values nobody meant to change:
  *
  * - **Typing** text that starts no option's name clears Fluent's selection and reports a select with
  *   no value.
- * - **Tab or Enter** picks the highlighted option, also the first one, which Fluent highlights when
- *   the text is cleared, though nobody chose it.
+ * - **Tab or Enter** picks the highlighted option. Fluent highlights one as soon as the list opens:
+ *   the current value, or the first option when the value isn't in the list.
  * - **Enter on the "nothing found" row** reports an empty value.
  *
  * So: the field shows the value's name, selected when the field gets the focus or its list opens, so
- * typing replaces it. Typing only searches. Leaving without a pick shows the value's name again.
+ * typing replaces it. Typing only searches. Tab and Enter pick once the user has typed or moved
+ * through the list. Leaving without a pick shows the value's name again, except that leaving an
+ * emptied field clears the value where the picker can be cleared (the X button is mouse only).
  */
 import { useEffect, useRef, useState } from "react";
 import type { ComboboxProps } from "@fluentui/react-components";
@@ -22,13 +24,13 @@ export interface PickerTextOptions {
 	/** The value's name as the field shows it; "" without a value */
 	shown: string;
 	onPick: (optionValue: string) => void;
-	/** The clear button. Without it, clearing does nothing */
+	/** Clears the value: the X button, or leaving the field emptied. Without it, neither does anything */
 	onClear?: () => void;
 }
 
 type PickerProps = Pick<
 	ComboboxProps,
-	"value" | "onChange" | "onFocus" | "onKeyDown" | "onOptionSelect" | "onOpenChange"
+	"value" | "onChange" | "onFocus" | "onBlur" | "onKeyDown" | "onOptionSelect" | "onOpenChange"
 > & { ref: React.Ref<HTMLInputElement> };
 
 export function usePickerText({ shown, onPick, onClear }: PickerTextOptions): {
@@ -54,29 +56,46 @@ export function usePickerText({ shown, onPick, onClear }: PickerTextOptions): {
 	};
 	// Whether the keys moved through the list since the last typing, or opening with the mouse
 	const movedInList = useRef(false);
+	// The user deleted the value's text, and hasn't typed, picked or pressed Escape since
+	const emptied = useRef(false);
+	const leave = () => {
+		setText(shown);
+		if (emptied.current) {
+			emptied.current = false;
+			onClear?.();
+		}
+	};
 
+	const search = text === shown ? "" : text.trim();
 	return {
-		search: text === shown ? "" : text.trim(),
+		search,
 		pickerProps: {
 			ref: inputRef,
 			value: text,
 			onChange: (e) => {
 				movedInList.current = false;
+				emptied.current = !!shown && !e.target.value.trim();
 				setText(e.target.value);
 			},
 			onFocus: selectShown,
+			onBlur: () => {
+				movedInList.current = false;
+				leave();
+			},
 			onKeyDown: (e) => {
 				if (LIST_KEYS.has(e.key)) movedInList.current = true;
+				if (e.key === "Escape") emptied.current = false;
 			},
 			onOptionSelect: (e, data) => {
 				if (data.optionValue) {
-					// Leaving an empty field isn't choosing the first option
-					const unchosen = e.type === "keydown" && !text.trim() && !movedInList.current;
+					// Tab or Enter on what Fluent highlighted by itself isn't a choice
+					if (e.type === "keydown" && !search && !movedInList.current) return leave();
+					emptied.current = false;
 					setText(shown);
-					if (!unchosen) onPick(data.optionValue);
+					onPick(data.optionValue);
 					return;
 				}
-				// The clear button reports no option at all; typing does too, and the "nothing found" row
+				// The X button reports no option at all; typing does too, and the "nothing found" row
 				// reports an option with no value
 				if (e.type === "click" && data.optionText === undefined) onClear?.();
 			},
@@ -85,8 +104,39 @@ export function usePickerText({ shown, onPick, onClear }: PickerTextOptions): {
 					// Not on close: Fluent closes the list before it reports the pick
 					if (e.type !== "keydown") movedInList.current = false;
 					selectShown();
-				} else setText(shown);
+				} else if (e.type !== "click" || e.target !== inputRef.current) {
+					// A click in the text moves the cursor (and Fluent closes the list): keep what's typed
+					setText(shown);
+				}
 			},
 		},
 	};
 }
+
+export interface PickerOption {
+	value: string;
+	/** What the list shows, "Account Name (name)" */
+	children: string;
+}
+
+/**
+ * The options that match the search, for useComboboxFilter's optionToText: by what the list shows,
+ * which has the value in it. An exact value comes first and is what Fluent highlights, so typing
+ * telephone1 and Enter picks Main Phone (telephone1), not Address 1: Phone (address1_telephone1).
+ */
+export function matchPickerOptions(options: readonly PickerOption[], search: string) {
+	const needle = search.toLowerCase();
+	const exact = (o: PickerOption) => o.value.toLowerCase() === needle;
+	const matches = options
+		.filter((o) => !needle || o.children.toLowerCase().includes(needle))
+		// Fluent highlights the first option whose text starts with what's typed, else the first one
+		.map((o) => ({ ...o, text: exact(o) ? o.value : o.children }));
+	return [...matches.filter(exact), ...matches.filter((o) => !exact(o))];
+}
+
+/** For useComboboxFilter: the options are already matched, and Fluent highlights by this text */
+export const PICKER_FILTER = {
+	filter: () => true,
+	optionToText: (option: string | { value: string }) =>
+		typeof option === "string" ? option : (option as PickerOption & { text: string }).text,
+};

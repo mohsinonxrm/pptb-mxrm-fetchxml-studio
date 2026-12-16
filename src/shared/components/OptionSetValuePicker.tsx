@@ -8,7 +8,7 @@ import { useState, useEffect } from "react";
 import { Combobox, useComboboxFilter, useId } from "@fluentui/react-components";
 import { loadAttributeWithOptionSet } from "../../features/fetchxml/api/dataverseMetadata";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
-import { usePickerText } from "./usePickerText";
+import { PICKER_FILTER, matchPickerOptions, usePickerText } from "./usePickerText";
 
 interface OptionSetOption {
 	value: number;
@@ -79,7 +79,7 @@ export function OptionSetValuePicker({
 
 	// The value as the field shows it, and as the list marks it
 	const hasValue = value !== undefined && value !== null && value !== "";
-	const picked = hasValue ? Number(value) : undefined;
+	const picked = hasValue ? parseInt(String(value), 10) : undefined;
 	const shown = hasValue
 		? (options.find((o) => o.value === picked)?.displayText ?? String(value))
 		: "";
@@ -89,26 +89,19 @@ export function OptionSetValuePicker({
 		onClear: () => onChange(undefined),
 	});
 
-	// Convert options to combobox format and filter by both label and value
-	const comboboxOptions = options
-		.filter((opt) => {
-			if (!search) return true;
-			const searchLower = search.toLowerCase();
-			return (
-				opt.label.toLowerCase().includes(searchLower) ||
-				String(opt.value).includes(searchLower)
-			);
-		})
-		.map((opt) => ({
-			children: opt.displayText,
-			value: String(opt.value), // Combobox uses string values
-		}));
-
-	// Apply Fluent UI's visual filtering only (we've already filtered the data)
-	const filteredChildren = useComboboxFilter(search, comboboxOptions, {
-		noOptionsMessage: loading ? "Loading options…" : error || "No options found",
-		filter: () => true, // Always return true since we pre-filtered
-	});
+	// Searched by label and by value, as the list shows them
+	const comboboxOptions = options.map((opt) => ({
+		children: opt.displayText,
+		value: String(opt.value), // Combobox uses string values
+	}));
+	const filteredChildren = useComboboxFilter(
+		search,
+		matchPickerOptions(comboboxOptions, search),
+		{
+			...PICKER_FILTER,
+			noOptionsMessage: loading ? "Loading options…" : error || "No options found",
+		},
+	);
 
 	return (
 		<Combobox

@@ -33,6 +33,13 @@ const press = async (key: string) => {
 	});
 	await flush(3);
 };
+/** Leaves the field, as Tab or a click elsewhere does */
+const leave = async () => {
+	await act(async () => {
+		input().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+	});
+	await flush(3);
+};
 /** A picker with real state: what onChange gets is the next value */
 async function show<T>(
 	initial: T,
@@ -64,6 +71,8 @@ beforeEach(() => {
 		attribute("name", "Account Name"),
 		attribute("accountnumber", "Account Number"),
 		attribute("address1_city", "City"),
+		attribute("address1_telephone1", "Address 1: Phone"),
+		attribute("telephone1", "Main Phone"),
 	]);
 	metadataCache.setEntityAttributes("account_statuscode_optionset", [
 		attribute("statuscode", "Status Reason", {
@@ -104,7 +113,7 @@ describe("the attribute picker", () => {
 		const onChange = await showAttribute("");
 		await search("account nu");
 		expect(options()).toEqual(["Account Number (accountnumber)"]);
-		await typeInto(input(), "address1");
+		await typeInto(input(), "address1_c");
 		await flush(3);
 		expect(options()).toEqual(["City (address1_city)"]);
 		await press("ArrowDown");
@@ -139,7 +148,77 @@ describe("the attribute picker", () => {
 		await showAttribute("name");
 		await click(input());
 		await flush(3);
-		expect(options()).toHaveLength(3);
+		expect(options()).toHaveLength(5);
+	});
+
+	it.each(["Tab", "Enter"])(
+		"opening it and leaving with %s changes nothing, also for an attribute not in the list",
+		async (key) => {
+			for (const value of ["name", "hidden_attr"]) {
+				const onChange = await showAttribute(value);
+				await click(input());
+				await flush(3);
+				await press(key);
+				await leave();
+				expect(onChange).not.toHaveBeenCalled();
+				cleanup();
+			}
+		},
+	);
+
+	it("picking the attribute it already has isn't a change", async () => {
+		const onChange = await showAttribute("name");
+		await search("account na");
+		await press("Enter");
+		expect(onChange).not.toHaveBeenCalled();
+		expect(input().value).toBe("Account Name (name)");
+	});
+
+	it("an exact logical name is what Enter picks", async () => {
+		const onChange = await showAttribute("");
+		await search("telephone1");
+		expect(options()).toEqual([
+			"Main Phone (telephone1)",
+			"Address 1: Phone (address1_telephone1)",
+		]);
+		await press("Enter");
+		expect(onChange.mock.calls).toEqual([["telephone1"]]);
+	});
+
+	it("an exact logical name wins over a label that starts with it", async () => {
+		metadataCache.setEntityAttributes("account__all", [
+			attribute("yominame", "Name Phonetic"),
+			attribute("name", "Account Name"),
+		]);
+		const onChange = await showAttribute("");
+		await search("name");
+		await press("Enter");
+		expect(onChange.mock.calls).toEqual([["name"]]);
+	});
+
+	it("deleting the text and leaving clears it; Escape, or typing on, doesn't", async () => {
+		const onChange = await showAttribute("name");
+		await search("");
+		expect(onChange).not.toHaveBeenCalled();
+		await press("Escape");
+		await leave();
+		expect([onChange.mock.calls.length, input().value]).toEqual([0, "Account Name (name)"]);
+		await search("");
+		await typeInto(input(), "zzz");
+		await leave();
+		expect([onChange.mock.calls.length, input().value]).toEqual([0, "Account Name (name)"]);
+		await search("");
+		await leave();
+		expect(onChange.mock.calls).toEqual([[""]]);
+	});
+
+	it("a click in the text while typing keeps the text", async () => {
+		await showAttribute("name");
+		await search("acc");
+		await click(input()); // the list was open: Fluent closes it
+		expect(input().value).toBe("acc");
+		await leave();
+		expect(input().value).toBe("Account Name (name)");
 	});
 
 	it("the clear button clears it", async () => {
@@ -167,8 +246,29 @@ describe("the choice and two-option pickers", () => {
 		await press("ArrowDown");
 		await press("Enter");
 		expect(onChange.mock.calls).toEqual([[2]]);
+		// After a pick too, which is when typing cleared the value
+		await search("1");
+		expect([input().value, options()]).toEqual(["1", ["Active - 1"]]);
+		await press("Escape");
+		expect([onChange.mock.calls.length, input().value]).toEqual([1, "Inactive - 2"]);
 		await click(document.querySelector(".fui-Combobox__clearIcon"));
 		expect(onChange.mock.calls).toEqual([[2], [undefined]]);
+	});
+
+	it("a choice that was deactivated stays when the field is opened and left", async () => {
+		const onChange = await show<number | undefined>(99, (value, change) =>
+			createElement(OptionSetValuePicker, {
+				entityLogicalName: "account",
+				attributeLogicalName: "statuscode",
+				value,
+				onChange: change,
+			}),
+		);
+		await click(input());
+		await flush(3);
+		await press("Tab");
+		await leave();
+		expect([onChange.mock.calls.length, input().value]).toEqual([0, "99"]);
 	});
 
 	it("a two-option value: the same", async () => {
@@ -187,6 +287,11 @@ describe("the choice and two-option pickers", () => {
 		await press("ArrowDown");
 		await press("Enter");
 		expect(onChange.mock.calls).toEqual([[true]]);
+		// The label that starts with the text, not the first one that has it ("Do Not Allow")
+		await search("allow");
+		expect(options()).toHaveLength(2);
+		await press("Enter");
+		expect(onChange.mock.calls).toEqual([[true], [false]]);
 	});
 });
 

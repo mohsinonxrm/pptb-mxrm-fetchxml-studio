@@ -8,7 +8,7 @@ import { Combobox, useComboboxFilter, useId } from "@fluentui/react-components";
 import { loadEntityAttributes } from "../../features/fetchxml/api/dataverseMetadata";
 import { useAdvancedFindOnly } from "../../features/fetchxml/state/metadataScope";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
-import { usePickerText } from "./usePickerText";
+import { PICKER_FILTER, matchPickerOptions, usePickerText } from "./usePickerText";
 
 interface AttributePickerProps {
 	entityLogicalName: string;
@@ -72,7 +72,10 @@ export function AttributePicker({
 		: picked;
 	const { search, pickerProps } = usePickerText({
 		shown,
-		onPick: onChange,
+		// The same one again changes nothing: a change clears a condition's value
+		onPick: (attribute) => {
+			if (attribute !== value) onChange(attribute);
+		},
 		onClear: () => onChange(""),
 	});
 
@@ -86,10 +89,9 @@ export function AttributePicker({
 		};
 	});
 
-	// By display name or logical name: the hook would search the value (the logical name) only (#460)
-	const filteredChildren = useComboboxFilter(search, options, {
+	const filteredChildren = useComboboxFilter(search, matchPickerOptions(options, search), {
+		...PICKER_FILTER,
 		noOptionsMessage: "No attributes match your search.",
-		optionToText: (option) => (typeof option === "string" ? option : String(option.children)),
 	});
 
 	// Track the selected option for visual indicator (but don't populate the input)

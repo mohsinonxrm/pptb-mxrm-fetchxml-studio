@@ -516,6 +516,7 @@ export function AddColumnsPanel({
 										? "Standard"
 										: "Custom"
 							}
+							selectedOptions={[filterType]}
 							onOptionSelect={(_e, data) => {
 								// No value while typing: not a choice (#460)
 								if (data.optionValue) setFilterType(data.optionValue as FilterType);
