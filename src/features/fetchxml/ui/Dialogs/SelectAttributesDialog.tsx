@@ -50,8 +50,8 @@ const useStyles = makeStyles({
 		display: "flex",
 		flexDirection: "column",
 		gap: tokens.spacingVerticalM,
-		minHeight: "420px",
-		maxHeight: "62vh",
+		// The same height whatever the search finds: it shrank, and Apply moved from under the mouse (#452)
+		height: "max(420px, 62vh)",
 	},
 	filters: {
 		display: "flex",
@@ -238,12 +238,23 @@ export function SelectAttributesDialog({
 		onOpenChange(false);
 	}, [selectedRows, nodeId, onApply, onOpenChange]);
 
+	const changed =
+		selectedRows.size !== selectedAttributeNames.length ||
+		selectedAttributeNames.some((name) => !selectedRows.has(name));
+
 	const handleCancel = useCallback(() => {
 		onOpenChange(false);
 	}, [onOpenChange]);
 
 	return (
-		<Dialog open={open} onOpenChange={(_event, data) => onOpenChange(data.open)}>
+		<Dialog
+			open={open}
+			onOpenChange={(_event, data) => {
+				// A click outside doesn't throw away what was ticked (#452); Cancel and Escape do
+				if (data.type === "backdropClick" && changed) return;
+				onOpenChange(data.open);
+			}}
+		>
 			<DialogSurface className={styles.surface} aria-describedby={undefined}>
 				<DialogBody>
 					<DialogTitle>Select attributes · {entityDisplayName}</DialogTitle>

@@ -24,7 +24,7 @@ import {
 	OptionGroup,
 } from "@fluentui/react-components";
 import { debugLog } from "../../../../../../shared/utils/debug";
-import type { LinkEntityNode, LinkType } from "../../../../model/nodes";
+import type { LinkEntityNode, LinkType, NodeId } from "../../../../model/nodes";
 import type { RuleFinding } from "../../../../model/fetchxmlRules";
 import { NON_RETURNING_LINK_TYPES } from "../../../../model/fetchxmlRules";
 import { sanitizeAlias } from "../../../../model/aliasUtils";
@@ -117,6 +117,15 @@ export function LinkEntityEditor({
 	// The conditions and orders that use this link-entity's alias, taken when an alias edit starts:
 	// they follow the rename by node, even if the alias briefly matches another one while typing
 	const aliasReferences = useRef<LinkAliasReference[] | null>(null);
+	// The alias before that edit, put back when the edit ends on one that can't be used
+	const aliasBefore = useRef<string | undefined>(undefined);
+	// The root entity's name typed as the alias (#457, owner decision): Dataverse reads entityname with
+	// it as the root entity, so it isn't applied. It shows while typing, as "account_2" starts with it.
+	const [refusedAlias, setRefusedAlias] = useState<{ nodeId: NodeId; typing: boolean } | null>(
+		null,
+	);
+	const refused = refusedAlias?.nodeId === node.id ? refusedAlias : null;
+	const rootName = fetchQuery?.entity.name ?? "";
 
 	/** Points the references taken above at the new alias; with no alias they keep the old one (flagged) */
 	const renameAliasReferences = (references: LinkAliasReference[], alias: string | undefined) => {
@@ -133,9 +142,17 @@ export function LinkEntityEditor({
 
 	const handleAliasChange = (value: string) => {
 		const alias = sanitizeAlias(value) || undefined;
-		aliasReferences.current ??= node.alias
-			? findLinkAliasReferences(fetchQuery, node.id, node.alias)
-			: [];
+		if (!aliasReferences.current) {
+			aliasBefore.current = node.alias;
+			aliasReferences.current = node.alias
+				? findLinkAliasReferences(fetchQuery, node.id, node.alias)
+				: [];
+		}
+		if (alias && alias === rootName) {
+			setRefusedAlias({ nodeId: node.id, typing: true });
+			return;
+		}
+		setRefusedAlias(null);
 		const references = aliasReferences.current;
 		// One undo step with the references it renames, merging while typing like any field (#192)
 		history.transaction(
@@ -509,7 +526,14 @@ export function LinkEntityEditor({
 
 				<InfoField
 					label="Alias"
-					validation={findingFor(findings, "alias")}
+					validation={
+						refused
+							? {
+									state: "error",
+									message: `An alias can't be the root entity's name: Dataverse reads "${rootName}" as the root entity.`,
+								}
+							: findingFor(findings, "alias")
+					}
 					info={
 						<Info
 							text="The name to use for this link-entity in conditions (entity, compare to) and sorts. Without one, Dataverse generates a name ({name}{N}) that the query can't reference. Letters, digits and underscores; starts with a letter or underscore."
@@ -519,9 +543,14 @@ export function LinkEntityEditor({
 				>
 					<Input
 						className={styles.mono}
-						value={node.alias ?? ""}
+						value={refused?.typing ? rootName : (node.alias ?? "")}
 						onChange={(_, data) => handleAliasChange(data.value)}
 						onBlur={() => {
+							if (refused?.typing) {
+								// Not the part that was typed on the way ("accoun"); the reason stays
+								handleAliasChange(aliasBefore.current ?? "");
+								setRefusedAlias({ nodeId: node.id, typing: false });
+							}
 							aliasReferences.current = null;
 						}}
 						placeholder="e.g. parent_account"

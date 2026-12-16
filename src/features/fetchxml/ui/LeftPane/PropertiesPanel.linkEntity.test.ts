@@ -153,6 +153,54 @@ describe("renaming a link-entity's alias", () => {
 		expect(conditions[2].entityname).toBe("a"); // still the systemuser link-entity
 	});
 
+	describe("to the root entity's name (#457)", () => {
+		const REASON =
+			"An alias can't be the root entity's name: Dataverse reads \"contact\" as the root entity.";
+		const entitynames = () => {
+			const { filters, orders, links } = builder.fetchQuery!.entity;
+			return [links[0].alias, filters[0].conditions[0].entityname, orders[0].entityname];
+		};
+		const leave = () =>
+			act(async () => {
+				aliasInput()!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+			});
+
+		it("is refused with the reason, and leaving puts the alias back", async () => {
+			recordRelationshipRequests();
+			await loadAndSelect(xml, select);
+			for (const typed of ["c", "contac", "contact"]) await typeInto(aliasInput(), typed);
+			expect(aliasInput()?.value).toBe("contact");
+			expect(document.body.textContent).toContain(REASON);
+			expect(entitynames()).not.toContain("contact");
+			await leave();
+			expect(aliasInput()?.value).toBe("acct");
+			expect(entitynames()).toEqual(["acct", "acct", "acct"]);
+			expect(document.body.textContent).toContain(REASON);
+			await typeInto(aliasInput(), "parent");
+			expect(document.body.textContent).not.toContain(REASON);
+			expect(entitynames()).toEqual(["parent", "parent", "parent"]);
+		});
+
+		it("can be typed through, to a name that starts with it", async () => {
+			recordRelationshipRequests();
+			await loadAndSelect(xml, select);
+			for (const typed of ["contact", "contact_2"]) await typeInto(aliasInput(), typed);
+			await leave();
+			expect(document.body.textContent).not.toContain(REASON);
+			expect(entitynames()).toEqual(["contact_2", "contact_2", "contact_2"]);
+		});
+
+		it("the reason doesn't follow to another link-entity", async () => {
+			recordRelationshipRequests();
+			await loadAndSelect(xml, select);
+			await typeInto(aliasInput(), "contact");
+			await leave();
+			await act(async () => builder.selectNode(builder.fetchQuery!.entity.links[1].id));
+			expect(aliasInput()?.value).toBe("a");
+			expect(document.body.textContent).not.toContain(REASON);
+		});
+	});
+
 	it("leaves the references alone while the alias is empty, then follows the new one", async () => {
 		recordRelationshipRequests();
 		await loadAndSelect(xml, select);
