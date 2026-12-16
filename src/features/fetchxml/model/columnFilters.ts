@@ -29,7 +29,20 @@ export interface ColumnFilterTarget {
 	entityName: string;
 }
 
-/** The condition a column filter targets, or why the column can't be filtered */
+/** An unaliased self-join's columns can't be filtered from the grid (#440), as they can't be sorted (#401) */
+export const SELF_JOIN_FILTER_REASON = "Give this link-entity an alias to filter by its columns";
+/** A link-entity aliased with the root entity's name: entityname would mean the root entity (#440) */
+export const ROOT_NAME_ALIAS_FILTER_REASON =
+	"This link-entity's alias is the root entity's name. Change the alias to filter by its columns";
+
+/**
+ * The condition a column filter targets, or why the column can't be filtered.
+ *
+ * On a condition, entityname with the root entity's name always means the root entity: Dataverse
+ * rejects it in a self-join (0x80041108) and filters the root entity otherwise (verified live
+ * 2026-12-14, #401). So a link-entity that only that name could refer to can't be filtered from its
+ * column. Owner decision (2026-12-15, #440): disabled with a reason, like sorting.
+ */
 export function columnFilterTarget(
 	fetch: FetchNode,
 	columnKey: string,
@@ -43,11 +56,11 @@ export function columnFilterTarget(
 	if (!column) return { reason: "This column isn't an attribute in the query." };
 	if (column.isRoot) return { attribute: column.attribute.name, entityName: fetch.entity.name };
 	const link = column.container;
-	return {
-		attribute: column.attribute.name,
-		entityname: "alias" in link && link.alias ? link.alias : link.name,
-		entityName: link.name,
-	};
+	const alias = "alias" in link ? link.alias : undefined;
+	const entityname = alias || link.name;
+	if (entityname === fetch.entity.name)
+		return { reason: alias ? ROOT_NAME_ALIAS_FILTER_REASON : SELF_JOIN_FILTER_REASON };
+	return { attribute: column.attribute.name, entityname, entityName: link.name };
 }
 
 export type NewCondition = Omit<ConditionNode, "id" | "type">;
