@@ -81,11 +81,18 @@ export function countDescendants(node: EntityNode | LinkEntityNode | FilterNode)
 	);
 }
 
-/** "This also deletes the item inside it." / "…the N items inside it." (#24) */
-export function deleteConfirmationText(descendants: number): string {
-	return descendants === 1
-		? "This also deletes the item inside it."
-		: `This also deletes the ${descendants} items inside it.`;
+/**
+ * What a delete's toast says (#282): `Deleted "Status equals Active"`, or `Deleted "All of these
+ * (and)" and 6 items inside it` when items went with it
+ */
+export function deletedText(label: string, descendants: number): string {
+	const inside =
+		descendants === 0
+			? ""
+			: descendants === 1
+				? " and 1 item inside it"
+				: ` and ${descendants} items inside it`;
+	return `Deleted "${label}"${inside}`;
 }
 
 /** Any node the tree shows as a row */
@@ -99,48 +106,28 @@ export type TreeRowNode =
 	| ConditionNode
 	| LinkEntityNode;
 
-/** What a delete removes, for the confirmation (#24) */
+/** What a delete removes (#24) */
 export interface DeleteTarget {
 	id: NodeId;
-	/** "Delete link-entity contact?" */
-	title: string;
-	/** Items inside the node: 0 deletes without asking */
+	/** Items inside the node, which go with it */
 	descendants: number;
 }
 
 /**
- * What deleting a node removes (#24): the row's Delete, the context menu, the Delete key and the
- * tree toolbar's Delete (#283) all use it. Undefined for the query and the root entity, which can't
- * be deleted (New query and Change entity… replace them).
+ * What deleting a node removes (#24): the tree menu's Delete (#282), the Delete key and the tree
+ * toolbar's Delete (#283) all use it. Undefined for the query and the root entity, which can't be
+ * deleted (New query and Change entity… replace them).
  */
 export function deleteTargetOf(node: TreeRowNode): DeleteTarget | undefined {
 	switch (node.type) {
-		case "all-attributes":
-			return { id: node.id, title: "Delete all attributes?", descendants: 0 };
-		case "attribute":
-			return { id: node.id, title: `Delete attribute ${node.name}?`, descendants: 0 };
-		case "order": {
-			// Aggregate queries sort by alias (#90); the entityname prefix for link-entity orders
-			const target = node.alias ? `${node.alias} (alias)` : (node.attribute ?? "");
-			const name = node.entityname ? `${node.entityname}.${target}` : target;
-			return { id: node.id, title: `Delete order ${name}?`, descendants: 0 };
-		}
-		case "filter":
-			return {
-				id: node.id,
-				title: `Delete filter (${node.conjunction})?`,
-				descendants: countDescendants(node),
-			};
-		case "condition":
-			return { id: node.id, title: `Delete condition ${node.attribute}?`, descendants: 0 };
-		case "link-entity":
-			return {
-				id: node.id,
-				title: `Delete link-entity ${node.alias || node.name}?`,
-				descendants: countDescendants(node),
-			};
-		default:
+		case "fetch":
+		case "entity":
 			return undefined;
+		case "filter":
+		case "link-entity":
+			return { id: node.id, descendants: countDescendants(node) };
+		default:
+			return { id: node.id, descendants: 0 };
 	}
 }
 
@@ -242,6 +229,23 @@ export function readableLink(
 	const alias = link.alias ? ` (${link.alias})` : "";
 	const join = JOIN_WORDS[link.linkType] ?? link.linkType;
 	return { label: `${displayName}${alias} · ${join}`, caption: logical };
+}
+
+/**
+ * What holds a node, in a few words (#282): "Add to Account", `Added condition to "All of these
+ * (and)"`. An entity by its display name; a link-entity with its alias too, unless the alias is just
+ * its logical name; a filter as its row reads.
+ */
+export function containerName(
+	node: EntityNode | LinkEntityNode | FilterNode,
+	entityNameOf: (logicalName: string) => string | undefined,
+): string {
+	if (node.type === "filter") return readableFilter(node).label;
+	// A link-entity whose name was just cleared in Properties has none
+	const name = entityNameOf(node.name) || node.name || "link-entity";
+	return node.type === "link-entity" && node.alias && node.alias !== node.name
+		? `${name} (${node.alias})`
+		: name;
 }
 
 /** A value as written, avoiding scientific notation for numbers */

@@ -19,28 +19,16 @@ import {
 	Badge,
 	Tree,
 	TreeItem,
-	TreeItemLayout,
-	Button,
-	Dialog,
-	DialogActions,
-	DialogBody,
-	DialogContent,
-	DialogSurface,
-	DialogTitle,
 	makeStyles,
 	mergeClasses,
 	Menu,
-	MenuDivider,
-	MenuTrigger,
 	MenuPopover,
 	MenuList,
-	MenuItem,
 	Tooltip,
 	tokens,
 	type PositioningVirtualElement,
 	type TreeOpenChangeData,
 } from "@fluentui/react-components";
-import { Add20Regular, Delete20Regular } from "@fluentui/react-icons";
 import type {
 	FetchNode,
 	EntityNode,
@@ -55,7 +43,6 @@ import type {
 import { validateQueryRules } from "../../model/fetchxmlRules";
 import { nodeEntities } from "../../model/advisories";
 import {
-	deleteConfirmationText,
 	deleteTargetOf,
 	displayNameOf,
 	readableAttribute,
@@ -67,10 +54,18 @@ import {
 	showsNoAttributesHint,
 	type DeleteTarget,
 	type ReadableLabel,
+	type TreeRowNode,
 } from "../../model/treeLabels";
 import { debugLog, debugWarn } from "../../../../shared/utils/debug";
 import { SelectAttributesDialog } from "../Dialogs/SelectAttributesDialog";
-import { metadataCache } from "../../state/cache";
+import { entityDisplayNameOf, metadataCache } from "../../state/cache";
+import {
+	hasTreeMenu,
+	treeMenuFor,
+	type TreeAddActions,
+	type TreeMenuActions,
+	type TreeMenuSection,
+} from "../../model/treeMenu";
 import type { AttributeMetadata } from "../../api/pptbClient";
 import {
 	NODE_ICONS,
@@ -84,12 +79,8 @@ import { TreeStatusIcon, type TreeStatusFinding } from "./TreeStatusIcon";
 import { optionSetKey, useConditionOptionSets } from "./useConditionOptionSets";
 import { loadEntityAttributes } from "../../api/dataverseMetadata";
 import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
-import {
-	addItemsFor,
-	renderAddMenuItems,
-	type AddItem,
-	type TreeAddHandlers,
-} from "./treeAddItems";
+import { TreeMenu } from "./TreeMenu";
+import { TreeRowLayout } from "./TreeRowLayout";
 
 /** Captions show when the tree is at least this wide (#283, the design's breakpoint) */
 export const CAPTION_MIN_WIDTH = 340;
@@ -151,25 +142,11 @@ const useStyles = makeStyles({
 				forcedColorAdjust: "none",
 				color: "HighlightText !important",
 			},
-			// Add and Delete on the highlighted row. Only their colour: Fluent's own forced-colours
+			// The commands on the highlighted row. Only their colour: Fluent's own forced-colours
 			// hover and focus styles still draw their borders and the hovered icon.
 			"& .actions button": {
 				color: "HighlightText",
 			},
-		},
-	},
-	actions: {
-		display: "flex",
-		gap: "4px",
-		opacity: 0,
-		transition: "opacity 0.2s",
-		"&:focus-within": {
-			opacity: 1,
-		},
-	},
-	treeItemWithActions: {
-		"&:hover .actions": {
-			opacity: 1,
 		},
 	},
 	badges: {
@@ -212,13 +189,6 @@ const useStyles = makeStyles({
 		flexShrink: 0,
 		paddingRight: tokens.spacingHorizontalS,
 	},
-	// Delete in the context menu (#24)
-	danger: {
-		color: tokens.colorPaletteRedForeground1,
-		"& svg": {
-			color: tokens.colorPaletteRedForeground1,
-		},
-	},
 });
 
 type NodeBadge = { text: string; color?: "danger" | "brand" | "informative"; title?: string };
@@ -229,9 +199,11 @@ const badgeList = (...items: (NodeBadge | false | undefined)[]): NodeBadge[] =>
 
 /** One tree row */
 interface RowSpec {
-	id: NodeId;
+	/** The node the row shows: its menu (#282) and what Delete removes come from it */
+	node: TreeRowNode;
 	icon: ReactElement;
-	label: ReactNode;
+	/** As read in the row, and in the delete toast (#282) */
+	label: string;
 	/** Grey italic text after the label */
 	hint?: string;
 	/**
@@ -241,33 +213,19 @@ interface RowSpec {
 	caption?: string;
 	/** A full value the label cut short (a lookup's GUID), in a tooltip on the label (#283) */
 	labelTooltip?: string;
-	/** A row command before Add (the root entity's Change entity…, #280) */
+	/** A row command before More actions (the root entity's Change entity…, #280) */
 	extraAction?: ReactNode;
-	/**
-	 * Set on the root row only: its commands' visibility is controlled, and kept on while this is true
-	 * (a popover of theirs is open; Fluent hides them on mouse-out)
-	 */
+	/** Keeps the row's commands shown: a popover of theirs is open (Fluent hides them on mouse-out) */
 	keepActions?: boolean;
 	badges?: NodeBadge[];
-	addItems?: AddItem[];
-	/** Omitted for rows that can't be deleted (the root entity) */
-	deleteTarget?: DeleteTarget;
 	children?: (ReactElement | false | undefined)[];
 }
 
 interface ContextMenuState {
 	open: boolean;
 	target?: PositioningVirtualElement;
-	addItems?: AddItem[];
-	deleteTarget?: DeleteTarget;
+	sections: TreeMenuSection[];
 }
-
-/** An entity's display name, from the cached metadata (#280) */
-const entityDisplayNameOf = (logicalName: string): string | undefined =>
-	(
-		metadataCache.getEntityMetadata(logicalName) ??
-		metadataCache.getAllEntityMetadata()?.find((e) => e.LogicalName === logicalName)
-	)?.DisplayName?.UserLocalizedLabel?.Label || undefined;
 
 /** The primary key of an entity, from the cached metadata */
 const primaryIdOf = (logicalName: string): string | undefined =>
@@ -296,9 +254,9 @@ export interface TreeViewControl {
 	 * (owner decision, 2026-12-14)
 	 */
 	collapseAll: () => void;
-	/** Deletes as the row's Delete does: asks first when there are items inside (#24), then focus moves on (#186) */
-	requestDelete: (target: DeleteTarget) => void;
-	/** Select attributes… of an entity or link-entity, as its Add menu does */
+	/** Deletes as the row's Delete does: at once (#282), then focus moves on (#186) */
+	deleteNode: (target: DeleteTarget) => void;
+	/** Select attributes… of an entity or link-entity, as its menu does */
 	selectAttributes: (entity: EntityNode | LinkEntityNode) => void;
 	/** Opens the root row's Change entity… (#280), as its own button does */
 	openChangeEntity: () => void;
@@ -321,7 +279,7 @@ function branchIds(fetch: FetchNode): NodeId[] {
 	return ids;
 }
 
-interface TreeViewProps {
+interface TreeViewProps extends TreeAddActions {
 	fetchQuery: FetchNode;
 	/** Fluent Tree size, from the grid and tree density (#228) */
 	size?: "medium" | "small";
@@ -333,14 +291,8 @@ interface TreeViewProps {
 	/** Bump to re-reveal the selected node (expand + scroll) even when the selection is unchanged */
 	revealSeq?: number;
 	onNodeSelect: (nodeId: NodeId) => void;
-	onAddAttribute: (parentId: NodeId) => void;
-	onAddAllAttributes: (parentId: NodeId) => void;
-	onAddOrder: (parentId: NodeId) => void;
-	onAddFilter: (parentId: NodeId) => void;
-	onAddSubfilter: (filterId: NodeId) => void;
-	onAddCondition: (filterId: NodeId) => void;
-	onAddLinkEntity: (parentId: NodeId) => void;
-	onRemoveNode: (nodeId: NodeId) => void;
+	/** `label` is the row as read: the toast names what was deleted (#282) */
+	onRemoveNode: (target: DeleteTarget, label: string) => void;
 	onUpdateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
 	/** The root row's Change entity… command (#280), with its popover's open state */
 	renderChangeEntity?: (
@@ -480,16 +432,9 @@ export function TreeView({
 		);
 	}, [fetchQuery.id, fetchQuery.entity.id]);
 
-	// The Add menus render in a portal inside the row, and React events bubble through portals: a
-	// menu click reached the row's onClick and re-selected the row, so the node the menu had just
-	// added (and selected) lost the selection (#24, #25)
-	const stopRowSelect = (e: React.MouseEvent) => e.stopPropagation();
-
 	// Right-click / Shift+F10 menu (#24): one menu for the tree, opened at the row
-	const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false });
+	const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false, sections: [] });
 	const contextReturnFocus = useRef<HTMLElement | null>(null);
-	// A node with items inside waits for the confirmation (#24)
-	const [pendingDelete, setPendingDelete] = useState<DeleteTarget | null>(null);
 
 	// Helper to find path from root to a node (all ancestor IDs)
 	const findPathToNode = (targetId: NodeId): NodeId[] => {
@@ -534,6 +479,12 @@ export function TreeView({
 			// Search in nested entity
 			if (n.entity && findInNode(n.entity, target)) {
 				// Found in entity, add current to path
+				path.unshift(currentId);
+				return true;
+			}
+
+			// All attributes is held on its own: adding it opens its entity or link-entity (#282)
+			if (n.allAttributes && findInNode(n.allAttributes, target)) {
 				path.unshift(currentId);
 				return true;
 			}
@@ -647,12 +598,11 @@ export function TreeView({
 		}
 	};
 
-	// ============ ADD / DELETE (#24) ============
+	// ============ COMMANDS (#24, #282) ============
 
 	// The root row's Change entity… popover (#280). Its row's commands stay while it's open: Fluent
 	// unmounts a row's actions on mouse-out, which took the popover and its search with it (review).
 	const [entityPickerOpen, setEntityPickerOpen] = useState(false);
-	const [rootActionsVisible, setRootActionsVisible] = useState(false);
 
 	// After an entity change, focus goes to the root row once the tree has settled: the picker or
 	// the dialog that had it is gone (#280 review)
@@ -693,8 +643,11 @@ export function TreeView({
 		treeRef.current?.querySelector<HTMLElement>(
 			`[role="treeitem"][data-fui-tree-item-value="${CSS.escape(id)}"]`,
 		) ?? null;
-	const removeNode = (id: NodeId) => {
-		const item = rowElement(id);
+	/** Each row's label as this render shows it, for the delete toast (#282) */
+	const rowLabels = new Map<NodeId, string>();
+	/** Deletes a node and what's inside it, at once: the toast offers Undo (#282, owner decision 1) */
+	const deleteNode = (target: DeleteTarget) => {
+		const item = rowElement(target.id);
 		const level = item?.parentElement;
 		const siblings = [...(level?.children ?? [])].filter(
 			(el) => el.getAttribute("role") === "treeitem",
@@ -703,7 +656,7 @@ export function TreeView({
 		const parent = level?.closest('[role="treeitem"]');
 		focusAfterDelete.current =
 			(next ?? parent)?.getAttribute("data-fui-tree-item-value") ?? null;
-		onRemoveNode(id);
+		onRemoveNode(target, rowLabels.get(target.id) ?? "");
 	};
 	useEffect(() => {
 		// This delete's target, taken now: a later change (an undo) cancels it rather than letting it
@@ -711,7 +664,7 @@ export function TreeView({
 		const id = focusAfterDelete.current;
 		if (!id) return;
 		focusAfterDelete.current = null;
-		// Once the confirmation (if any) has closed and the tree has settled
+		// Once the menu (if any) has closed and the tree has settled
 		let settled = 0;
 		let frame = requestAnimationFrame(function tick() {
 			settled = hasOpenPopup() ? 0 : settled + 1;
@@ -725,14 +678,22 @@ export function TreeView({
 		// The tree changing (the delete landing) is what starts it
 	}, [fetchQuery]);
 
-	/** Delete a node; one with items inside asks first (#24) */
-	const requestDelete = (target: DeleteTarget) => {
-		if (target.descendants > 0) setPendingDelete(target);
-		else removeNode(target.id);
+	/** Opens the root row's picker (#280), wherever the tree is */
+	const openChangeEntity = () => {
+		if (!renderChangeEntity) return;
+		// The root row is inside the query's row: open that first, so the root row and its popover show
+		collapsedByUser.current.delete(fetchQuery.id);
+		setOpenItems((prev) =>
+			prev.has(fetchQuery.id) ? prev : new Set([...prev, fetchQuery.id]),
+		);
+		setEntityPickerOpen(true);
+		requestAnimationFrame(() =>
+			rowElement(fetchQuery.entity.id)?.scrollIntoView({ block: "nearest" }),
+		);
 	};
 
-	// What the Add items do: the rows' and the tree toolbar's (#283)
-	const addHandlers: TreeAddHandlers = {
+	// What the rows' menus do (#282)
+	const menuActions: TreeMenuActions = {
 		onAddAttribute,
 		onAddAllAttributes,
 		onAddOrder,
@@ -741,6 +702,9 @@ export function TreeView({
 		onAddCondition,
 		onAddLinkEntity,
 		onSelectAttributes: (entity) => void handleOpenSelectAttributes(entity),
+		// Once the menu has closed and handed focus back, so the picker keeps the focus it takes
+		onChangeEntity: () => setTimeout(openChangeEntity, 0),
+		onDelete: deleteNode,
 	};
 
 	// The tree toolbar's commands (#283)
@@ -759,21 +723,12 @@ export function TreeView({
 			collapsedByUser.current.add(fetchQuery.entity.id);
 			setOpenItems(new Set([fetchQuery.id]));
 		},
-		requestDelete,
+		deleteNode,
 		selectAttributes: (entity) => void handleOpenSelectAttributes(entity),
-		openChangeEntity: () => {
-			if (!renderChangeEntity) return;
-			// The root row is inside the query's row: open that first, so the root row and its popover show
-			collapsedByUser.current.delete(fetchQuery.id);
-			setOpenItems((prev) =>
-				prev.has(fetchQuery.id) ? prev : new Set([...prev, fetchQuery.id]),
-			);
-			setEntityPickerOpen(true);
-			requestAnimationFrame(() =>
-				rowElement(fetchQuery.entity.id)?.scrollIntoView({ block: "nearest" }),
-			);
-		},
+		openChangeEntity,
 	}));
+
+	const menuOf = (node: TreeRowNode) => treeMenuFor(fetchQuery, node, entityDisplayNameOf);
 
 	/** Opens the row's context menu at a point (right-click, Shift+F10 or the context-menu key) */
 	const openContextMenu = (
@@ -782,12 +737,11 @@ export function TreeView({
 		row: RowSpec,
 		returnFocusTo: HTMLElement | null,
 	) => {
-		onNodeSelect(row.id);
+		onNodeSelect(row.node.id);
 		contextReturnFocus.current = returnFocusTo;
 		setContextMenu({
 			open: true,
-			addItems: row.addItems,
-			deleteTarget: row.deleteTarget,
+			sections: menuOf(row.node),
 			target: {
 				getBoundingClientRect: () =>
 					({
@@ -806,33 +760,35 @@ export function TreeView({
 	};
 
 	/**
-	 * One tree row: its Add menu and Delete button, the context menu, and a chevron only when it has
-	 * items inside (#24)
+	 * One tree row: its More actions button, the same menu on right-click and from the keyboard
+	 * (#282), and a chevron only when it has items inside (#24)
 	 */
 	const renderRow = (row: RowSpec) => {
+		const { id } = row.node;
 		const children = row.children?.filter(Boolean) ?? [];
 		const hasChildren = children.length > 0;
-		const hasContextMenu = !!row.addItems?.length || !!row.deleteTarget;
-		const findings = findingsByNode.get(row.id);
+		const hasMenu = hasTreeMenu(row.node);
+		const deleteTarget = deleteTargetOf(row.node);
+		const findings = findingsByNode.get(id);
+		rowLabels.set(id, row.label);
 		return (
 			<TreeItem
-				key={row.id}
+				key={id}
 				itemType={hasChildren ? "branch" : "leaf"}
-				value={row.id}
-				aria-selected={row.id === selectedNodeId}
+				value={id}
+				aria-selected={id === selectedNodeId}
 				// The caption is visual: screen readers hear the logical form once, as the description
 				aria-description={row.caption}
-				className={styles.treeItemWithActions}
 				onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
 					// Only the focused row, not the rows it contains (keyboard events bubble up the tree)
 					if (e.target !== e.currentTarget) return;
 					// Enter selects the focused node, like a click (#229). Fluent still toggles a branch on Enter.
-					if (e.key === "Enter") onNodeSelect(row.id);
-					// Delete removes it, as the row's Delete button does (#186, owner decision Q1). Only on
+					if (e.key === "Enter") onNodeSelect(id);
+					// Delete removes it, as its menu's Delete does (#186, owner decision Q1). Only on
 					// the focused row, never while typing (WCAG 2.1.4).
 					if (
 						e.key === "Delete" &&
-						row.deleteTarget &&
+						deleteTarget &&
 						!e.ctrlKey &&
 						!e.metaKey &&
 						!e.altKey &&
@@ -840,10 +796,10 @@ export function TreeView({
 					) {
 						e.preventDefault();
 						// Held down, it would go on deleting the row focus moves to: once per press
-						if (!e.repeat) requestDelete(row.deleteTarget);
+						if (!e.repeat) deleteNode(deleteTarget);
 						return;
 					}
-					if (!hasContextMenu) return;
+					if (!hasMenu) return;
 					if (
 						e.key === "ContextMenu" ||
 						(e.shiftKey && e.key === "F10" && !e.ctrlKey && !e.altKey && !e.metaKey)
@@ -858,10 +814,10 @@ export function TreeView({
 					}
 				}}
 			>
-				<TreeItemLayout
+				<TreeRowLayout
 					className={mergeClasses(
 						styles.layout,
-						row.id === selectedNodeId && styles.selected,
+						id === selectedNodeId && styles.selected,
 					)}
 					main={{ className: styles.main }}
 					iconBefore={row.icon}
@@ -875,61 +831,14 @@ export function TreeView({
 								}
 							: undefined
 					}
-					actions={
-						row.addItems || row.deleteTarget || row.extraAction
-							? {
-									// The root row's are always controlled (Fluent fixes that on the first render): shown
-									// on hover or focus as usual, and kept while its Change entity… popover is open
-									...(row.keepActions !== undefined && {
-										visible: row.keepActions || rootActionsVisible,
-										onVisibilityChange: (
-											_: unknown,
-											data: { visible: boolean },
-										) => setRootActionsVisible(data.visible),
-									}),
-									children: (
-										<div className="actions">
-											{row.extraAction}
-											{row.addItems && (
-												<Menu>
-													<MenuTrigger disableButtonEnhancement>
-														<Button
-															appearance="subtle"
-															size="small"
-															icon={<Add20Regular />}
-															title="Add…"
-															aria-label="Add…"
-														/>
-													</MenuTrigger>
-													<MenuPopover onClick={stopRowSelect}>
-														<MenuList>
-															{renderAddMenuItems(row.addItems)}
-														</MenuList>
-													</MenuPopover>
-												</Menu>
-											)}
-											{row.deleteTarget && (
-												<Button
-													appearance="subtle"
-													size="small"
-													icon={<Delete20Regular />}
-													onClick={(e) => {
-														e.stopPropagation();
-														requestDelete(row.deleteTarget!);
-													}}
-													title="Delete"
-													aria-label="Delete"
-												/>
-											)}
-										</div>
-									),
-								}
-							: undefined
-					}
+					menu={hasMenu ? () => menuOf(row.node) : undefined}
+					menuActions={menuActions}
+					extraAction={row.extraAction}
+					keepActions={row.keepActions}
 					aside={renderBadges(row.badges)}
-					onClick={() => onNodeSelect(row.id)}
+					onClick={() => onNodeSelect(id)}
 					onContextMenu={
-						hasContextMenu
+						hasMenu
 							? (e: React.MouseEvent<HTMLDivElement>) => {
 									e.preventDefault();
 									e.stopPropagation();
@@ -957,7 +866,7 @@ export function TreeView({
 						</span>
 					)}
 					{row.hint && <span className={styles.hint}>{row.hint}</span>}
-				</TreeItemLayout>
+				</TreeRowLayout>
 
 				{hasChildren && <Tree>{children}</Tree>}
 			</TreeItem>
@@ -973,7 +882,7 @@ export function TreeView({
 
 	const renderFetchNode = (fetch: FetchNode) =>
 		renderRow({
-			id: fetch.id,
+			node: fetch,
 			icon: nodeIcon(NODE_ICONS.fetch),
 			label: "Fetch query",
 			badges: badgeList(
@@ -1002,10 +911,10 @@ export function TreeView({
 	});
 
 	// The root entity is the entity picker (#280): its display name with the logical name as caption,
-	// and Change entity… beside Add. No Delete (New query replaces it).
+	// and Change entity… beside More actions. It can't be deleted (New query replaces it).
 	const renderEntityNode = (entity: EntityNode) => {
 		return renderRow({
-			id: entity.id,
+			node: entity,
 			icon: nodeIcon(NODE_ICONS.entity),
 			...readable(readableEntity(entity.name, entityDisplayNameOf(entity.name))),
 			extraAction: renderChangeEntity?.(entity.name, {
@@ -1013,17 +922,15 @@ export function TreeView({
 				onOpenChange: setEntityPickerOpen,
 			}),
 			keepActions: entityPickerOpen,
-			addItems: addItemsFor(entity, addHandlers),
 			children: containerChildren(entity),
 		});
 	};
 
 	const renderAllAttributesNode = (node: AllAttributesNode) =>
 		renderRow({
-			id: node.id,
+			node,
 			icon: nodeIcon(NODE_ICONS.allAttributes),
 			label: "All attributes",
-			deleteTarget: deleteTargetOf(node),
 		});
 
 	/** @param entityName - The entity / link-entity the attribute belongs to */
@@ -1043,18 +950,17 @@ export function TreeView({
 		if (attr.aggregate === "countcolumn" && attr.distinct) badges.push({ text: "Unique" });
 		if (attr.rowAggregate) badges.push({ text: "Child count" });
 		return renderRow({
-			id: attr.id,
+			node: attr,
 			// The column type's icon (#230); the generic one while metadata loads
 			icon: nodeIcon({ role: "column", icon: attributeIcon(meta) }),
 			...readable(readableAttribute(attr, meta)),
 			badges,
-			deleteTarget: deleteTargetOf(attr),
 		});
 	};
 
 	const renderOrderNode = (order: OrderNode) => {
 		return renderRow({
-			id: order.id,
+			node: order,
 			icon: nodeIcon(
 				order.descending ? NODE_ICONS.orderDescending : NODE_ICONS.orderAscending,
 			),
@@ -1062,13 +968,12 @@ export function TreeView({
 			...readable(
 				readableOrder(order, metaOf(entities.get(order.id)?.name, order.attribute)),
 			),
-			deleteTarget: deleteTargetOf(order),
 		});
 	};
 
 	const renderFilterNode = (filter: FilterNode, containerName: string): ReactElement =>
 		renderRow({
-			id: filter.id,
+			node: filter,
 			icon: nodeIcon(NODE_ICONS.filter),
 			// "All of these (and)" (#283)
 			...readable(readableFilter(filter)),
@@ -1076,8 +981,6 @@ export function TreeView({
 				filter.hint === "union" && { text: "Union" },
 				filter.isQuickFindFields && { text: "Quick find" },
 			),
-			addItems: addItemsFor(filter, addHandlers),
-			deleteTarget: deleteTargetOf(filter),
 			children: [
 				...filter.conditions.map((cond) => renderConditionNode(cond, containerName)),
 				...filter.subfilters.map((subfilter) => renderFilterNode(subfilter, containerName)),
@@ -1097,25 +1000,22 @@ export function TreeView({
 		});
 
 		return renderRow({
-			id: condition.id,
+			node: condition,
 			icon: nodeIcon(NODE_ICONS.condition),
 			...readable(label),
-			deleteTarget: deleteTargetOf(condition),
 		});
 	};
 
 	/** @param parentName - The entity / link-entity this link-entity joins from */
 	const renderLinkEntityNode = (link: LinkEntityNode, parentName: string): ReactElement =>
 		renderRow({
-			id: link.id,
+			node: link,
 			icon: nodeIcon(NODE_ICONS.linkEntity),
 			// "Contact (pc) · outer join" (#283); the caption names the lookup when there's no alias (#25)
 			...readable(
 				readableLink(link, entityDisplayNameOf(link.name), primaryIdOf(parentName)),
 			),
 			hint: showsNoAttributesHint(link) ? "(no attributes)" : undefined,
-			addItems: addItemsFor(link, addHandlers),
-			deleteTarget: deleteTargetOf(link),
 			children: containerChildren(link),
 		});
 
@@ -1130,7 +1030,7 @@ export function TreeView({
 				{renderFetchNode(fetchQuery)}
 			</Tree>
 
-			{/* Context menu: the row's Add items, then Delete (#24) */}
+			{/* Right-click, Shift+F10 and the Menu key: the row's menu (#24, #282) */}
 			<Menu
 				open={contextMenu.open}
 				onOpenChange={(_, data) => {
@@ -1150,54 +1050,12 @@ export function TreeView({
 				}}
 				positioning={{ target: contextMenu.target, position: "below", align: "start" }}
 			>
-				<MenuPopover onClick={stopRowSelect}>
+				<MenuPopover>
 					<MenuList>
-						{contextMenu.addItems && renderAddMenuItems(contextMenu.addItems)}
-						{contextMenu.addItems && contextMenu.deleteTarget && <MenuDivider />}
-						{contextMenu.deleteTarget && (
-							<MenuItem
-								className={styles.danger}
-								icon={<Delete20Regular />}
-								onClick={() =>
-									contextMenu.deleteTarget &&
-									requestDelete(contextMenu.deleteTarget)
-								}
-							>
-								Delete
-							</MenuItem>
-						)}
+						<TreeMenu sections={contextMenu.sections} actions={menuActions} />
 					</MenuList>
 				</MenuPopover>
 			</Menu>
-
-			{/* Deleting a node with items inside asks first (#24) */}
-			<Dialog
-				open={pendingDelete !== null}
-				onOpenChange={(_, data) => !data.open && setPendingDelete(null)}
-			>
-				<DialogSurface>
-					<DialogBody>
-						<DialogTitle>{pendingDelete?.title}</DialogTitle>
-						<DialogContent>
-							{pendingDelete && deleteConfirmationText(pendingDelete.descendants)}
-						</DialogContent>
-						<DialogActions>
-							<Button appearance="secondary" onClick={() => setPendingDelete(null)}>
-								Cancel
-							</Button>
-							<Button
-								appearance="primary"
-								onClick={() => {
-									if (pendingDelete) removeNode(pendingDelete.id);
-									setPendingDelete(null);
-								}}
-							>
-								Delete
-							</Button>
-						</DialogActions>
-					</DialogBody>
-				</DialogSurface>
-			</Dialog>
 
 			<SelectAttributesDialog
 				open={selectAttrsDialogOpen}

@@ -109,6 +109,7 @@ export function AttributeEditor({
 		<InfoField
 			label="Attribute"
 			required
+			firstField
 			info={
 				<Info text="The logical name of the attribute to return." href={DOCS.attribute} />
 			}

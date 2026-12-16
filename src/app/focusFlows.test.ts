@@ -1,7 +1,7 @@
 /**
  * Focus, tree and grid keys in the whole tool (#186 PR 2):
- *  - Delete on a focused tree row deletes it (a node with items inside asks first), and focus goes
- *    to the next row at the same level, else the parent; not with a modifier, not while typing.
+ *  - Delete on a focused tree row deletes it at once (#282), and focus goes to the next row at the
+ *    same level, else the parent; not with a modifier, not while typing.
  *  - Closing a dialog puts focus back on what opened it (the row whose menu opened it).
  *  - Shift+F10 or the menu key on a focused results cell opens the cell menu.
  *  - The sorted column header says so (aria-sort), and the grid is named "Results: {entity}".
@@ -119,26 +119,19 @@ describe("app: Delete on a tree row", () => {
 	);
 
 	it(
-		"a node with items inside asks first; Cancel puts focus back on the row, Delete moves it on",
+		"a node with items inside goes at once too (#282), and focus moves on to the parent",
 		async () => {
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
 			await ready(app);
 			const filter = () => treeItem("All of these*");
 			await act(async () => filter()?.focus());
 			await press(active(), { key: "Delete" });
-			await app.waitFor(() => !!openDialog());
-			await click(button("Cancel"));
-			await app.waitFor(() => !openDialog());
-			// Back on the row that asked
-			await app.waitFor(() => active() === filter());
-
-			await press(active(), { key: "Delete" });
-			await app.waitFor(() => !!openDialog());
-			await click(button("Delete"));
+			expect(openDialog()).toBeUndefined();
 			await app.waitFor(() => !filter());
 			// The filter was the last row of the entity: focus goes to the entity
 			// The root shows the display name, with the logical name as caption (#280)
 			await app.waitFor(() => rowLabel(active())?.startsWith("Account") === true);
+			expect(openDialog()).toBeUndefined();
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,

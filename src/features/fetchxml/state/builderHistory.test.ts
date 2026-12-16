@@ -79,6 +79,66 @@ describe("undo steps", () => {
 		expect(h.present.selectedNodeId).toBe(added.id);
 	});
 
+	it("a filter comes with one blank condition, as one step: undo takes both, redo brings both (#305)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const entityId = q(h).entity.id;
+		const steps = h.past.length;
+		h = apply(h, { type: "ADD_FILTER", parentId: entityId });
+		expect(h.past).toHaveLength(steps + 1);
+		expect(undoLabel(h)).toBe("Add filter");
+		const filter = rootFilter(h);
+		expect(filter).toMatchObject({ conjunction: "and", subfilters: [], links: [] });
+		expect(filter.conditions).toHaveLength(1);
+		const [condition] = filter.conditions;
+		// No attribute yet, and no placeholder that looks like one (#282)
+		expect(condition).toEqual({
+			id: condition.id,
+			type: "condition",
+			attribute: "",
+			operator: "eq",
+		});
+		// The condition is what's selected, as it is now
+		expect(h.present.selectedNodeId).toBe(condition.id);
+		expect(h.present.selectedNode).toBe(condition);
+
+		h = undo(h);
+		expect(q(h).entity.filters).toEqual([]);
+		expect(h.present.selectedNodeId).toBe(entityId);
+		expect(canUndo(h)).toBe(false);
+		expect(redoLabel(h)).toBe("Add filter");
+		h = redo(h);
+		expect(rootFilter(h).id).toBe(filter.id);
+		expect(rootFilter(h).conditions).toEqual([condition]);
+		expect(h.present.selectedNodeId).toBe(condition.id);
+	});
+
+	it("a sub-filter too, and undo selects the filter it was in (#305)", () => {
+		let h = loaded();
+		const outer = rootFilter(h).id;
+		h = apply(h, { type: "ADD_SUBFILTER", filterId: outer });
+		expect(undoLabel(h)).toBe("Add sub-filter");
+		const [sub] = rootFilter(h).subfilters;
+		expect(sub.conditions.map((c) => [c.attribute, c.operator])).toEqual([["", "eq"]]);
+		expect(h.present.selectedNodeId).toBe(sub.conditions[0].id);
+		h = undo(h);
+		expect(rootFilter(h).subfilters).toEqual([]);
+		expect(rootFilter(h).conditions).toHaveLength(1);
+		expect(h.present.selectedNodeId).toBe(outer);
+		expect(canUndo(h)).toBe(false);
+		h = redo(h);
+		expect(rootFilter(h).subfilters).toEqual([sub]);
+		expect(h.present.selectedNodeId).toBe(sub.conditions[0].id);
+	});
+
+	it("All attributes where it already is selects it, and isn't a step (#282)", () => {
+		let h = loaded("<fetch><entity name='account'><all-attributes/></entity></fetch>");
+		const existing = q(h).entity.allAttributes!;
+		h = apply(h, { type: "ADD_ALL_ATTRIBUTES", parentId: q(h).entity.id });
+		expect(q(h).entity.allAttributes).toBe(existing);
+		expect(h.present.selectedNodeId).toBe(existing.id);
+		expect(canUndo(h)).toBe(false);
+	});
+
 	it("undoing a delete brings the node back selected, even if another was selected", () => {
 		let h = loaded();
 		const condition = rootFilter(h).conditions[0];

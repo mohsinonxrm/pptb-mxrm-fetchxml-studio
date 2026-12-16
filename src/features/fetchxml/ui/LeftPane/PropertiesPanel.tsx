@@ -197,9 +197,14 @@ export function PropertiesPanel({ selectedNode, fetchQuery, onNodeUpdate }: Prop
 		}
 	};
 
-	// Keyed by node id, so per-node UI state resets when the selection changes
+	// Keyed by node id, so per-node UI state resets when the selection changes; named by it, so an add
+	// can find its new node's fields (#282, focusFirstField.ts)
 	return (
-		<div className={styles.container} key={selectedNode.id}>
+		<div
+			className={styles.container}
+			key={selectedNode.id}
+			data-properties-of={selectedNode.id}
+		>
 			{renderEditor()}
 		</div>
 	);

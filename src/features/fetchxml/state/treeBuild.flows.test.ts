@@ -12,6 +12,7 @@ import { generateFetchXml } from "../model/fetchxml";
 import { getExecutionErrors, parseFetchXml } from "../model/fetchxmlParser";
 import { validateQueryRules } from "../model/fetchxmlRules";
 import {
+	collectAllFilters,
 	collectAllLinkEntities,
 	findParentEntityForNode,
 	findOrdersUsingAlias,
@@ -73,6 +74,24 @@ async function startBuilder(rootEntity = "account"): Promise<Builder> {
 	return builder;
 }
 
+/** The new filter and the blank condition that comes inside it, selected (#305) */
+async function addFilter(t: Builder, parentId: NodeId, kind: "filter" | "sub-filter" = "filter") {
+	const condition = await t.run((b) =>
+		kind === "filter" ? b.addFilter(parentId) : b.addSubfilter(parentId),
+	);
+	const filter = collectAllFilters(t.query).find((f) =>
+		f.conditions.some((c) => c.id === condition),
+	)!.id;
+	return { filter, condition };
+}
+
+/** A filter that only holds link-entities: its blank condition deleted */
+async function addFilterForLinks(t: Builder, parentId: NodeId, kind?: "filter" | "sub-filter") {
+	const { filter, condition } = await addFilter(t, parentId, kind);
+	await t.run((b) => b.removeNode(condition));
+	return filter;
+}
+
 /** What the tree's "Link-entity" Add item does, then what picking a relationship writes (LinkEntityEditor) */
 async function addLink(
 	t: Builder,
@@ -106,12 +125,10 @@ async function decorate(t: Builder, containerId: NodeId, d: Decoration) {
 	await t.run((b) => b.updateNode(attr, { name: d.attribute }));
 	const order = await t.run((b) => b.addOrder(containerId));
 	await t.run((b) => b.updateNode(order, d.order));
-	const filter = await t.run((b) => b.addFilter(containerId));
-	const cond = await t.run((b) => b.addCondition(filter));
+	const { filter, condition: cond } = await addFilter(t, containerId);
 	await t.run((b) => b.updateNode(cond, d.condition));
-	const sub = await t.run((b) => b.addSubfilter(filter));
+	const { filter: sub, condition: subCond } = await addFilter(t, filter, "sub-filter");
 	await t.run((b) => b.updateNode(sub, { conjunction: "or" }));
-	const subCond = await t.run((b) => b.addCondition(sub));
 	await t.run((b) => b.updateNode(subCond, d.subCondition));
 	return { attr, order, filter, cond, sub, subCond };
 }
@@ -186,11 +203,9 @@ describe("1. building four nested link-entities from an empty query", () => {
 		});
 		const attr = await t.run((b) => b.addAttribute(l4));
 		await t.run((b) => b.updateNode(attr, { name: "name" }));
-		const filter = await t.run((b) => b.addFilter(l4));
-		const cond = await t.run((b) => b.addCondition(filter));
+		const { filter, condition: cond } = await addFilter(t, l4);
 		await t.run((b) => b.updateNode(cond, { attribute: "name", operator: "not-null" }));
-		const sub = await t.run((b) => b.addSubfilter(filter));
-		const subCond = await t.run((b) => b.addCondition(sub));
+		const { condition: subCond } = await addFilter(t, filter, "sub-filter");
 		await t.run((b) =>
 			b.updateNode(subCond, { attribute: "languagecode", operator: "eq", value: 1033 }),
 		);
@@ -283,9 +298,12 @@ describe("1. building four nested link-entities from an empty query", () => {
 		expect(t.b.selectedNode?.type).toBe("link-entity");
 		const nested = await t.run((b) => b.addLinkEntity(link));
 		expect(t.b.selectedNodeId).toBe(nested);
-		const filter = await t.run((b) => b.addFilter(nested));
-		expect(t.b.selectedNode?.type).toBe("filter");
-		await t.run((b) => b.addCondition(filter));
+		// A filter comes with a condition inside, and that's what's selected (#305)
+		const { filter, condition } = await addFilter(t, nested);
+		expect(t.b.selectedNodeId).toBe(condition);
+		expect(t.b.selectedNode?.type).toBe("condition");
+		const second = await t.run((b) => b.addCondition(filter));
+		expect(second).not.toBe(condition);
 		expect(t.b.selectedNode?.type).toBe("condition");
 	});
 });
@@ -298,7 +316,7 @@ describe("2. link-entities inside filters", () => {
 	async function buildFilterLinks() {
 		const t = await startBuilder("account");
 		const root = t.query.entity.id;
-		const filter = await t.run((b) => b.addFilter(root));
+		const filter = await addFilterForLinks(t, root);
 		await t.run((b) => b.updateNode(filter, { conjunction: "or" }));
 		// The filter's "Link-entity (any/not any/all)" Add item
 		const anyLink = await t.run((b) => b.addLinkEntity(filter));
@@ -310,8 +328,7 @@ describe("2. link-entities inside filters", () => {
 				alias: "anycontact",
 			}),
 		);
-		const anyFilter = await t.run((b) => b.addFilter(anyLink));
-		const anyCond = await t.run((b) => b.addCondition(anyFilter));
+		const { condition: anyCond } = await addFilter(t, anyLink);
 		await t.run((b) =>
 			b.updateNode(anyCond, { attribute: "statecode", operator: "eq", value: 0 }),
 		);
@@ -322,8 +339,7 @@ describe("2. link-entities inside filters", () => {
 			to: "owninguser",
 			alias: "contactowner",
 		});
-		const nestedFilter = await t.run((b) => b.addFilter(nested));
-		const nestedCond = await t.run((b) => b.addCondition(nestedFilter));
+		const { condition: nestedCond } = await addFilter(t, nested);
 		await t.run((b) =>
 			b.updateNode(nestedCond, { attribute: "isdisabled", operator: "eq", value: false }),
 		);
@@ -337,7 +353,7 @@ describe("2. link-entities inside filters", () => {
 				linkType: "not any",
 			}),
 		);
-		const sub = await t.run((b) => b.addSubfilter(filter));
+		const sub = await addFilterForLinks(t, filter, "sub-filter");
 		const all = await t.run((b) => b.addLinkEntity(sub));
 		await t.run((b) =>
 			b.updateNode(all, {
@@ -348,8 +364,7 @@ describe("2. link-entities inside filters", () => {
 				linkType: "all",
 			}),
 		);
-		const allFilter = await t.run((b) => b.addFilter(all));
-		const allCond = await t.run((b) => b.addCondition(allFilter));
+		const { condition: allCond } = await addFilter(t, all);
 		await t.run((b) =>
 			b.updateNode(allCond, { attribute: "statecode", operator: "ne", value: 1 }),
 		);
@@ -368,7 +383,7 @@ describe("2. link-entities inside filters", () => {
 
 	it("a link-entity added to a filter defaults to link-type any; one added inside it defaults to inner", async () => {
 		const t = await startBuilder("account");
-		const filter = await t.run((b) => b.addFilter(t.query.entity.id));
+		const filter = await addFilterForLinks(t, t.query.entity.id);
 		const anyLink = await t.run((b) => b.addLinkEntity(filter));
 		expect(linkById(t.query, anyLink)?.linkType).toBe("any");
 		const nested = await t.run((b) => b.addLinkEntity(anyLink));
@@ -487,8 +502,7 @@ describe("3. editing nested link-entities", () => {
 			alias: "bu",
 		});
 		// Root filter conditions on the nested link-entities (entityname), in a sub-filter too
-		const filter = await t.run((b) => b.addFilter(root));
-		const onOwner = await t.run((b) => b.addCondition(filter));
+		const { filter, condition: onOwner } = await addFilter(t, root);
 		await t.run((b) =>
 			b.updateNode(onOwner, {
 				attribute: "isdisabled",
@@ -497,8 +511,7 @@ describe("3. editing nested link-entities", () => {
 				entityname: "owner",
 			}),
 		);
-		const sub = await t.run((b) => b.addSubfilter(filter));
-		const onBu = await t.run((b) => b.addCondition(sub));
+		const { condition: onBu } = await addFilter(t, filter, "sub-filter");
 		await t.run((b) =>
 			b.updateNode(onBu, {
 				attribute: "name",
@@ -645,17 +658,53 @@ describe("4. round trip of builder-produced shapes", () => {
 		expect(t.errors()).toEqual([expect.objectContaining({ nodeId: c, attribute: "alias" })]);
 	});
 
-	it("placeholder nodes straight from the Add menus (new_entity, new_attribute) round-trip", async () => {
+	it("placeholder nodes straight from the Add menus (new_entity, new_attribute, a blank condition) round-trip", async () => {
 		const t = await startBuilder("account");
 		const link = await t.run((b) => b.addLinkEntity(t.query.entity.id));
 		await t.run((b) => b.addAttribute(link));
 		await t.run((b) => b.addOrder(link));
 		const nested = await t.run((b) => b.addLinkEntity(link));
-		const filter = await t.run((b) => b.addFilter(nested));
+		const { filter } = await addFilter(t, nested);
 		await t.run((b) => b.addCondition(filter));
 		const filterLink = await t.run((b) => b.addLinkEntity(filter));
 		expect(linkById(t.query, filterLink)?.linkType).toBe("any");
 		expect(reparse(t.xml())).toBe(t.xml());
+	});
+
+	it("a new condition asks for its attribute, round-trips, and generates code (#282)", async () => {
+		const t = await startBuilder("account");
+		const { filter, condition } = await addFilter(t, t.query.entity.id);
+		const second = await t.run((b) => b.addCondition(filter));
+		const xml = t.xml();
+		expect(xml).not.toContain("new_attribute");
+		expect(xml.match(/<condition attribute="" operator="eq" \/>/g)).toHaveLength(2);
+		expect(reparse(xml)).toBe(xml);
+		// Each is an error until an attribute is chosen, in the tree and in the editor
+		const asksForAttribute = () =>
+			t
+				.errors()
+				.filter((e) => /^Choose an attribute: a condition needs one/.test(e.message))
+				.map((e) => e.nodeId);
+		expect(asksForAttribute()).toEqual([condition, second]);
+		expect(
+			getExecutionErrors(parseFetchXml(xml)).filter((e) =>
+				/missing 'attribute'/.test(e.message),
+			),
+		).toHaveLength(2);
+		for (const format of [
+			"csharp-fetchexpr",
+			"javascript",
+			"pac",
+			"powerautomate",
+			"webapi",
+		] as const)
+			expect(
+				generateFxsSyncCode(format, xml, "accounts", "https://contoso.crm.dynamics.com"),
+				format,
+			).toBeTruthy();
+		// Choosing one clears its error
+		await t.run((b) => b.updateNode(condition, { attribute: "name", operator: "not-null" }));
+		expect(asksForAttribute()).toEqual([second]);
 	});
 
 	it("an aggregate query with groupby / aggregates in a nested link-entity round-trips", async () => {
@@ -782,10 +831,10 @@ describe("6. defaults and unique aliases", () => {
 		const t = await startBuilder("account");
 		const root = t.query.entity.id;
 		const l1 = await t.run((b) => b.addLinkEntity(root));
-		const filter = await t.run((b) => b.addFilter(l1));
+		const filter = await addFilterForLinks(t, l1);
 		await t.run((b) => b.addLinkEntity(filter));
-		const rootFilter = await t.run((b) => b.addFilter(root));
-		const sub = await t.run((b) => b.addSubfilter(rootFilter));
+		const rootFilter = await addFilterForLinks(t, root);
+		const sub = await addFilterForLinks(t, rootFilter, "sub-filter");
 		await t.run((b) => b.addLinkEntity(sub));
 		await t.run((b) => b.addLinkEntity(l1));
 		const aliases = collectAllLinkEntities(t.query).map((l) => l.alias);
@@ -860,8 +909,7 @@ describe("7. validation on the right node", () => {
 			to: "owninguser",
 			alias: "owner",
 		});
-		const filter = await t.run((b) => b.addFilter(l1));
-		const cond = await t.run((b) => b.addCondition(filter));
+		const { condition: cond } = await addFilter(t, l1);
 		await t.run((b) =>
 			b.updateNode(cond, {
 				attribute: "fullname",
@@ -923,13 +971,12 @@ describe("8. code generators with nested and filter link-entities", () => {
 		});
 		const attr = await t.run((b) => b.addAttribute(l2));
 		await t.run((b) => b.updateNode(attr, { name: "fullname" }));
-		const filter = await t.run((b) => b.addFilter(root));
+		const filter = await addFilterForLinks(t, root);
 		const anyLink = await t.run((b) => b.addLinkEntity(filter));
 		await t.run((b) =>
 			b.updateNode(anyLink, { name: "task", from: "regardingobjectid", to: "accountid" }),
 		);
-		const anyFilter = await t.run((b) => b.addFilter(anyLink));
-		const cond = await t.run((b) => b.addCondition(anyFilter));
+		const { condition: cond } = await addFilter(t, anyLink);
 		await t.run((b) =>
 			b.updateNode(cond, { attribute: "subject", operator: "like", value: "50% & <b> 'x'" }),
 		);

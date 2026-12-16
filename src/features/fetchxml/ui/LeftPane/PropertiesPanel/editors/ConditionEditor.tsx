@@ -389,6 +389,7 @@ export function ConditionEditor({
 					<InfoField
 						label="Attribute"
 						required
+						firstField
 						validation={
 							!node.attribute
 								? { state: "error", message: "Choose an attribute to filter on." }

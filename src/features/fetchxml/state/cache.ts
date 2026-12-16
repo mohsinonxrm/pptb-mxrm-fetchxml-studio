@@ -466,3 +466,10 @@ class MetadataCache {
 
 // Singleton instance
 export const metadataCache = new MetadataCache();
+
+/** An entity's display name, when its metadata is loaded (#280) */
+export const entityDisplayNameOf = (logicalName: string): string | undefined =>
+	(
+		metadataCache.getEntityMetadata(logicalName) ??
+		metadataCache.getAllEntityMetadata()?.find((e) => e.LogicalName === logicalName)
+	)?.DisplayName?.UserLocalizedLabel?.Label || undefined;
