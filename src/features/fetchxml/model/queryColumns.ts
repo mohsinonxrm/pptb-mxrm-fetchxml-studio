@@ -311,7 +311,8 @@ export function planSortByColumn(
 	return target ? { spec: { ...spec, entityname: target } } : { spec, insideLink: link };
 }
 
-function collectQueryColumnsLinks(fetch: FetchNode): LinkEntityNode[] {
+/** The joined link-entities, at any depth; not those inside filters, which no entityname can name */
+export function collectQueryColumnsLinks(fetch: FetchNode): LinkEntityNode[] {
 	const links: LinkEntityNode[] = [];
 	const visit = (container: EntityNode | LinkEntityNode) =>
 		container.links.forEach((link) => {
