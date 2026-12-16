@@ -118,6 +118,13 @@ describe("loadColumnDetails (#239)", () => {
 		expect(await shared).toBe(await current);
 	});
 
+	it("takes an answer without value as no columns of that type", async () => {
+		installHost({ dataverseAPI: { queryData: async () => ({}) } });
+		expect((await loadColumnDetails("account", "DateTime")).size).toBe(0);
+		expect((await loadStringMaxLengths("account")).size).toBe(0);
+		expect((await loadFormattingMetadata("account")).size).toBe(0);
+	});
+
 	it("rejects without a host", async () => {
 		removeHost();
 		await expect(loadColumnDetails("account", "String")).rejects.toThrow("not available");

@@ -45,6 +45,7 @@ const METADATA = new Map<string, Map<string, AttributeMetadata>>([
 			attribute("accountid", "Account", "Uniqueidentifier", { IsPrimaryId: true }),
 			attribute("name", "Account Name", "String"),
 			attribute("telephone1", "Main Phone", "String"),
+			attribute("new_mail", "Mailbox", "String"),
 			attribute("description", "Description", "Memo"),
 			attribute("numberofemployees", "Employees", "Integer"),
 			attribute("new_language", "Language", "Integer"),
@@ -71,6 +72,7 @@ const ANSWERS: Record<string, unknown[]> = {
 	"account/String": [
 		{ LogicalName: "name", MaxLength: 160, FormatName: { Value: "Text" } },
 		{ LogicalName: "telephone1", MaxLength: 50, FormatName: { Value: "Phone" } },
+		{ LogicalName: "new_mail", MaxLength: 100, FormatName: { Value: "Email" } },
 	],
 	"account/Integer": [
 		{ LogicalName: "numberofemployees", Format: "None" },
@@ -307,28 +309,43 @@ describe("in the tree (#239)", () => {
 		]);
 	});
 
-	it.each(["tinted", "color"] as const)(
-		"keeps the icon's size and place in the %s style",
-		async (iconStyle) => {
-			await show(account(`<attribute name="telephone1" />`), METADATA, iconStyle);
+	// [attribute, label, its cast, the base icon and the refined one; whether each is multicolor in
+	// the Color style]. Multicolor icons sit in a span, the others are the svg itself.
+	const LAYOUTS = [
+		["telephone1", "Main Phone", "account/String", ["TextT", false], ["Call", false]],
+		["new_mail", "Mailbox", "account/String", ["TextT", false], ["Mail", true]],
+		["new_due", "Due", "account/DateTime", ["CalendarClock", true], ["CalendarLtr", true]],
+		["new_minutes", "Minutes", "account/Integer", ["NumberSymbol", false], ["Timer", false]],
+	] as const;
+	it.each(
+		(["tinted", "color"] as const).flatMap((style) =>
+			LAYOUTS.map((layout) => [style, ...layout] as const),
+		),
+	)(
+		"in the %s style, %s keeps its icon's size and place",
+		async (style, name, label, key, ...icons) => {
+			await show(account(`<attribute name="${name}" />`), METADATA, style);
 			const look = () => {
-				const el = iconOf("Main Phone")!;
-				const { width, height } = getComputedStyle(el);
+				const el = iconOf(label)!;
+				const svgs = el.tagName === "SPAN" ? [...el.querySelectorAll("svg")] : [el];
+				const shown = svgs.filter((svg) => getComputedStyle(svg).display !== "none");
 				return {
 					slot: el.parentElement!.className,
-					element: el.tagName,
-					box: [el.getAttribute("width"), el.getAttribute("height"), width, height],
-					viewBox: el.getAttribute("viewBox"),
-					color: (el as unknown as HTMLElement).style.color,
+					icons: el.parentElement!.childElementCount,
+					shown: shown.map((svg) =>
+						["width", "height", "viewBox"].map((a) => svg.getAttribute(a)),
+					),
 					hidden: el.getAttribute("aria-hidden"),
 				};
 			};
+			const drawn = () => [icon(label), iconOf(label)!.tagName === "SPAN"];
+			const expected = icons.map(([i, multicolor]) => [i, style === "color" && multicolor]);
 			const before = look();
-			expect(icon("Main Phone")).toBe("TextT");
-			await settle("account/String", "answer");
-			expect(icon("Main Phone")).toBe("Call");
+			expect(drawn()).toEqual(expected[0]);
+			await settle(key, "answer");
+			expect(drawn()).toEqual(expected[1]);
 			expect(look()).toEqual(before);
-			expect(before.viewBox).toBe("0 0 20 20");
+			expect(before.shown).toEqual([["20", "20", "0 0 20 20"]]);
 		},
 	);
 
@@ -375,6 +392,44 @@ describe("in the tree (#239)", () => {
 		expect(sent).toEqual(["account/String"]);
 		await show(account(`${query}<attribute name="new_due" />`));
 		expect(sent).toEqual(["account/String", "account/DateTime"]);
+	});
+
+	it("past the cache's 5 minutes, an edit asks only for what it adds", async () => {
+		const base = `<attribute name="telephone1" /><filter><condition attribute="numberofemployees" operator="eq" value="5000" /></filter>`;
+		const grouped = `Employees equals ${new Intl.NumberFormat().format(5000)}`;
+		const inSync = () => {
+			expect(icon("Main Phone")).toBe("Call");
+			expect(rowOf(grouped)).toBeTruthy();
+		};
+		await show(account(base));
+		await settle("account/String", "answer");
+		await settle("account/Integer", "answer");
+		inSync();
+		expect(sent.splice(0)).toEqual(["account/Integer", "account/String"]);
+
+		const now = Date.now();
+		vi.spyOn(Date, "now").mockImplementation(() => now + 6 * 60 * 1000);
+		expect(metadataCache.getColumnDetails("account", "String")).toBeUndefined();
+		// A date: only its read
+		await show(account(`<attribute name="new_due" />${base}`));
+		inSync();
+		expect(sent.splice(0)).toEqual(["account/DateTime"]);
+		await settle("account/DateTime", "fail");
+		inSync();
+		expect(icon("Due")).toBe("CalendarClock");
+		// The failed one is asked again on the next change, with what that adds
+		const contact = `<link-entity name="contact" from="contactid" to="primarycontactid"><attribute name="emailaddress1" /></link-entity>`;
+		await show(account(`<attribute name="new_due" />${base}${contact}`));
+		expect(sent.splice(0)).toEqual(["account/DateTime", "contact/String"]);
+		await settle("account/DateTime", "answer");
+		await settle("contact/String", "answer");
+		expect(icon("Due")).toBe("CalendarLtr");
+		// Removing attributes asks for nothing, and so does bringing one back
+		await show(account(base));
+		inSync();
+		await show(account(`<attribute name="new_due" />${base}`));
+		expect(icon("Due")).toBe("CalendarLtr");
+		expect(sent).toEqual([]);
 	});
 
 	it("doesn't ask again for a failed read when only the tree renders again", async () => {

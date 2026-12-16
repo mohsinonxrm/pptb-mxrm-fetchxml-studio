@@ -84,12 +84,15 @@ import {
 	TextColumnOne20Filled,
 	Mail20Regular,
 	Mail20Filled,
+	Mail20Color,
 	Call20Regular,
 	Call20Filled,
 	Globe20Regular,
 	Globe20Filled,
+	Globe20Color,
 	DataTrending20Regular,
 	DataTrending20Filled,
+	DataTrending20Color,
 	Timer20Regular,
 	Timer20Filled,
 	GlobeClock20Regular,
@@ -98,6 +101,7 @@ import {
 	LocalLanguage20Filled,
 	CalendarLtr20Regular,
 	CalendarLtr20Filled,
+	Calendar20Color,
 	type FluentIcon,
 } from "@fluentui/react-icons";
 import type { NodeRole, TreeIconName, TreeIconStyle } from "../../model/treeIcons";
@@ -158,16 +162,25 @@ const ICONS: Record<TreeIconName, { regular: FluentIcon; filled: FluentIcon; col
 		CalendarSettings: { regular: CalendarSettings20Regular, filled: CalendarSettings20Filled },
 		Shapes: { regular: Shapes20Regular, filled: Shapes20Filled },
 		TextColumnOne: { regular: TextColumnOne20Regular, filled: TextColumnOne20Filled },
-		// Column formats (#239): no Color variant, so the Color style draws them filled, as it does the
-		// text and number types they refine
-		Mail: { regular: Mail20Regular, filled: Mail20Filled },
+		// Column formats (#239). Fluent has no Color version of Call, Timer, GlobeClock and LocalLanguage,
+		// so the Color style draws those filled. CalendarLtr has none either: date only takes Calendar's,
+		// which matches the CalendarClock colour icon of the other dates.
+		Mail: { regular: Mail20Regular, filled: Mail20Filled, color: Mail20Color },
 		Call: { regular: Call20Regular, filled: Call20Filled },
-		Globe: { regular: Globe20Regular, filled: Globe20Filled },
-		DataTrending: { regular: DataTrending20Regular, filled: DataTrending20Filled },
+		Globe: { regular: Globe20Regular, filled: Globe20Filled, color: Globe20Color },
+		DataTrending: {
+			regular: DataTrending20Regular,
+			filled: DataTrending20Filled,
+			color: DataTrending20Color,
+		},
 		Timer: { regular: Timer20Regular, filled: Timer20Filled },
 		GlobeClock: { regular: GlobeClock20Regular, filled: GlobeClock20Filled },
 		LocalLanguage: { regular: LocalLanguage20Regular, filled: LocalLanguage20Filled },
-		CalendarLtr: { regular: CalendarLtr20Regular, filled: CalendarLtr20Filled },
+		CalendarLtr: {
+			regular: CalendarLtr20Regular,
+			filled: CalendarLtr20Filled,
+			color: Calendar20Color,
+		},
 	};
 
 /** Role colours: Fluent palette tokens, with tuned light, dark and high-contrast values */

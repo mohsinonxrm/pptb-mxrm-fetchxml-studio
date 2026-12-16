@@ -398,7 +398,8 @@ export async function loadColumnDetails(
 	const query = `EntityDefinitions(LogicalName='${odataString(logicalName)}')/Attributes/Microsoft.Dynamics.CRM.${COLUMN_CAST_QUERIES[cast]}`;
 	debugLog("metadataAPI", `📡 GET ${cast} column details for '${logicalName}': ${query}`);
 	const promise = window.dataverseAPI!.queryData(query).then((result) => {
-		const rows = result.value as unknown as ColumnDetails[];
+		// No value: nothing of that type, as the Excel export always read it
+		const rows = (result.value ?? []) as unknown as ColumnDetails[];
 		return new Map(rows.map((row) => [row.LogicalName, row]));
 	});
 	metadataCache.setColumnDetailsPromise(logicalName, cast, promise);

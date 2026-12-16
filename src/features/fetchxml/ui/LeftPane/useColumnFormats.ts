@@ -6,7 +6,7 @@
  * have (owner decision, 2026-12-15): at most three per entity. The base icon and the plain number show
  * until a read returns, and stay if it fails.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	loadColumnDetails,
 	type AttributeMetadata,
@@ -92,19 +92,23 @@ export function useColumnFormats(
 	const [details, setDetails] = useState<Map<string, Map<string, ColumnDetails>>>(
 		() => new Map(),
 	);
+	// What's read already, for the effect: an answer arriving mustn't start the reads again
+	const known = useRef(details);
+	known.current = details;
 	useEffect(() => {
 		if (!needed) return;
 		let cancelled = false;
 		// Each read on its own: a slow or failed one doesn't hold back the others
 		for (const key of needed.split("|")) {
+			// Kept for as long as the tree shows, past the cache's expiry; a failed read isn't here, so
+			// the next change tries it again
+			if (known.current.has(key)) continue;
 			const [entity, cast] = key.split("/") as [string, ColumnCast];
 			loadColumnDetails(entity, cast).then(
 				(columns) => {
 					if (cancelled) return;
 					// Kept when the attribute goes, so Undo brings its icon back without a flicker
-					setDetails((prev) =>
-						prev.get(key) === columns ? prev : new Map(prev).set(key, columns),
-					);
+					setDetails((prev) => new Map(prev).set(key, columns));
 				},
 				(error: unknown) =>
 					debugWarn("metadataAPI", `No ${cast} column formats for '${entity}':`, error),
