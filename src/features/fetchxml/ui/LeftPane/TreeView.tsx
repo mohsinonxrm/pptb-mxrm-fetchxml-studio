@@ -71,6 +71,7 @@ import {
 import { debugLog, debugWarn } from "../../../../shared/utils/debug";
 import { SelectAttributesDialog } from "../Dialogs/SelectAttributesDialog";
 import { metadataCache } from "../../state/cache";
+import { useKnownEntities } from "../../state/useKnownEntities";
 import type { AttributeMetadata } from "../../api/pptbClient";
 import {
 	NODE_ICONS,
@@ -265,16 +266,11 @@ interface ContextMenuState {
 
 /** An entity's display name, from the cached metadata (#280) */
 const entityDisplayNameOf = (logicalName: string): string | undefined =>
-	(
-		metadataCache.getEntityMetadata(logicalName) ??
-		metadataCache.getAllEntityMetadata()?.find((e) => e.LogicalName === logicalName)
-	)?.DisplayName?.UserLocalizedLabel?.Label || undefined;
+	metadataCache.knownEntity(logicalName)?.DisplayName?.UserLocalizedLabel?.Label || undefined;
 
 /** The primary key of an entity, from the cached metadata */
 const primaryIdOf = (logicalName: string): string | undefined =>
-	metadataCache.getEntityMetadata(logicalName)?.PrimaryIdAttribute ??
-	metadataCache.getAllEntityMetadata()?.find((e) => e.LogicalName === logicalName)
-		?.PrimaryIdAttribute;
+	metadataCache.knownEntity(logicalName)?.PrimaryIdAttribute;
 
 const FUNCTION_TEXT: Record<string, string> = {
 	count: "Count",
@@ -491,6 +487,8 @@ export function TreeView({
 	const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false });
 	const contextReturnFocus = useRef<HTMLElement | null>(null);
 	// A node with items inside waits for the confirmation (#24)
+	// The rows read entity names from the cache: draw them again when names arrive (#449)
+	useKnownEntities();
 	const [pendingDelete, setPendingDelete] = useState<DeleteTarget | null>(null);
 
 	// Helper to find path from root to a node (all ancestor IDs)
@@ -598,9 +596,7 @@ export function TreeView({
 	const handleOpenSelectAttributes = useCallback(
 		async (entityNode: EntityNode | LinkEntityNode) => {
 			const entityName = entityNode.name;
-			const entityDisplayName =
-				metadataCache.getEntityMetadata(entityName)?.DisplayName?.UserLocalizedLabel
-					?.Label || entityName;
+			const entityDisplayName = entityDisplayNameOf(entityName) ?? entityName;
 
 			// Get currently selected attribute names
 			const currentAttributeNames = entityNode.attributes.map((attr) => attr.name);

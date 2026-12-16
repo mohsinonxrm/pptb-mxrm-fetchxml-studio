@@ -269,6 +269,38 @@ describe("readable tree labels (#283)", () => {
 	});
 });
 
+describe("names after the metadata is 5 minutes old (#449)", () => {
+	it("the entity rows keep their display names when the tree renders again", async () => {
+		const now = vi.spyOn(Date, "now");
+		const start = performance.timeOrigin + performance.now();
+		now.mockReturnValue(start);
+		metadataCache.clear();
+		metadataCache.setAllEntityMetadata([
+			entity("account", "Account", "accountid"),
+			entity("contact", "Contact", "contactid"),
+		]);
+		now.mockReturnValue(start + 6 * 60 * 1000);
+		await show(parse(QUERY));
+		expect(row("Account")).toBeTruthy();
+		expect(row("Contact (pc) · outer join")).toBeTruthy();
+	});
+
+	it("rows drawn before the entity list loaded get their names when it arrives", async () => {
+		metadataCache.clear();
+		await show(parse(QUERY));
+		expect(row("account")).toBeTruthy();
+		expect(row("pc (outer)")).toBeTruthy();
+		await act(async () =>
+			metadataCache.setAllEntityMetadata([
+				entity("account", "Account", "accountid"),
+				entity("contact", "Contact", "contactid"),
+			]),
+		);
+		expect(row("Account")).toBeTruthy();
+		expect(row("Contact (pc) · outer join")).toBeTruthy();
+	});
+});
+
 describe("status icons (#283)", () => {
 	// rowaggregate without an alias: Dataverse fails, a rule error on the attribute
 	const ERROR_QUERY = `<fetch><entity name="account"><attribute name="name" rowaggregate="CountChildren" /></entity></fetch>`;
