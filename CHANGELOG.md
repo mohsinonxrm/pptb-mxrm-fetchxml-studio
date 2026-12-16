@@ -7,9 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔧 Changed
+
+- **Attribute icons in the tree show the column's format (#239).** Email, phone, URL and ticker symbol text, duration, time zone and language whole numbers, and date-only dates each have their own icon instead of their type's, in the **Color icons** style too (multicolor for email, URL, ticker symbol and date only). **Date only** goes by the column's `Format`, not its behavior; every other format keeps the type's icon. The type's icon shows first and is refined when the format arrives, without moving the row, and stays if the read fails. Only the formats the query needs are read: for each entity, those of the base types (text, whole number, date) its attributes in the query use, at most three cached requests (owner decision, 2026-12-15).
+
 ### 🔧 Fixed
 
 - **Filter by… on a self-join's column no longer stops the query running (#440).** In a self-join, **Filter by…** on a column of a link-entity with no alias added a condition whose `entityname` was the root entity's name, which Dataverse rejects (0x80041108). The header menu now shows **Filter by…** disabled with "Give this link-entity an alias to filter by its columns", as it already does for sorting (#401; owner decisions). The same goes for two link-entities to one entity when this one has no alias (#456). A link-entity whose alias is the root entity's name is disabled too, and asks for a different alias: Dataverse reads that name as the root entity.
+- **Whole numbers in the tree's conditions are grouped for your locale (#239).** "Employees equals 5,000", as other numbers already read, once the column's format is known to be a plain number. Durations, time zones, languages and locales stay as written ("Language equals 1033").
+
+### 🏗️ Technical
+
+- **Column formats (#239):** `loadColumnDetails(entity, cast)` reads the String, Integer or DateTime type cast once per entity (cached, shared while in flight, dropped on a connection change). The String read returns `MaxLength` and `FormatName` together and also serves `loadStringMaxLengths` (the large text attribute advice, #97), and the Excel export's `loadFormattingMetadata` (#184) takes its dates from the DateTime one. `useColumnFormats` works out the reads a query needs (a whole number used only in a condition counts when the condition shows a value) and keeps what it has read while the tree shows, so an edit after the cache's five minutes asks only for what's new; `attributeIcon` takes the raw format, which counts on its own base type only. The API answers `Phone` and `Url` where Learn's *Column format* table says `PhoneNumber` and `URL` (Learn, *Format and FormatName columns*); both are accepted.
 
 ## [1.8.0-beta.1] - 2026-12-14
 
