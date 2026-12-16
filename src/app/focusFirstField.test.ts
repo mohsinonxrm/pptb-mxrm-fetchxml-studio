@@ -55,7 +55,7 @@ describe("firstFieldOf", () => {
 
 	it("waits while the marked field loads", () => {
 		setLoading(true);
-		expect(firstFieldOf("n1")).toBeNull();
+		expect(firstFieldOf("n1")).toBe("loading");
 	});
 });
 
@@ -89,6 +89,25 @@ describe("focusWhenReady", () => {
 		focusWhenReady(find);
 		await frames(15);
 		expect(document.activeElement).toBe(el("trigger"));
+		setLoading(false);
+		await until(() => document.activeElement === el("attribute"));
+	});
+
+	it("waits for an editor that comes later, and for the drawer it's in to focus its Close button", async () => {
+		const editor = document.querySelector("[data-properties-of]")!;
+		const drawer = document.createElement("div");
+		drawer.innerHTML = "<button id='close'>Close</button>";
+		editor.remove();
+		focusWhenReady(find);
+		await frames(12);
+		expect(document.activeElement).toBe(el("trigger"));
+		// The drawer opens with the field still loading, and takes focus a moment later
+		drawer.append(editor);
+		document.body.append(drawer);
+		setLoading(true);
+		await frames(1);
+		el("close").focus();
+		await frames(10);
 		setLoading(false);
 		await until(() => document.activeElement === el("attribute"));
 	});

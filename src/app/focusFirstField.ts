@@ -13,20 +13,26 @@ import { isEditableTarget } from "./shortcuts/registry";
 export const FIELD_SELECTOR =
 	'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), [role="combobox"]:not([disabled]):not([aria-disabled="true"])';
 
-/** Frames without a popup, and with the same field ready, before focus moves: useFocusReturn takes two */
+/**
+ * Frames without a popup and with the editor on screen, and with the same field ready, before focus
+ * moves: useFocusReturn takes two, and the Properties drawer focuses its Close button as it opens
+ */
 const SETTLED_FRAMES = 3;
+/** What to focus; "loading" when it's on screen but can't take focus yet, null when it isn't there */
+export type FocusTarget = HTMLElement | "loading" | null;
+
 /** Attributes that take longer than this leave focus where it is */
 const GIVE_UP_MS = 10_000;
 
 /**
  * The field to start in: the one its editor marks (InfoField `firstField`: a condition's Attribute,
- * even below its Entity), else the first that's enabled. Null while the editor isn't there yet or
- * that field is still loading.
+ * even below its Entity), else the first that's enabled. Null while the editor isn't on screen yet,
+ * "loading" while that field can't be used until its list arrives.
  */
-export function firstFieldOf(nodeId: string, doc: Document = document): HTMLElement | null {
+export function firstFieldOf(nodeId: string, doc: Document = document): FocusTarget {
 	const editor = doc.querySelector(`[data-properties-of="${CSS.escape(nodeId)}"]`);
 	const marked = editor?.querySelector("[data-first-field]");
-	if (marked?.querySelector('[aria-busy="true"], [role="progressbar"]')) return null;
+	if (marked?.querySelector('[aria-busy="true"], [role="progressbar"]')) return "loading";
 	return (
 		marked?.querySelector<HTMLElement>(FIELD_SELECTOR) ??
 		editor?.querySelector<HTMLElement>(FIELD_SELECTOR) ??
@@ -46,17 +52,14 @@ export const treeRowOf = (nodeId: string, doc: Document = document): HTMLElement
  * meanwhile, or when it takes too long.
  * Returns a function that stops it.
  */
-export function focusWhenReady(
-	find: () => HTMLElement | null,
-	doc: Document = document,
-): () => void {
+export function focusWhenReady(find: () => FocusTarget, doc: Document = document): () => void {
 	const deadline = performance.now() + GIVE_UP_MS;
 	let frame = 0;
-	/** Frames since the last popup closed */
+	/** Frames since the last popup closed and the target came on screen */
 	let settled = 0;
 	/** Where focus rested once everything had settled: if it leaves there, the user moved on */
 	let resting: Element | null = null;
-	let target: HTMLElement | null = null;
+	let target: FocusTarget = null;
 	let targetFrames = 0;
 	const stop = () => {
 		cancelAnimationFrame(frame);
@@ -68,7 +71,7 @@ export function focusWhenReady(
 		const found = find();
 		targetFrames = found && found === target ? targetFrames + 1 : 0;
 		target = found;
-		settled = hasOpenPopup(doc) ? 0 : settled + 1;
+		settled = !found || hasOpenPopup(doc) ? 0 : settled + 1;
 		if (settled < SETTLED_FRAMES) return;
 		const active = doc.activeElement;
 		if (settled === SETTLED_FRAMES) {
@@ -76,7 +79,7 @@ export function focusWhenReady(
 			if (isEditableTarget(active)) return stop();
 			resting = active;
 		} else if (active && active !== doc.body && active !== resting) return stop();
-		if (!target || targetFrames < SETTLED_FRAMES) return;
+		if (!target || target === "loading" || targetFrames < SETTLED_FRAMES) return;
 		stop();
 		target.focus();
 	};
