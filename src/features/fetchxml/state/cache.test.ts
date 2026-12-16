@@ -48,23 +48,83 @@ describe("metadataCache.clear", () => {
 	});
 });
 
-describe("metadataCache String MaxLength (#97)", () => {
-	it("has its own cache, separate from the attributes, cleared with the rest", () => {
-		metadataCache.setStringMaxLengths("contact", new Map([["fullname", 160]]));
-		metadataCache.setStringMaxLengthsPromise("account", new Promise(() => {}));
-		expect(metadataCache.getStringMaxLengths("contact")?.get("fullname")).toBe(160);
+describe("metadataCache column details (#97, #239)", () => {
+	const fullname = new Map([["fullname", { LogicalName: "fullname", MaxLength: 160 }]]);
+
+	it("has its own cache per cast, separate from the attributes, cleared with the rest", () => {
+		metadataCache.setColumnDetails("contact", "String", fullname);
+		metadataCache.setColumnDetailsPromise("account", "String", new Promise(() => {}));
+		expect(metadataCache.getColumnDetails("contact", "String")).toBe(fullname);
+		expect(metadataCache.getColumnDetails("contact", "Integer")).toBeUndefined();
 		expect(metadataCache.getEntityAttributes("contact")).toBeUndefined();
-		expect(metadataCache.getEntityAttributes("contact__stringlengths")).toBeUndefined();
+		expect(metadataCache.getEntityAttributes("contact/String")).toBeUndefined();
 
 		metadataCache.clear();
-		expect(metadataCache.getStringMaxLengths("contact")).toBeUndefined();
-		expect(metadataCache.getStringMaxLengthsPromise("account")).toBeUndefined();
+		expect(metadataCache.getColumnDetails("contact", "String")).toBeUndefined();
+		expect(metadataCache.getColumnDetailsPromise("account", "String")).toBeUndefined();
 	});
 
-	it("clearEntity forgets the entity's MaxLength values", () => {
-		metadataCache.setStringMaxLengths("contact", new Map([["fullname", 160]]));
+	it("clearEntity forgets the entity's details in every cast, and no other entity's", () => {
+		metadataCache.setColumnDetails("contact", "String", fullname);
+		metadataCache.setColumnDetails("contact", "DateTime", new Map());
+		metadataCache.setColumnDetails("contactrole", "String", fullname);
 		metadataCache.clearEntity("contact");
-		expect(metadataCache.getStringMaxLengths("contact")).toBeUndefined();
+		expect(metadataCache.getColumnDetails("contact", "String")).toBeUndefined();
+		expect(metadataCache.getColumnDetails("contact", "DateTime")).toBeUndefined();
+		expect(metadataCache.getColumnDetails("contactrole", "String")).toBe(fullname);
+	});
+});
+
+describe("metadataCache.knownEntity (#449)", () => {
+	const AFTER_TTL = 6 * 60 * 1000;
+	afterEach(() => void vi.useRealTimers());
+
+	it("still knows an entity once its entry is stale, while the loaders' getter asks for a reload", () => {
+		vi.useFakeTimers();
+		metadataCache.setEntityMetadata("account", entity("account"));
+		metadataCache.setAllEntityMetadata([entity("contact")]);
+		metadataCache.setEntityAttributes("account__all", []);
+		vi.advanceTimersByTime(AFTER_TTL);
+		expect(metadataCache.getEntityMetadata("account")).toBeUndefined();
+		expect(metadataCache.getAllEntityMetadata()).toBeUndefined();
+		for (const name of ["account", "contact"])
+			expect(metadataCache.knownEntity(name)?.LogicalName).toBe(name);
+		expect(metadataCache.knownEntityAttributes("account__all")).toEqual([]);
+		expect(metadataCache.knownEntity("nope")).toBeUndefined();
+	});
+
+	it("answers with what was read last, the entity's own metadata or the list's", () => {
+		vi.useFakeTimers();
+		const named = (SchemaName: string) => ({ ...entity("account"), SchemaName });
+		metadataCache.setEntityMetadata("account", named("own"));
+		vi.advanceTimersByTime(1000);
+		metadataCache.setAllEntityMetadata([named("list")]);
+		expect(metadataCache.knownEntity("account")?.SchemaName).toBe("list");
+		vi.advanceTimersByTime(1000);
+		metadataCache.setEntityMetadata("account", named("own again"));
+		expect(metadataCache.knownEntity("account")?.SchemaName).toBe("own again");
+	});
+
+	it("tells its listeners when names arrive or are dropped, until they unsubscribe", () => {
+		const listener = vi.fn();
+		const stop = metadataCache.subscribeNames(listener);
+		metadataCache.setEntityMetadata("account", entity("account"));
+		metadataCache.setAllEntityMetadata([entity("contact")]);
+		metadataCache.clear();
+		expect(listener).toHaveBeenCalledTimes(3);
+		stop();
+		metadataCache.setAllEntityMetadata([entity("contact")]);
+		expect(listener).toHaveBeenCalledTimes(3);
+	});
+
+	it("forgets everything on clear, so a new connection never shows the old one's names", () => {
+		metadataCache.setEntityMetadata("account", entity("account"));
+		metadataCache.setAllEntityMetadata([entity("team")]);
+		metadataCache.setEntityAttributes("account__all", []);
+		metadataCache.clear();
+		expect(metadataCache.knownEntity("account")).toBeUndefined();
+		expect(metadataCache.knownEntity("team")).toBeUndefined();
+		expect(metadataCache.knownEntityAttributes("account__all")).toBeUndefined();
 	});
 });
 

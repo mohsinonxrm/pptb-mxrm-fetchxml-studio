@@ -60,11 +60,7 @@ import {
 	Filter20Regular,
 	FilterDismiss20Regular,
 } from "@fluentui/react-icons";
-import {
-	retrieveTotalRecordCount,
-	type AttributeMetadata,
-	type EntityMetadata,
-} from "../../api/pptbClient";
+import { retrieveTotalRecordCount, type AttributeMetadata } from "../../api/pptbClient";
 import { throttleWaitMessage } from "../../api/throttleRetry";
 import { formatDataverseError } from "../../api/dataverseErrors";
 import { adviseCondition } from "../../model/queryAdvisor";
@@ -743,13 +739,7 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 					if (toIsLookup && lookupAttr?.DisplayName?.UserLocalizedLabel?.Label) {
 						relatedDisplayName = lookupAttr.DisplayName.UserLocalizedLabel.Label;
 					} else {
-						// Entity details are cached per entity once opened; the entity lists have every entity
-						const byName = (list: EntityMetadata[] | undefined) =>
-							list?.find((e) => e.LogicalName === displayInfo.entityName);
-						const entityMetadata =
-							metadataCache.getEntityMetadata(displayInfo.entityName) ??
-							byName(metadataCache.getAllEntityMetadata()) ??
-							byName(metadataCache.getAllEntities());
+						const entityMetadata = metadataCache.knownEntity(displayInfo.entityName);
 						if (entityMetadata?.DisplayName?.UserLocalizedLabel?.Label) {
 							relatedDisplayName =
 								entityMetadata.DisplayName.UserLocalizedLabel.Label;

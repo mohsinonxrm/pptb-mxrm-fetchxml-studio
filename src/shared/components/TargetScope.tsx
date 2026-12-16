@@ -110,8 +110,7 @@ export function TargetScope({
 	const displayName =
 		entityDisplayName ||
 		(entityLogicalName
-			? metadataCache.getEntityMetadata(entityLogicalName)?.DisplayName?.UserLocalizedLabel
-					?.Label
+			? metadataCache.knownEntity(entityLogicalName)?.DisplayName?.UserLocalizedLabel?.Label
 			: undefined);
 	const expected = entityLogicalName || "confirm";
 	const askToType =

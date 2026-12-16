@@ -296,7 +296,7 @@ export function AddColumnsPanel({
 		let oneNRels: RelationshipWithType[] = oneToManyRelationships.map((rel) => {
 			// For 1:N, ReferencingEntity is the related entity (the "many" side)
 			// Get entity display name from metadata cache
-			const entityMetadata = metadataCache.getEntityMetadata(rel.ReferencingEntity);
+			const entityMetadata = metadataCache.knownEntity(rel.ReferencingEntity);
 			const entityDisplayName =
 				entityMetadata?.DisplayName?.UserLocalizedLabel?.Label || rel.ReferencingEntity;
 

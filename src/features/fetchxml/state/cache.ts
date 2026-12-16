@@ -10,6 +10,8 @@ import type {
 	Publisher,
 	Solution,
 	PublisherWithSolutions,
+	ColumnCast,
+	ColumnDetails,
 } from "../api/pptbClient";
 import { debugLog } from "../../../shared/utils/debug";
 
@@ -40,11 +42,27 @@ class MetadataCache {
 	private solutionsCache: Map<string, CacheEntry<Solution[]>> = new Map(); // keyed by sorted publisher IDs
 	private filteredEntitiesCache: Map<string, CacheEntry<EntityMetadata[]>> = new Map(); // keyed by sorted solution IDs
 	private solutionComponentsCache: Map<string, CacheEntry<string[]>> = new Map(); // Entity names per solution ID
-	private stringMaxLengths: Map<string, CacheEntry<Map<string, number>>> = new Map(); // String MaxLength per entity (#97)
+	private columnDetails: Map<string, CacheEntry<Map<string, ColumnDetails>>> = new Map(); // Per entity and cast (#97, #239)
 
 	// Bumped by clear(). A request started before a clear (e.g. on the previous connection, #66)
 	// must not write its answer into the cleared cache.
 	private generation = 0;
+
+	// Who shows entity names on screen: told when knownEntity may answer differently (#449)
+	private nameListeners = new Set<() => void>();
+	private namesVersion = 0;
+
+	private namesChanged(): void {
+		this.namesVersion++;
+		for (const listener of this.nameListeners) listener();
+	}
+
+	/** For useSyncExternalStore (useKnownEntities) */
+	subscribeNames = (listener: () => void): (() => void) => {
+		this.nameListeners.add(listener);
+		return () => void this.nameListeners.delete(listener);
+	};
+	getNamesVersion = (): number => this.namesVersion;
 
 	// Cache TTL: 5 minutes
 	private readonly TTL = 5 * 60 * 1000;
@@ -133,6 +151,7 @@ class MetadataCache {
 			data: entities,
 			timestamp: Date.now(),
 		};
+		this.namesChanged();
 		debugLog(
 			"metadataAPI",
 			"[Cache] Global entity metadata cached:",
@@ -179,6 +198,27 @@ class MetadataCache {
 	}
 
 	/**
+	 * What's known about an entity, however old: for names and labels on screen (#449). The other
+	 * getters return nothing once an entry is stale, so a loader reads it again; a render that used
+	 * them fell back to logical names after 5 minutes, as nothing asked for a reload. clear() still
+	 * drops it, so a connection change never shows another environment's names.
+	 */
+	knownEntity(logicalName: string): EntityMetadata | undefined {
+		const entry = this.entities.get(logicalName);
+		const list = this.allEntityMetadataCache;
+		const own = entry?.data?.metadata;
+		const listed = list?.data?.find((e) => e.LogicalName === logicalName);
+		// The one read last, so a name changed in Dataverse shows the same everywhere
+		if (own && listed) return list!.timestamp > entry!.timestamp ? listed : own;
+		return own ?? listed;
+	}
+
+	/** What's known about an entity's attributes, however old: for labels, as knownEntity (#449) */
+	knownEntityAttributes(cacheKey: string): AttributeMetadata[] | undefined {
+		return this.entities.get(cacheKey)?.data?.attributes;
+	}
+
+	/**
 	 * Set entity metadata in cache
 	 */
 	setEntityMetadata(logicalName: string, metadata: EntityMetadata): void {
@@ -186,6 +226,7 @@ class MetadataCache {
 		if (!entry.data) entry.data = {};
 		entry.data.metadata = metadata;
 		entry.timestamp = Date.now();
+		this.namesChanged();
 	}
 
 	/**
@@ -286,33 +327,50 @@ class MetadataCache {
 		}
 	}
 
-	/** MaxLength per String attribute of an entity (#97), when cached and not stale */
-	getStringMaxLengths(logicalName: string): Map<string, number> | undefined {
-		const entry = this.stringMaxLengths.get(logicalName);
+	/**
+	 * What a type cast adds about an entity's columns of that type: MaxLength (#97), formats (#239).
+	 * Undefined when it isn't cached or is stale.
+	 */
+	getColumnDetails(
+		logicalName: string,
+		cast: ColumnCast,
+	): Map<string, ColumnDetails> | undefined {
+		const entry = this.columnDetails.get(`${logicalName}/${cast}`);
 		if (!entry || this.isStale(entry.timestamp)) return undefined;
 		return entry.data;
 	}
 
-	setStringMaxLengths(logicalName: string, maxLengths: Map<string, number>): void {
-		this.stringMaxLengths.set(logicalName, { data: maxLengths, timestamp: Date.now() });
+	/** Also ends the cast's in-flight request */
+	setColumnDetails(
+		logicalName: string,
+		cast: ColumnCast,
+		details: Map<string, ColumnDetails>,
+	): void {
+		this.columnDetails.set(`${logicalName}/${cast}`, {
+			data: details,
+			timestamp: Date.now(),
+		});
 	}
 
-	/** In-flight request for an entity's String MaxLength values */
-	getStringMaxLengthsPromise(logicalName: string): Promise<Map<string, number>> | undefined {
-		return this.stringMaxLengths.get(logicalName)?.promise;
+	/** In-flight request for a cast of an entity's columns */
+	getColumnDetailsPromise(
+		logicalName: string,
+		cast: ColumnCast,
+	): Promise<Map<string, ColumnDetails>> | undefined {
+		return this.columnDetails.get(`${logicalName}/${cast}`)?.promise;
 	}
 
-	setStringMaxLengthsPromise(logicalName: string, promise: Promise<Map<string, number>>): void {
-		const entry = this.stringMaxLengths.get(logicalName) ?? { timestamp: Date.now() };
-		entry.promise = promise;
-		this.stringMaxLengths.set(logicalName, entry);
+	setColumnDetailsPromise(
+		logicalName: string,
+		cast: ColumnCast,
+		promise: Promise<Map<string, ColumnDetails>>,
+	): void {
+		this.columnDetails.set(`${logicalName}/${cast}`, { promise, timestamp: Date.now() });
 	}
 
-	clearStringMaxLengthsPromise(logicalName: string): void {
-		const entry = this.stringMaxLengths.get(logicalName);
-		if (!entry) return;
-		entry.promise = undefined;
-		if (entry.data === undefined) this.stringMaxLengths.delete(logicalName);
+	/** After a failed request, so the next one asks again */
+	clearColumnDetailsPromise(logicalName: string, cast: ColumnCast): void {
+		this.columnDetails.delete(`${logicalName}/${cast}`);
 	}
 
 	/**
@@ -331,7 +389,7 @@ class MetadataCache {
 	clear(): void {
 		this.generation++;
 		this.entities.clear();
-		this.stringMaxLengths.clear();
+		this.columnDetails.clear();
 		this.allEntitiesCache = null;
 		this.allEntityMetadataCache = null;
 		this.publishersCache = null;
@@ -339,6 +397,7 @@ class MetadataCache {
 		this.solutionsCache.clear();
 		this.filteredEntitiesCache.clear();
 		this.solutionComponentsCache.clear();
+		this.namesChanged();
 	}
 
 	/**
@@ -346,7 +405,8 @@ class MetadataCache {
 	 */
 	clearEntity(logicalName: string): void {
 		this.entities.delete(logicalName);
-		this.stringMaxLengths.delete(logicalName);
+		for (const key of [...this.columnDetails.keys()])
+			if (key.startsWith(`${logicalName}/`)) this.columnDetails.delete(key);
 	}
 
 	/**
@@ -467,9 +527,6 @@ class MetadataCache {
 // Singleton instance
 export const metadataCache = new MetadataCache();
 
-/** An entity's display name, when its metadata is loaded (#280) */
+/** An entity's display name, once its metadata has loaded, however long ago (#280, #449) */
 export const entityDisplayNameOf = (logicalName: string): string | undefined =>
-	(
-		metadataCache.getEntityMetadata(logicalName) ??
-		metadataCache.getAllEntityMetadata()?.find((e) => e.LogicalName === logicalName)
-	)?.DisplayName?.UserLocalizedLabel?.Label || undefined;
+	metadataCache.knownEntity(logicalName)?.DisplayName?.UserLocalizedLabel?.Label || undefined;

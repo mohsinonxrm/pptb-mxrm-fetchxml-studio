@@ -154,10 +154,10 @@ export function RelationshipPicker({
 				const attributesOf = (entity: string) =>
 					entity === entityLogicalName
 						? ownAttributes
-						: (metadataCache.getEntityAttributes(`${entity}__all`) ?? []);
+						: (metadataCache.knownEntityAttributes(`${entity}__all`) ?? []);
 				const options = buildRelationshipOptions(entityLogicalName, data, {
 					entity: (name) =>
-						label(entityByName.get(name) ?? metadataCache.getEntityMetadata(name)),
+						label(entityByName.get(name) ?? metadataCache.knownEntity(name)),
 					attribute: (entity, attribute) =>
 						label(attributesOf(entity).find((a) => a.LogicalName === attribute)),
 				});

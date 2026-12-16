@@ -66,6 +66,7 @@ import {
 	type TreeMenuActions,
 	type TreeMenuSection,
 } from "../../model/treeMenu";
+import { useKnownEntities } from "../../state/useKnownEntities";
 import type { AttributeMetadata } from "../../api/pptbClient";
 import {
 	NODE_ICONS,
@@ -77,6 +78,7 @@ import {
 import { TreeNodeIcon } from "./TreeNodeIcon";
 import { TreeStatusIcon, type TreeStatusFinding } from "./TreeStatusIcon";
 import { optionSetKey, useConditionOptionSets } from "./useConditionOptionSets";
+import { useColumnFormats } from "./useColumnFormats";
 import { loadEntityAttributes } from "../../api/dataverseMetadata";
 import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
 import { TreeMenu } from "./TreeMenu";
@@ -229,9 +231,7 @@ interface ContextMenuState {
 
 /** The primary key of an entity, from the cached metadata */
 const primaryIdOf = (logicalName: string): string | undefined =>
-	metadataCache.getEntityMetadata(logicalName)?.PrimaryIdAttribute ??
-	metadataCache.getAllEntityMetadata()?.find((e) => e.LogicalName === logicalName)
-		?.PrimaryIdAttribute;
+	metadataCache.knownEntity(logicalName)?.PrimaryIdAttribute;
 
 const FUNCTION_TEXT: Record<string, string> = {
 	count: "Count",
@@ -369,6 +369,7 @@ export function TreeView({
 	const metaOf = (entityName: string | undefined, attribute: string | undefined) =>
 		entityName && attribute ? attributeMetadata?.get(entityName)?.get(attribute) : undefined;
 	const optionSets = useConditionOptionSets(fetchQuery, attributeMetadata, entities);
+	const formatOf = useColumnFormats(fetchQuery, attributeMetadata, entities);
 
 	// Captions show when the tree is at least 340 px wide (#283): the docked pane, the peek and the
 	// drawer alike
@@ -435,6 +436,8 @@ export function TreeView({
 	// Right-click / Shift+F10 menu (#24): one menu for the tree, opened at the row
 	const [contextMenu, setContextMenu] = useState<ContextMenuState>({ open: false, sections: [] });
 	const contextReturnFocus = useRef<HTMLElement | null>(null);
+	// The rows read entity names from the cache: draw them again when names arrive (#449)
+	useKnownEntities();
 
 	// Helper to find path from root to a node (all ancestor IDs)
 	const findPathToNode = (targetId: NodeId): NodeId[] => {
@@ -547,9 +550,7 @@ export function TreeView({
 	const handleOpenSelectAttributes = useCallback(
 		async (entityNode: EntityNode | LinkEntityNode) => {
 			const entityName = entityNode.name;
-			const entityDisplayName =
-				metadataCache.getEntityMetadata(entityName)?.DisplayName?.UserLocalizedLabel
-					?.Label || entityName;
+			const entityDisplayName = entityDisplayNameOf(entityName) ?? entityName;
 
 			// Get currently selected attribute names
 			const currentAttributeNames = entityNode.attributes.map((attr) => attr.name);
@@ -951,8 +952,11 @@ export function TreeView({
 		if (attr.rowAggregate) badges.push({ text: "Child count" });
 		return renderRow({
 			node: attr,
-			// The column type's icon (#230); the generic one while metadata loads
-			icon: nodeIcon({ role: "column", icon: attributeIcon(meta) }),
+			// The column type's icon (#230), the generic one while metadata loads; then its format's (#239)
+			icon: nodeIcon({
+				role: "column",
+				icon: attributeIcon(meta, formatOf(entityName, meta)),
+			}),
 			...readable(readableAttribute(attr, meta)),
 			badges,
 		});
@@ -995,7 +999,11 @@ export function TreeView({
 		const meta = metaOf(entityName, condition.attribute);
 		const optionSet = optionSets.get(optionSetKey(entityName, condition.attribute));
 		const label = readableCondition(condition, {
-			attribute: meta && { ...meta, ...(optionSet && { OptionSet: optionSet }) },
+			attribute: meta && {
+				...meta,
+				...(optionSet && { OptionSet: optionSet }),
+				Format: formatOf(entityName, meta),
+			},
 			valueofDisplayName: displayNameOf(metaOf(entityName, condition.valueof)),
 		});
 

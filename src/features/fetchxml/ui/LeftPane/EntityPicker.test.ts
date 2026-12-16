@@ -3,7 +3,7 @@
  * matches any of them; an entity outside the scope shows by its logical name (#57); and the list
  * says why it's empty (no connection, no scope).
  */
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	cleanup,
@@ -160,6 +160,100 @@ describe("what's typed (PPTB check)", () => {
 		);
 		await flush(3);
 		expect(input()?.value).toBe("cont");
+	});
+});
+
+describe("typing in a picker that shows the query's entity (#450)", () => {
+	it("keeps text that starts no entity's name, and filters by it", async () => {
+		installHost();
+		const onPick = vi.fn();
+		await show("account", onPick);
+		await flush(5);
+		await click(input());
+		// Fluent clears the selection for these and reports it as an option select with no value
+		for (const [typed, found] of [
+			["cr8a1", ["Project cr8a1_project · cr8a1_projects"]],
+			["ontact", ["Contact contact · contacts"]],
+			["zzz", ["No entities found"]],
+		] as const) {
+			await typeInto(input(), typed);
+			await flush(3);
+			expect(input()?.value).toBe(typed);
+			expect(options()).toEqual(found);
+		}
+		expect(onPick).not.toHaveBeenCalled();
+	});
+
+	it("selects the entity's name when it gets the focus, so typing replaces it", async () => {
+		installHost();
+		await show("account");
+		await flush(5);
+		await act(async () => {
+			input()?.focus();
+			await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+		});
+		expect([input()?.selectionStart, input()?.selectionEnd]).toEqual([0, "Account".length]);
+	});
+});
+
+describe("leaving the picker, and opening it by click (#450 review)", () => {
+	const press = async (key: string) => {
+		await act(async () => {
+			input()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+		});
+		await flush(3);
+	};
+	const frame = () =>
+		act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+	it.each([["account"], [null]])(
+		"Tab or Enter in a cleared field picks nothing (entity %s); after an arrow key it does",
+		async (value) => {
+			installHost();
+			const onPick = vi.fn();
+			await show(value, onPick);
+			await flush(5);
+			for (const key of ["Tab", "Enter"]) {
+				await click(input());
+				await typeInto(input(), "z");
+				await typeInto(input(), "");
+				await flush(3);
+				await press(key);
+				expect(onPick).not.toHaveBeenCalled();
+			}
+			await click(input());
+			await typeInto(input(), "z");
+			await typeInto(input(), "");
+			await press("ArrowDown");
+			await press("Enter");
+			expect(onPick).toHaveBeenCalledOnce();
+		},
+	);
+
+	it("selects the name again when a click opens the list, but never what's being typed", async () => {
+		installHost();
+		await show("account");
+		await flush(5);
+		await act(async () => input()?.focus());
+		await frame();
+		input()?.setSelectionRange(7, 7); // where a click puts the cursor
+		await click(input());
+		await frame();
+		expect([input()?.selectionStart, input()?.selectionEnd]).toEqual([0, "Account".length]);
+
+		await press("Escape");
+		// The first letter opens the list too, and is in the field before the next frame
+		const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+		await act(async () => {
+			const field = input()!;
+			field.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+			setValue.call(field, "c");
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			field.setSelectionRange(1, 1);
+		});
+		expect(input()?.getAttribute("aria-expanded")).toBe("true");
+		await frame();
+		expect([input()?.value, input()?.selectionStart]).toEqual(["c", 1]);
 	});
 });
 
