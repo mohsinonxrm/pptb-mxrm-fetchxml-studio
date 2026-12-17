@@ -267,7 +267,7 @@ describe("link types that return no attributes", () => {
 		const link = fetch.entity.links[0];
 		link.linkType = "matchfirstrowusingcrossapply";
 		const reason =
-			'This "matchfirstrowusingcrossapply" link can\'t have sorts. Use Order by this attribute on one of its attributes';
+			'This "Match first row" link can\'t have sorts. Use Order by this attribute on one of its attributes';
 		expect(item(link, "order", fetch).disabledReason).toBe(reason);
 		expect(item(link.orders[0], "order", fetch).disabledReason).toBe(reason);
 		expect(item(link, "attribute", fetch).disabledReason).toBeUndefined();
