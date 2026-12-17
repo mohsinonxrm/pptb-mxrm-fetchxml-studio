@@ -108,19 +108,25 @@ export function builderHistoryReducer(
 					) {
 						return skip(h, after, { keepRedo: true, endsMerge: false });
 					}
-					return record(h, after, {
-						label: step.label,
-						target: step.target,
-						mergeKey: step.mergeKey,
-						now: message.at,
-					});
+					{
+						const recorded = record(h, after, {
+							label: step.label,
+							target: step.target,
+							mergeKey: step.mergeKey,
+							now: message.at,
+						});
+						// Alt+Down and straight back up (#213)
+						return message.action.type === "MOVE_NODE"
+							? dropEmptyStep(h, recorded)
+							: recorded;
+					}
 			}
 		}
 	}
 }
 
 /**
- * Typing that ends where it started, merged into one step, is no step: Undo would do nothing (#457).
+ * Typing, or Alt+arrow moves, that end where they started, merged into one step, is no step: Undo would do nothing (#457).
  * The columns come back with the query, as undoing would have done, so they keep their place.
  */
 function dropEmptyStep(

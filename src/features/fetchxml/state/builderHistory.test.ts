@@ -235,6 +235,54 @@ describe("undo steps", () => {
 		expect(rootFilter(h).subfilters).toEqual([]);
 	});
 
+	it("a move is one step, which selects the node; Undo puts it back and selects it there (#213)", () => {
+		const before = loaded();
+		const [name, revenue] = q(before).entity.attributes;
+		const to = { parentId: q(before).entity.id, index: 2 };
+		const moved = apply(before, { type: "MOVE_NODE", nodeId: name.id, place: to });
+		expect(q(moved).entity.attributes).toEqual([revenue, name]);
+		expect(moved.present.selectedNode).toBe(name);
+		expect(moved.present.loadedView).toBeNull();
+		expect(undoLabel(moved)).toBe("Move attribute");
+		const undone = undo(moved);
+		expect(q(undone)).toBe(q(before));
+		expect(undone.present.selectedNodeId).toBe(name.id);
+		expect(q(redo(undone)).entity.attributes).toEqual([revenue, name]);
+		// To where it is, or where it can't go: no change and no step
+		for (const place of [
+			{ parentId: q(before).entity.id, index: 0 },
+			{ parentId: rootFilter(before).id, index: 0 },
+		]) {
+			const same = apply(before, { type: "MOVE_NODE", nodeId: name.id, place });
+			expect(same.present).toBe(before.present);
+			expect(canUndo(same)).toBe(false);
+		}
+	});
+
+	it("Alt+arrow moves within 1 s are one step; a drop is its own, and back where it was is none (#213)", () => {
+		const h0 = loaded(ACCOUNT.replace("<filter>", "<attribute name='fax'/><filter>"));
+		const { id: parentId, attributes } = q(h0).entity;
+		const nodeId = attributes[0].id;
+		const down = (h: BuilderHistoryState, index: number, at: number, stepped = true) =>
+			apply(h, { type: "MOVE_NODE", nodeId, place: { parentId, index }, stepped }, { at });
+		const start = clock + 5000;
+		const two = down(down(h0, 2, start), 3, start + 500);
+		expect(q(two).entity.attributes.map((a) => a.name)).toEqual(["revenue", "fax", "name"]);
+		expect(q(undo(two))).toBe(q(h0));
+		// Too long after, or a drop right after: a step each
+		for (const second of [
+			down(down(h0, 2, start), 3, start + 2000),
+			down(down(h0, 2, start), 3, start + 500, false),
+		]) {
+			expect(q(undo(second)).entity.attributes.map((a) => a.name)).toEqual([
+				"revenue",
+				"name",
+				"fax",
+			]);
+		}
+		expect(canUndo(down(down(h0, 2, start), 0, start + 500))).toBe(false);
+	});
+
 	it("labels each kind of step as the tree names it", () => {
 		let h = loaded();
 		const entityId = q(h).entity.id;

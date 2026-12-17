@@ -366,7 +366,9 @@ export function describePlace(ctx: MoveContext, nodeId: NodeId, place: Place): s
 	const list = listOf(parent, moving.key);
 	if (place.into) return `Into ${name}, at the ${place.index < list.length ? "start" : "end"}`;
 	const next = list[place.index];
-	return next ? `Before ${ctx.names.row(next.id)}, in ${name}` : `At the end of ${name}`;
+	if (next) return `Before ${ctx.names.row(next.id)}, in ${name}`;
+	const last = list[list.length - 1];
+	return last ? `After ${ctx.names.row(last.id)}, in ${name}` : `Into ${name}`;
 }
 
 /** What the toast says: 'Moved "Status equals Active" to "Any of these (or)"' */

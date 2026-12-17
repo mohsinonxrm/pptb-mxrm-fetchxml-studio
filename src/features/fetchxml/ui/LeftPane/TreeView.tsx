@@ -186,8 +186,10 @@ const useStyles = makeStyles({
 	dragged: { opacity: 0.45 },
 	pickedUp: {
 		outline: `${tokens.strokeWidthThin} dashed ${tokens.colorCompoundBrandStroke}`,
-		outlineOffset: "-2px",
-		"@media (forced-colors: active)": { outlineColor: "Highlight" },
+		// Inside the focus ring, which the row has too
+		outlineOffset: "-5px",
+		borderRadius: tokens.borderRadiusMedium,
+		"@media (forced-colors: active)": { outlineColor: "HighlightText" },
 	},
 	// The error or warning icon at the row's end (#283), after the badges, or the row's commands
 	// that replace them on hover and focus, so it doesn't move when they show
