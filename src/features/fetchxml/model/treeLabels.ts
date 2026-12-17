@@ -59,8 +59,10 @@ export function linkEntityLabel(
  * intersect link-entity (it returns none on purpose).
  */
 export function showsNoAttributesHint(
-	link: Pick<LinkEntityNode, "linkType" | "attributes" | "allAttributes" | "intersect">,
+	link: Pick<LinkEntityNode, "name" | "linkType" | "attributes" | "allAttributes" | "intersect">,
 ): boolean {
+	// Its entity comes first (#455)
+	if (!link.name) return false;
 	if (NON_RETURNING_LINK_TYPES.has(link.linkType) || link.intersect) return false;
 	return link.attributes.length === 0 && !link.allAttributes?.enabled;
 }

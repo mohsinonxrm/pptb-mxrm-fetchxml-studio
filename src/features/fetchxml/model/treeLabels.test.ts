@@ -81,6 +81,13 @@ describe("showsNoAttributesHint (#24)", () => {
 		);
 	});
 
+	it("doesn't show before its entity is chosen (#455)", () => {
+		expect(showsNoAttributesHint(link({ name: "" }))).toBe(false);
+		expect(readableLink(link({ name: "" }), undefined)).toEqual({
+			label: "(no entity) · inner join",
+		});
+	});
+
 	it("doesn't show for link types that can't return attributes", () => {
 		for (const linkType of ["exists", "in", "any", "not any", "all", "not all"] as const) {
 			expect(showsNoAttributesHint(link({ linkType }))).toBe(false);
