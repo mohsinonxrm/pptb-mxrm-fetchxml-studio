@@ -749,6 +749,10 @@ describe("useQueryExecution: the execute error (#96)", () => {
 		expect(latest.executeError).toMatch(/doesn't contain attribute with Name = 'nme'/);
 		expect(latest.isExecuting).toBe(false);
 		expect(latest.queryResult).toEqual({ query: props.fetchQuery, rows: [] });
+		// Dismissed, it doesn't read as a run that found nothing (#464)
+		await run(() => latest.dismissExecuteError());
+		expect(latest.executeError).toBeUndefined();
+		expect(latest.queryResult).toBeNull();
 
 		fail = false;
 		hold = true;

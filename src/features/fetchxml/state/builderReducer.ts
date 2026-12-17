@@ -26,6 +26,8 @@ import type { SortPlan } from "../model/queryColumns";
 import { collectTakenAliases, generateUniqueAlias } from "../model/aliasUtils";
 import {
 	addColumnFilter,
+	addConditionBesideColumnFilters,
+	columnFilterConditions,
 	clearColumnFilters,
 	relocateColumnFilterGroup,
 	relocateColumnFilterWrapper,
@@ -851,10 +853,24 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 		case "DUPLICATE_NODE": {
 			const result =
 				state.fetchQuery && duplicateNode(state.fetchQuery, action.nodeId, generateId);
-			if (!result) return state;
+			if (!state.fetchQuery || !result) return state;
+			// A copy of a column filter's condition is the user's own: beside the column filters (#469)
+			const ofColumnFilter =
+				state.columnFilterId &&
+				result.copy.type === "condition" &&
+				columnFilterConditions(state.fetchQuery, state.columnFilterId).some(
+					(c) => c.id === action.nodeId,
+				);
 			return {
 				...state,
-				fetchQuery: result.fetch,
+				fetchQuery: ofColumnFilter
+					? addConditionBesideColumnFilters(
+							state.fetchQuery,
+							state.columnFilterId!,
+							result.copy as ConditionNode,
+							generateId,
+						)
+					: result.fetch,
 				selectedNodeId: result.copy.id,
 				selectedNode: result.copy,
 				loadedView: null, // Clear view info - query modified
@@ -952,14 +968,22 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 
 			const newCondition = blankCondition();
 
-			// Update the tree immutably
-			const updatedFetch = updateNodeInTree(state.fetchQuery, action.filterId, (node) => {
-				const n = node as FilterNode;
-				return {
-					...n,
-					conditions: [...n.conditions, newCondition],
-				};
-			});
+			// Update the tree immutably; the results grid's column filters keep to themselves (#469)
+			const updatedFetch =
+				action.filterId === state.columnFilterId
+					? addConditionBesideColumnFilters(
+							state.fetchQuery,
+							action.filterId,
+							newCondition,
+							generateId,
+						)
+					: updateNodeInTree(state.fetchQuery, action.filterId, (node) => {
+							const n = node as FilterNode;
+							return {
+								...n,
+								conditions: [...n.conditions, newCondition],
+							};
+						});
 
 			return {
 				...state,
@@ -1180,8 +1204,15 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				};
 			});
 
+			// Column filters narrow the results together: changed to "or", their filter is the user's own (#469)
+			const takenOver =
+				action.nodeId === state.columnFilterId &&
+				"conjunction" in action.updates &&
+				action.updates.conjunction !== "and";
+
 			return {
 				...state,
+				...(takenOver && { columnFilterId: null, columnFilterWrapperId: null }),
 				fetchQuery: updatedFetch,
 				// The selected node, or one that holds the updated node, is a new object (#283 review)
 				...reselect(state, updatedFetch),

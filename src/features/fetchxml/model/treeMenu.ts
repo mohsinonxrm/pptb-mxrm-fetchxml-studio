@@ -109,6 +109,17 @@ function noAttributesReason(owner: EntityNode | LinkEntityNode): string | undefi
 		: undefined;
 }
 
+/** Why it can't have sorts: as above, or a link type that Dataverse rejects one in (0x80041121, #470) */
+const noSortsReason = (owner: EntityNode | LinkEntityNode): string | undefined =>
+	noAttributesReason(owner) ??
+	(owner.type === "link-entity" && owner.linkType === "matchfirstrowusingcrossapply"
+		? `This "Match first row" link can't have sorts. ${
+				owner.attributes.length
+					? "Use Order by this attribute on one of its attributes"
+					: "Add an attribute to it, then use Order by this attribute"
+			}`
+		: undefined);
+
 /** What can be added to an entity or link-entity, in the order of #24 */
 function entityItems(entity: EntityNode | LinkEntityNode): TreeMenuItem[] {
 	const disabledReason = noAttributesReason(entity);
@@ -137,7 +148,7 @@ function entityItems(entity: EntityNode | LinkEntityNode): TreeMenuItem[] {
 		{
 			key: "order",
 			label: "Order by",
-			disabledReason,
+			disabledReason: noSortsReason(entity),
 			run: (on) => on.onAddOrder(entity.id),
 		},
 		filter
@@ -249,7 +260,7 @@ function addSection(
 					: {
 							key: "order",
 							label: "Add order",
-							disabledReason,
+							disabledReason: noSortsReason(owner),
 							run: (on) => on.onAddOrder(owner.id),
 						},
 				...(node.type === "attribute"

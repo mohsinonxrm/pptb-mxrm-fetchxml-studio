@@ -580,6 +580,8 @@ export function useQueryExecution({
 		stopRetrieveAll: handleStopRetrieveAll,
 		retryPaging: handleRetryPaging,
 		dismissExecuteError: () => {
+			// A run that failed found nothing out: what's left isn't "no records" (#464)
+			if (executeError) setQueryResult(null);
 			setExecuteError(undefined);
 			setBlockedRun(null);
 		},

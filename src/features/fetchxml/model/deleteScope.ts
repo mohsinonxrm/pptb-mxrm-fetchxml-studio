@@ -52,11 +52,13 @@ export function deleteScopeKey(fetch: FetchNode): string {
 
 /**
  * Why "Delete all" isn't available, or undefined when it is: the results on screen must come from
- * a query that matches the same records as the tree.
+ * a query that matches the same records as the tree, and there must be some (#464). `found` is
+ * whether it found any.
  */
 export function deleteAllUnavailableReason(
 	executed: FetchNode | null | undefined,
 	current: FetchNode | null | undefined,
+	found = true,
 ): string | undefined {
 	if (!current) return undefined;
 	if (!executed)
@@ -64,6 +66,7 @@ export function deleteAllUnavailableReason(
 	if (deleteScopeKey(executed) !== deleteScopeKey(current)) {
 		return "The query has changed since these results were loaded. Run it again to see what Delete all would delete.";
 	}
+	if (!found) return "The query found no records, so there's nothing to delete.";
 	return undefined;
 }
 

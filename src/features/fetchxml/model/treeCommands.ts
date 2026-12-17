@@ -338,9 +338,7 @@ export function orderByAttribute(
 	) {
 		const plan = planSortByColumn(fetch, column.key);
 		if ("reason" in plan) return plan;
-		return plan.insideLink
-			? { reason: "Give this link-entity an alias first: a sort has to name it" }
-			: { ...plan.spec, parentId: fetch.entity.id };
+		return { ...plan.spec, parentId: fetch.entity.id };
 	}
 	return {
 		...(aggregate ? { alias: attribute.alias } : { attribute: attribute.name }),
