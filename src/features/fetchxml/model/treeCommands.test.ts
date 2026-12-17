@@ -125,18 +125,17 @@ describe("Duplicate", () => {
 	});
 
 	it("a join without an alias: the copy gets one, unless something uses the join's name", () => {
-		const join = '<link-entity name="contact" from="a" to="b">';
-		const plain = parse(`${join}</link-entity>`);
-		expect(duplicated(plain, plain.entity.links[0].id)).toBe(
-			`${join}</link-entity>${join.replace(">", ' alias="contact_a1">')}</link-entity>`,
-		);
+		const join = (alias = "") =>
+			`<link-entity name="contact" from="a" to="b"${alias && ` alias="${alias}"`}></link-entity>`;
+		const plain = parse(join());
+		expect(duplicated(plain, plain.entity.links[0].id)).toBe(`${join()}${join("contact_a1")}`);
 		const uses = [
 			'<filter type="and"><condition attribute="lastname" operator="null" entityname="contact" /></filter>',
 			'<filter type="and"><condition attribute="name" operator="eq" valueof="contact.lastname" /></filter>',
 			'<order attribute="lastname" entityname="contact" />',
 		];
 		for (const use of uses) {
-			const fetch = parse(`${use}${join}</link-entity>`);
+			const fetch = parse(`${use}${join()}`);
 			const [link] = fetch.entity.links;
 			expect(duplicateReason(fetch, link), use).toBe(
 				"Give this link-entity an alias first: a filter or a sort uses its name",
@@ -144,19 +143,17 @@ describe("Duplicate", () => {
 			expect(duplicateNode(fetch, link.id, newId), use).toBeUndefined();
 			// Inside the one duplicated: the reason says which one
 			const outer = parse(
-				`${use}<link-entity name="task" from="a" to="b" alias="t">${join}</link-entity></link-entity>`,
+				`${use}<link-entity name="task" from="a" to="b" alias="t">${join()}</link-entity>`,
 			);
 			expect(duplicateReason(outer, outer.entity.links[0]), use).toBe(
 				"Give the link-entity contact inside it an alias first: a filter or a sort uses its name",
 			);
 			// With an alias, but still named by its entity: that can't stay either
-			const aliased = parse(`${use}${join.replace(">", ' alias="c">')}</link-entity>`);
+			const aliased = parse(`${use}${join("c")}`);
 			expect(duplicateReason(aliased, aliased.entity.links[0]), use).toBe(
 				"A filter or a sort uses the name of this link-entity. Change it there to the alias, c, first",
 			);
-			const byAlias = parse(
-				`${use.replace("contact", "c")}${join.replace(">", ' alias="c">')}</link-entity>`,
-			);
+			const byAlias = parse(`${use.replaceAll("contact", "c")}${join("c")}`);
 			expect(duplicateReason(byAlias, byAlias.entity.links[0]), use).toBeUndefined();
 		}
 	});
