@@ -181,7 +181,7 @@ const focusedField = () =>
 		active()
 			?.closest(".fui-Field")
 			?.querySelector("label")
-			?.textContent?.replace("*", "")
+			?.textContent?.replaceAll("*", "")
 			.trim()) ||
 	"";
 const toastUndo = () =>
