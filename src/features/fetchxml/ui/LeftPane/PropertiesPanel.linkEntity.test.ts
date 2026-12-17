@@ -158,21 +158,25 @@ describe("renaming a link-entity's alias", () => {
 			"An alias can't be the root entity's name: Dataverse reads \"contact\" as the root entity.";
 		const entitynames = () => {
 			const { filters, orders, links } = builder.fetchQuery!.entity;
+			expect(filters[0].conditions[1].valueof).toBe(`${links[0].alias}.name`);
 			return [links[0].alias, filters[0].conditions[0].entityname, orders[0].entityname];
 		};
+		const invalid = () => aliasInput()?.getAttribute("aria-invalid") === "true";
 		const leave = () =>
 			act(async () => {
 				aliasInput()!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
 			});
 
-		it("is refused with the reason, and leaving puts the alias back", async () => {
+		it("is refused with the reason, and the query keeps the alias it had", async () => {
 			recordRelationshipRequests();
 			await loadAndSelect(xml, select);
 			for (const typed of ["c", "contac", "contact"]) await typeInto(aliasInput(), typed);
 			expect(aliasInput()?.value).toBe("contact");
 			expect(document.body.textContent).toContain(REASON);
-			expect(entitynames()).not.toContain("contact");
+			expect(invalid()).toBe(true);
+			expect(entitynames()).toEqual(["acct", "acct", "acct"]);
 			await leave();
+			expect(invalid()).toBe(false);
 			expect(aliasInput()?.value).toBe("acct");
 			expect(entitynames()).toEqual(["acct", "acct", "acct"]);
 			expect(document.body.textContent).toContain(REASON);
@@ -190,11 +194,51 @@ describe("renaming a link-entity's alias", () => {
 			expect(entitynames()).toEqual(["contact_2", "contact_2", "contact_2"]);
 		});
 
+		it("leaves no undo step behind, and the columns as they were", async () => {
+			recordRelationshipRequests();
+			await loadAndSelect(xml, select);
+			const columns = builder.columnConfig;
+			for (const typed of ["c", "contac", "contact"]) await typeInto(aliasInput(), typed);
+			await leave();
+			expect(builder.history.undoLabel).toBe("Parse to tree");
+			expect(builder.columnConfig).toEqual(columns);
+			// What's typed next is a step of its own, back to the alias
+			await typeInto(aliasInput(), "parent");
+			await act(async () => builder.history.undo());
+			expect(entitynames()).toEqual(["acct", "acct", "acct"]);
+		});
+
+		it("the reason goes once the alias changes some other way (Undo)", async () => {
+			recordRelationshipRequests();
+			await loadAndSelect(xml, select);
+			await typeInto(aliasInput(), "parent");
+			await leave();
+			await typeInto(aliasInput(), "contact");
+			await leave();
+			expect(document.body.textContent).toContain(REASON);
+			await act(async () => builder.history.undo());
+			expect(aliasInput()?.value).toBe("acct");
+			expect(document.body.textContent).not.toContain(REASON);
+		});
+
+		it("a query that came with it can have it back", async () => {
+			recordRelationshipRequests();
+			await loadAndSelect(
+				xml.replace('alias="acct"', 'alias="contact"').replaceAll("acct", "contact"),
+				select,
+			);
+			for (const typed of ["contac", "contact"]) await typeInto(aliasInput(), typed);
+			await leave();
+			expect(entitynames()).toEqual(["contact", "contact", "contact"]);
+			expect(document.body.textContent).not.toContain(REASON);
+		});
+
 		it("the reason doesn't follow to another link-entity", async () => {
 			recordRelationshipRequests();
 			await loadAndSelect(xml, select);
 			await typeInto(aliasInput(), "contact");
 			await leave();
+			expect(document.body.textContent).toContain(REASON);
 			await act(async () => builder.selectNode(builder.fetchQuery!.entity.links[1].id));
 			expect(aliasInput()?.value).toBe("a");
 			expect(document.body.textContent).not.toContain(REASON);

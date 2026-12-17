@@ -51,7 +51,8 @@ const useStyles = makeStyles({
 		flexDirection: "column",
 		gap: tokens.spacingVerticalM,
 		// The same height whatever the search finds: it shrank, and Apply moved from under the mouse (#452)
-		height: "max(420px, 62vh)",
+		// In a short window it gives way, so Apply and Cancel stay on screen
+		height: "min(max(420px, 62vh), calc(100vh - 130px))",
 	},
 	filters: {
 		display: "flex",
@@ -70,7 +71,7 @@ const useStyles = makeStyles({
 		flex: 1,
 		display: "flex",
 		flexDirection: "column",
-		minHeight: "300px",
+		minHeight: "120px",
 		overflow: "hidden",
 	},
 	dataGrid: {
@@ -238,9 +239,11 @@ export function SelectAttributesDialog({
 		onOpenChange(false);
 	}, [selectedRows, nodeId, onApply, onOpenChange]);
 
-	const changed =
-		selectedRows.size !== selectedAttributeNames.length ||
-		selectedAttributeNames.some((name) => !selectedRows.has(name));
+	const changed = useMemo(() => {
+		// An attribute can be in the query twice (an aggregate)
+		const before = new Set(selectedAttributeNames);
+		return selectedRows.size !== before.size || [...before].some((n) => !selectedRows.has(n));
+	}, [selectedRows, selectedAttributeNames]);
 
 	const handleCancel = useCallback(() => {
 		onOpenChange(false);
@@ -255,7 +258,12 @@ export function SelectAttributesDialog({
 				onOpenChange(data.open);
 			}}
 		>
-			<DialogSurface className={styles.surface} aria-describedby={undefined}>
+			<DialogSurface
+				className={styles.surface}
+				aria-describedby={undefined}
+				// An ignored click keeps the focus in the dialog, so Escape still closes it
+				backdrop={{ onMouseDown: (e) => changed && e.preventDefault() }}
+			>
 				<DialogBody>
 					<DialogTitle>Select attributes · {entityDisplayName}</DialogTitle>
 					<DialogContent className={styles.content}>

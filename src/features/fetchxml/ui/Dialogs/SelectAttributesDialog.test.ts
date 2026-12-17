@@ -15,7 +15,7 @@ const checkbox = (name: string) =>
 	document.querySelector<HTMLInputElement>(`input[aria-label="Select ${name}"]`);
 const SELECTED = ["name"];
 
-const show = async () => {
+const show = async (selectedAttributeNames = SELECTED) => {
 	const onOpenChange = vi.fn();
 	await render(
 		createElement(SelectAttributesDialog, {
@@ -24,14 +24,18 @@ const show = async () => {
 			entityDisplayName: "Account",
 			nodeId: "n1",
 			attributes: ["name", "revenue"].map(attribute),
-			selectedAttributeNames: SELECTED,
+			selectedAttributeNames,
 			onApply: () => {},
 		}),
 	);
 	await flush(5);
 	return onOpenChange;
 };
-const clickOutside = () => click(document.querySelector(".fui-DialogSurface__backdrop"));
+const backdrop = () => document.querySelector(".fui-DialogSurface__backdrop");
+const clickOutside = () => click(backdrop());
+/** Whether pressing the mouse outside would move the focus out of the dialog */
+const pressMovesFocus = () =>
+	backdrop()!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
 
 describe("Select attributes (#452)", () => {
 	it("a click outside closes it while nothing is changed", async () => {
@@ -55,7 +59,29 @@ describe("Select attributes (#452)", () => {
 		expect(onOpenChange).toHaveBeenCalledWith(false);
 	});
 
-	it("Escape and Cancel still close it", async () => {
+	it("an attribute that's in the query twice isn't a change", async () => {
+		const onOpenChange = await show(["name", "name"]);
+		await clickOutside();
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+	});
+
+	it("an ignored click keeps the focus in the dialog, where Escape works", async () => {
+		await show();
+		expect(pressMovesFocus()).toBe(true);
+		await click(checkbox("revenue"));
+		expect(pressMovesFocus()).toBe(false);
+	});
+
+	it("Cancel still closes it", async () => {
+		const onOpenChange = await show();
+		await click(checkbox("revenue"));
+		await click(
+			[...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel"),
+		);
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+	});
+
+	it("Escape still closes it", async () => {
 		const onOpenChange = await show();
 		await click(checkbox("revenue"));
 		await act(async () => {
