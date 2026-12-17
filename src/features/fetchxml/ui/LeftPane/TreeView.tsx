@@ -48,6 +48,7 @@ import {
 	readableAttribute,
 	readableCondition,
 	readableEntity,
+	containerName,
 	readableFilter,
 	readableLink,
 	readableOrder,
@@ -83,6 +84,9 @@ import { loadEntityAttributes } from "../../api/dataverseMetadata";
 import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
 import { matches } from "../../../../app/shortcuts/registry";
 import { TreeMenu } from "./TreeMenu";
+import { movableNodes, movedText, type MoveContext, type Place } from "../../model/treeMove";
+import { MoveMenu } from "./MoveMenu";
+import { useTreeMove } from "./useTreeMove";
 import { TreeRowLayout } from "./TreeRowLayout";
 import { TreeRowText } from "./TreeRowText";
 import type { TreeLabels } from "../../model/displaySettings";
@@ -96,6 +100,8 @@ const useStyles = makeStyles({
 		overflow: "auto",
 		padding: "8px",
 		minHeight: 0, // Important for flex child with overflow
+		// What a move draws in it (#213) is placed in its scrolled content
+		position: "relative",
 		// Ensure scrollbars are always visible when content overflows
 		scrollbarGutter: "stable",
 	},
@@ -171,9 +177,17 @@ const useStyles = makeStyles({
 	},
 	// The badges, the row's commands and the status icon are never squeezed out
 	layout: {
+		position: "relative",
 		"& > .fui-TreeItemLayout__aside, & > .fui-TreeItemLayout__actions": {
 			flexShrink: 0,
 		},
+	},
+	// The row being moved (#213): faded while it's dragged, outlined while the arrow keys move it
+	dragged: { opacity: 0.45 },
+	pickedUp: {
+		outline: `${tokens.strokeWidthThin} dashed ${tokens.colorCompoundBrandStroke}`,
+		outlineOffset: "-2px",
+		"@media (forced-colors: active)": { outlineColor: "Highlight" },
 	},
 	// The error or warning icon at the row's end (#283), after the badges, or the row's commands
 	// that replace them on hover and focus, so it doesn't move when they show
@@ -295,6 +309,12 @@ interface TreeViewProps extends TreeAddActions {
 	/** Duplicate and Copy FetchXML for this node (#282), with the row as read for their toasts */
 	onDuplicateNode: (nodeId: NodeId, label: string) => void;
 	onCopyNode: (nodeId: NodeId, label: string) => void;
+	/** A drop, by drag, menu or keyboard (#213); `title` is what its toast says */
+	onMoveNode?: (nodeId: NodeId, place: Place, title: string) => void;
+	/** Alt+Up / Alt+Down */
+	onStepNode?: (nodeId: NodeId, place: Place) => void;
+	/** The filter that holds the results grid's column filters: nodes aren't moved into it (#469) */
+	columnFilterId?: NodeId | null;
 	onUpdateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
 	/** The root row's Change entity… command (#280), with its popover's open state */
 	renderChangeEntity?: (
@@ -338,6 +358,9 @@ export function TreeView({
 	onRemoveNode,
 	onDuplicateNode,
 	onCopyNode,
+	onMoveNode,
+	onStepNode,
+	columnFilterId = null,
 	onUpdateAttributes,
 	renderChangeEntity,
 	consumeRootFocus,
@@ -696,6 +719,62 @@ export function TreeView({
 		// The tree changing (the delete landing) is what starts it
 	}, [fetchQuery]);
 
+	// Moving nodes (#213)
+	const rowIcons = new Map<NodeId, ReactElement>();
+	const movable = useMemo(() => movableNodes(fetchQuery), [fetchQuery]);
+	const moveContext: MoveContext = {
+		fetch: fetchQuery,
+		columnFilterId,
+		names: {
+			row: (id) => rowLabels.get(id) ?? "",
+			parent: (node) => containerName(node, entityDisplayNameOf, labels),
+		},
+	};
+	const focusAfterMove = useRef<NodeId | null>(null);
+	/** The branch it goes into opens, so its row is there to show and take focus */
+	const moved = (id: NodeId, { parentId }: Place) => {
+		focusAfterMove.current = id;
+		openBranch(parentId);
+	};
+	const openBranch = (id: NodeId) =>
+		setOpenItems((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
+	const moveNode = (id: NodeId, place: Place, title: string) => {
+		moved(id, place);
+		onMoveNode?.(id, place, title);
+	};
+	const treeMove = useTreeMove({
+		ctx: moveContext,
+		movable,
+		treeRef,
+		openItems,
+		openBranch,
+		iconOf: (id) => rowIcons.get(id),
+		onMove: moveNode,
+		onStep: (id, place) => {
+			moved(id, place);
+			onStepNode?.(id, place);
+		},
+	});
+	// The row moved in the page, which drops its focus: it's back before the next key, or once the
+	// menu that moved it has closed
+	useLayoutEffect(() => {
+		const id = focusAfterMove.current;
+		if (!id) return;
+		focusAfterMove.current = null;
+		let settled = 0;
+		let frame = 0;
+		const focusRow = () => rowElement(id)?.focus();
+		if (!hasOpenPopup()) focusRow();
+		else
+			frame = requestAnimationFrame(function tick() {
+				settled = hasOpenPopup() ? 0 : settled + 1;
+				if (settled < 3) frame = requestAnimationFrame(tick);
+				else focusRow();
+			});
+		return () => cancelAnimationFrame(frame);
+		// The tree changing (the move landing) is what starts it
+	}, [fetchQuery]);
+
 	/** Opens the root row's picker (#280), wherever the tree is */
 	const openChangeEntity = () => {
 		if (!renderChangeEntity) return;
@@ -801,6 +880,8 @@ export function TreeView({
 		const deleteTarget = deleteTargetOf(row.node);
 		const findings = findingsByNode.get(id);
 		rowLabels.set(id, row.label);
+		rowIcons.set(id, row.icon);
+		const moving = treeMove.moving?.id === id ? treeMove.moving.mode : undefined;
 		return (
 			<TreeItem
 				key={id}
@@ -812,6 +893,8 @@ export function TreeView({
 				onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
 					// Only the focused row, not the rows it contains (keyboard events bubble up the tree)
 					if (e.target !== e.currentTarget) return;
+					// Alt+Up, Alt+Down and Space move it (#213)
+					if (treeMove.onKeyDown(id, e)) return;
 					// Enter selects the focused node, like a click (#229). Fluent still toggles a branch on Enter.
 					if (e.key === "Enter") onNodeSelect(id);
 					// Delete removes it, as its menu's Delete does (#186, owner decision Q1). Only on
@@ -864,6 +947,8 @@ export function TreeView({
 					className={mergeClasses(
 						styles.layout,
 						id === selectedNodeId && styles.selected,
+						moving === "pointer" && styles.dragged,
+						moving === "keyboard" && styles.pickedUp,
 					)}
 					main={{ className: styles.main }}
 					iconBefore={row.icon}
@@ -880,7 +965,29 @@ export function TreeView({
 					menu={hasMenu ? () => menuOf(row.node) : undefined}
 					menuActions={menuActions}
 					extraAction={row.extraAction}
-					keepActions={row.keepActions}
+					keepActions={row.keepActions || moving === "pointer"}
+					gripper={
+						movable.has(id)
+							? {
+									mark: id === selectedNodeId || !!moving,
+									onPointerDown: (e) => treeMove.startDrag(id, e),
+									wasDragged: treeMove.wasDragged,
+									menu: () => (
+										<MoveMenu
+											ctx={moveContext}
+											nodeId={id}
+											onMove={(place) =>
+												moveNode(
+													id,
+													place,
+													movedText(moveContext, id, place),
+												)
+											}
+										/>
+									),
+								}
+							: undefined
+					}
 					aside={renderBadges(row.badges)}
 					onClick={() => onNodeSelect(id)}
 					onContextMenu={
@@ -1081,6 +1188,7 @@ export function TreeView({
 			>
 				{renderFetchNode(fetchQuery)}
 			</Tree>
+			{treeMove.overlay}
 
 			{/* Right-click, Shift+F10 and the Menu key: the row's menu (#24, #282) */}
 			<Menu

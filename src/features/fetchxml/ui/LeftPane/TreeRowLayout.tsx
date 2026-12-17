@@ -17,9 +17,11 @@ import {
 	Tooltip,
 	TreeItemLayout,
 	makeStyles,
+	mergeClasses,
+	tokens,
 	type TreeItemLayoutProps,
 } from "@fluentui/react-components";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons";
+import { MoreHorizontal20Regular, ReOrderDotsVertical16Regular } from "@fluentui/react-icons";
 import type { TreeMenuActions, TreeMenuSection } from "../../model/treeMenu";
 import { TreeMenu } from "./TreeMenu";
 
@@ -27,6 +29,32 @@ const useStyles = makeStyles({
 	actions: {
 		display: "flex",
 		gap: "4px",
+	},
+	// The gripper is among the row's commands, for the keyboard and screen readers, and drawn in the
+	// indent left of the chevron: the slot around it mustn't be what it's placed in
+	actionsSlot: { position: "static" },
+	gripper: {
+		position: "absolute",
+		top: 0,
+		bottom: 0,
+		insetInlineStart: `calc((var(--fluent-TreeItem--level, 1) - 1) * ${tokens.spacingHorizontalXXL} - 24px)`,
+		width: "24px",
+		minWidth: "24px",
+		height: "100%",
+		minHeight: "24px",
+		padding: 0,
+		zIndex: 1,
+		touchAction: "none",
+		color: tokens.colorNeutralForeground3,
+	},
+	gripperButton: { cursor: "grab" },
+	// The selected row's, with nothing pointing at it: the button takes its place on hover and focus
+	gripperMark: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "center",
+		pointerEvents: "none",
+		"@media (forced-colors: active)": { color: "HighlightText" },
 	},
 });
 
@@ -48,6 +76,16 @@ export interface TreeRowLayoutProps extends Omit<TreeItemLayoutProps, "actions">
 	menuActions: TreeMenuActions;
 	/** A command before More actions */
 	extraAction?: ReactNode;
+	/** The row's gripper (#213), for a row that can move */
+	gripper?: {
+		/** Shown without pointing at the row: it's selected, or being moved */
+		mark: boolean;
+		onPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
+		/** The click that ends a drag doesn't open the menu */
+		wasDragged: () => boolean;
+		/** The Move menu's items, read when it opens */
+		menu: () => ReactNode;
+	};
 	/** Keeps the commands shown: a popover of extraAction is open */
 	keepActions?: boolean;
 }
@@ -56,22 +94,72 @@ export function TreeRowLayout({
 	menu,
 	menuActions,
 	extraAction,
+	gripper,
 	keepActions = false,
+	iconBefore,
 	...layout
 }: TreeRowLayoutProps) {
 	const styles = useStyles();
 	const [visible, setVisible] = useState(false);
 	const [openMenu, setOpenMenu] = useState<TreeMenuSection[] | null>(null);
+	const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+	const commandsShown = keepActions || openMenu !== null || moveMenuOpen || visible;
 	return (
 		<TreeItemLayout
 			{...layout}
+			iconBefore={
+				<>
+					{gripper?.mark && !commandsShown && (
+						<span
+							className={mergeClasses(styles.gripper, styles.gripperMark)}
+							aria-hidden
+						>
+							<ReOrderDotsVertical16Regular />
+						</span>
+					)}
+					{iconBefore as ReactNode}
+				</>
+			}
 			actions={
 				menu || extraAction
 					? {
-							visible: keepActions || openMenu !== null || visible,
+							className: styles.actionsSlot,
+							visible: commandsShown,
 							onVisibilityChange: (_, data) => setVisible(data.visible),
 							children: (
 								<div className={`actions ${styles.actions}`} onClick={stop}>
+									{gripper && (
+										<Menu
+											open={moveMenuOpen}
+											onOpenChange={(_, data) =>
+												setMoveMenuOpen(data.open && !gripper.wasDragged())
+											}
+										>
+											<MenuTrigger disableButtonEnhancement>
+												<Tooltip
+													content="Drag to move, or click for options"
+													relationship="description"
+												>
+													<Button
+														className={mergeClasses(
+															styles.gripper,
+															styles.gripperButton,
+														)}
+														appearance="transparent"
+														size="small"
+														icon={<ReOrderDotsVertical16Regular />}
+														aria-label="Move"
+														onPointerDown={gripper.onPointerDown}
+													/>
+												</Tooltip>
+											</MenuTrigger>
+											<MenuPopover onContextMenu={stopContextMenu}>
+												<MenuList>
+													{moveMenuOpen && gripper.menu()}
+												</MenuList>
+											</MenuPopover>
+										</Menu>
+									)}
 									{extraAction}
 									{menu && (
 										<Menu

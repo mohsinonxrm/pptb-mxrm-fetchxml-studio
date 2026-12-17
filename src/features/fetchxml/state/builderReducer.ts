@@ -35,6 +35,7 @@ import {
 	type NewCondition,
 } from "../model/columnFilters";
 import { duplicateNode, filterOnAttribute } from "../model/treeCommands";
+import { planMove, type Place } from "../model/treeMove";
 
 // Temporary ID generator
 let idCounter = 0;
@@ -142,6 +143,8 @@ export type BuilderAction =
 	  }
 	/** A copy right after the original (#282), by duplicateNode */
 	| { type: "DUPLICATE_NODE"; nodeId: NodeId }
+	/** `stepped`: Alt+Up / Alt+Down, where steps close together are one undo step (#213) */
+	| { type: "MOVE_NODE"; nodeId: NodeId; place: Place; stepped?: boolean }
 	/** A condition on the attribute in its entity's filter (#282), by filterOnAttribute */
 	| { type: "FILTER_ON_ATTRIBUTE"; attributeId: NodeId }
 	| { type: "ADD_FILTER"; parentId: NodeId }
@@ -873,6 +876,29 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				selectedNode: result.copy,
 				loadedView: null, // Clear view info - query modified
 				layoutNeedsSync: true, // A copied link-entity or attribute adds columns
+			};
+		}
+
+		case "MOVE_NODE": {
+			if (!state.fetchQuery) return state;
+			// Refused and already there are both no change: the tree says why before it gets here (#213)
+			const plan = planMove(
+				{
+					fetch: state.fetchQuery,
+					columnFilterId: state.columnFilterId,
+					names: { row: () => "", parent: () => "" },
+				},
+				action.nodeId,
+				action.place,
+			);
+			if ("reason" in plan || plan.fetch === state.fetchQuery) return state;
+			return {
+				...state,
+				fetchQuery: plan.fetch,
+				selectedNodeId: action.nodeId,
+				selectedNode: findNodeById(plan.fetch, action.nodeId),
+				loadedView: null, // Clear view info - query modified
+				layoutNeedsSync: true,
 			};
 		}
 

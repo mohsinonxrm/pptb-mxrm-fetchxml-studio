@@ -687,6 +687,9 @@ function AppContent({
 						onRemoveNode={treeActions.removeNode}
 						onDuplicateNode={treeActions.duplicateNode}
 						onCopyNode={treeActions.copyNode}
+						onMoveNode={treeActions.moveNode}
+						onStepNode={treeActions.stepNode}
+						columnFilterId={builder.columnFilterId}
 						onUpdateAttributes={treeActions.updateAttributes}
 						renderChangeEntity={(entityName, popover) => (
 							<ChangeEntityButton

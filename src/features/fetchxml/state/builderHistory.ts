@@ -182,6 +182,12 @@ export function stepFor(action: BuilderAction, before: BuilderState, after: Buil
 			return step("Add order");
 		case "DUPLICATE_NODE":
 			return step(`Duplicate ${nodeNoun(findNodeById(before.fetchQuery, action.nodeId))}`);
+		case "MOVE_NODE": {
+			const move = step(`Move ${nodeNoun(findNodeById(before.fetchQuery, action.nodeId))}`);
+			return move.kind === "record" && action.stepped
+				? { ...move, mergeKey: `move:${action.nodeId}` }
+				: move;
+		}
 		case "FILTER_ON_ATTRIBUTE":
 			return step("Filter on attribute");
 		case "ADD_FILTER":

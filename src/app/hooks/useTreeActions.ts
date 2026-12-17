@@ -10,6 +10,7 @@
 import { useEffect, useReducer, useRef } from "react";
 import type { BuilderContextValue } from "../../features/fetchxml/state/builderContext";
 import type { NodeId } from "../../features/fetchxml/model/nodes";
+import type { Place } from "../../features/fetchxml/model/treeMove";
 import type { TreeLabels } from "../../features/fetchxml/model/displaySettings";
 import type { TreeAddActions } from "../../features/fetchxml/model/treeMenu";
 import {
@@ -42,6 +43,10 @@ export interface TreeActions {
 	removeNode: (target: DeleteTarget, label: string) => void;
 	/** Adds a copy after the node; focus goes to the copy's row, so the key can be pressed again */
 	duplicateNode: (nodeId: NodeId, label: string) => void;
+	/** Moves a node; `title` says where to, for the toast */
+	moveNode: (nodeId: NodeId, place: Place, title: string) => void;
+	/** Alt+Up / Alt+Down (#213): no toast, and steps close together are one undo step */
+	stepNode: (nodeId: NodeId, place: Place) => void;
 	/** Copies the node as it's written in the query */
 	copyNode: (nodeId: NodeId, label: string) => void;
 	/** Select attributes…: what the entity or link-entity has from now on */
@@ -156,6 +161,8 @@ export function useTreeActions({
 			pendingFocus.current = "row";
 			added();
 		},
+		moveNode: (id, place, title) => changeWithUndo(title, () => builder.moveNode(id, place)),
+		stepNode: (id, place) => builder.moveNode(id, place, { stepped: true }),
 		copyNode: (id, label) => {
 			const node = findNodeById(builder.fetchQuery, id);
 			if (!node || node.type === "fetch") return;

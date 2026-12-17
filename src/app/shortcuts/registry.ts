@@ -123,6 +123,31 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 		scope: "documented",
 		inEditable: false,
 	},
+	// Moving a tree row (#213): one place at a time, or picked up and dropped
+	{
+		id: "moveUp",
+		label: "Move the node up",
+		keys: ["Alt+Up"],
+		aria: "Alt+ArrowUp",
+		scope: "documented",
+		inEditable: false,
+	},
+	{
+		id: "moveDown",
+		label: "Move the node down",
+		keys: ["Alt+Down"],
+		aria: "Alt+ArrowDown",
+		scope: "documented",
+		inEditable: false,
+	},
+	{
+		id: "pickUp",
+		label: "Pick up the node, to move it with the arrow keys",
+		keys: ["Space"],
+		aria: "Space",
+		scope: "documented",
+		inEditable: false,
+	},
 	{
 		id: "openMenu",
 		label: "Open the row or cell menu",
@@ -215,6 +240,9 @@ const KEY_ALIASES: Record<string, string> = {
 	esc: "escape",
 	menu: "contextmenu",
 	del: "delete",
+	space: " ",
+	up: "arrowup",
+	down: "arrowdown",
 };
 
 /** Parses "Ctrl+Shift+Z" or "Control+Shift+Z" (the last segment is the key; write "Plus", not "+"). */
