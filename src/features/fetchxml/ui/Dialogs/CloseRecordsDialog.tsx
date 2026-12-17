@@ -403,7 +403,9 @@ export function CloseRecordsDialog({
 								if (competitor && event.target.value !== competitor.name)
 									setCompetitor(undefined);
 							}}
-							onOptionSelect={(_, data) => {
+							onOptionSelect={(e, data) => {
+								// Typing reports a select with no option (#460); onChange handles it
+								if (e.type === "change") return;
 								const next = competitors.find((c) => c.id === data.optionValue);
 								setCompetitor(next);
 								setCompetitorText(next?.name ?? "");
