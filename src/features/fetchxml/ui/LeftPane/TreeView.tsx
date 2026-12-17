@@ -58,7 +58,7 @@ import {
 } from "../../model/treeLabels";
 import { debugLog, debugWarn } from "../../../../shared/utils/debug";
 import { SelectAttributesDialog } from "../Dialogs/SelectAttributesDialog";
-import { entityDisplayNameOf, metadataCache } from "../../state/cache";
+import { entityDisplayNameOf, metadataCache, sortIssueOf } from "../../state/cache";
 import {
 	hasTreeMenu,
 	treeMenuFor,
@@ -81,6 +81,7 @@ import { optionSetKey, useConditionOptionSets } from "./useConditionOptionSets";
 import { useColumnFormats } from "./useColumnFormats";
 import { loadEntityAttributes } from "../../api/dataverseMetadata";
 import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
+import { matches } from "../../../../app/shortcuts/registry";
 import { TreeMenu } from "./TreeMenu";
 import { TreeRowLayout } from "./TreeRowLayout";
 
@@ -193,6 +194,9 @@ const useStyles = makeStyles({
 	},
 });
 
+/** Text selected on the page: Ctrl+C copies that, as anywhere (#282, owner decision 2) */
+const hasSelectedText = () => !!window.getSelection()?.toString();
+
 type NodeBadge = { text: string; color?: "danger" | "brand" | "informative"; title?: string };
 
 /** The badges whose condition holds */
@@ -256,6 +260,9 @@ export interface TreeViewControl {
 	collapseAll: () => void;
 	/** Deletes as the row's Delete does: at once (#282), then focus moves on (#186) */
 	deleteNode: (target: DeleteTarget) => void;
+	/** Duplicate and Copy FetchXML for this node (#282), as its menu does */
+	duplicateNode: (nodeId: NodeId) => void;
+	copyNode: (nodeId: NodeId) => void;
 	/** Select attributes… of an entity or link-entity, as its menu does */
 	selectAttributes: (entity: EntityNode | LinkEntityNode) => void;
 	/** Opens the root row's Change entity… (#280), as its own button does */
@@ -293,6 +300,9 @@ interface TreeViewProps extends TreeAddActions {
 	onNodeSelect: (nodeId: NodeId) => void;
 	/** `label` is the row as read: the toast names what was deleted (#282) */
 	onRemoveNode: (target: DeleteTarget, label: string) => void;
+	/** Duplicate and Copy FetchXML for this node (#282), with the row as read for their toasts */
+	onDuplicateNode: (nodeId: NodeId, label: string) => void;
+	onCopyNode: (nodeId: NodeId, label: string) => void;
 	onUpdateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
 	/** The root row's Change entity… command (#280), with its popover's open state */
 	renderChangeEntity?: (
@@ -330,7 +340,11 @@ export function TreeView({
 	onAddSubfilter,
 	onAddCondition,
 	onAddLinkEntity,
+	onFilterOnAttribute,
+	onOrderByAttribute,
 	onRemoveNode,
+	onDuplicateNode,
+	onCopyNode,
 	onUpdateAttributes,
 	renderChangeEntity,
 	consumeRootFocus,
@@ -662,6 +676,8 @@ export function TreeView({
 			(next ?? parent)?.getAttribute("data-fui-tree-item-value") ?? null;
 		onRemoveNode(target, rowLabels.get(target.id) ?? "");
 	};
+	const duplicateNode = (id: NodeId) => onDuplicateNode(id, rowLabels.get(id) ?? "");
+	const copyNode = (id: NodeId) => onCopyNode(id, rowLabels.get(id) ?? "");
 	useEffect(() => {
 		// This delete's target, taken now: a later change (an undo) cancels it rather than letting it
 		// land late on a row nobody asked for
@@ -705,6 +721,10 @@ export function TreeView({
 		onAddSubfilter,
 		onAddCondition,
 		onAddLinkEntity,
+		onFilterOnAttribute,
+		onOrderByAttribute,
+		onDuplicate: duplicateNode,
+		onCopyFetchXml: copyNode,
 		onSelectAttributes: (entity) => void handleOpenSelectAttributes(entity),
 		// Once the menu has closed and handed focus back, so the picker keeps the focus it takes
 		onChangeEntity: () => setTimeout(openChangeEntity, 0),
@@ -728,11 +748,14 @@ export function TreeView({
 			setOpenItems(new Set([fetchQuery.id]));
 		},
 		deleteNode,
+		duplicateNode,
+		copyNode,
 		selectAttributes: (entity) => void handleOpenSelectAttributes(entity),
 		openChangeEntity,
 	}));
 
-	const menuOf = (node: TreeRowNode) => treeMenuFor(fetchQuery, node, entityDisplayNameOf);
+	const menuOf = (node: TreeRowNode) =>
+		treeMenuFor(fetchQuery, node, entityDisplayNameOf, sortIssueOf);
 
 	/** Opens the row's context menu at a point (right-click, Shift+F10 or the context-menu key) */
 	const openContextMenu = (
@@ -804,6 +827,22 @@ export function TreeView({
 						return;
 					}
 					if (!hasMenu) return;
+					// Duplicate and Copy FetchXML for this node (#282), where the row's menu offers them
+					const command = matches(e, "duplicateNode")
+						? "duplicate"
+						: matches(e, "copy") && !hasSelectedText()
+							? "copy"
+							: undefined;
+					if (command) {
+						const item = menuOf(row.node)
+							.flatMap((section) => section.items)
+							.find(({ key }) => key === command);
+						// Ctrl+D is a browser key: nothing else should happen on a row without Duplicate
+						e.preventDefault();
+						// One that can't act says why (useTreeActions)
+						if (item && !e.repeat) item.run(menuActions);
+						return;
+					}
 					if (
 						e.key === "ContextMenu" ||
 						(e.shiftKey && e.key === "F10" && !e.ctrlKey && !e.altKey && !e.metaKey)

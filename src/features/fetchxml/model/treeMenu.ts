@@ -7,10 +7,24 @@
  * Sections in order: what can be added ("Add to Account"), commands on the node itself, then Delete
  * on its own, last. A command that can't act here stays in the menu with its reason (#279).
  */
-import type { EntityNode, FetchNode, FilterNode, LinkEntityNode, NodeId } from "./nodes";
+import type {
+	AttributeNode,
+	EntityNode,
+	FetchNode,
+	FilterNode,
+	LinkEntityNode,
+	NodeId,
+} from "./nodes";
 import { NON_RETURNING_LINK_TYPES } from "./fetchxmlRules";
 import { collectAllFilters, findNodeContainer } from "./treeUtils";
 import { containerName, deleteTargetOf, type DeleteTarget, type TreeRowNode } from "./treeLabels";
+import {
+	duplicateReason,
+	filterForConditions,
+	filterOnReason,
+	isDuplicable,
+	orderByAttribute,
+} from "./treeCommands";
 
 export type TreeMenuItemKey =
 	| "all-attributes"
@@ -21,7 +35,11 @@ export type TreeMenuItemKey =
 	| "condition"
 	| "sub-filter"
 	| "link-entity"
+	| "filter-on"
+	| "order-by"
 	| "change-entity"
+	| "duplicate"
+	| "copy"
 	| "delete";
 
 /** The adds that create a node, by what they add to */
@@ -33,6 +51,10 @@ export interface TreeAddActions {
 	onAddSubfilter: (filterId: NodeId) => void;
 	onAddCondition: (filterId: NodeId) => void;
 	onAddLinkEntity: (parentId: NodeId) => void;
+	/** Filter on this attribute: a condition on it in its entity's filter */
+	onFilterOnAttribute: (attributeId: NodeId) => void;
+	/** Order by this attribute: a sort by its name, or its alias in an aggregate query */
+	onOrderByAttribute: (attributeId: NodeId) => void;
 }
 
 /** What the menu's items do, whichever host shows them */
@@ -41,6 +63,9 @@ export interface TreeMenuActions extends TreeAddActions {
 	onSelectAttributes: (entity: EntityNode | LinkEntityNode) => void;
 	/** Change entity… (#280): opens the root row's picker */
 	onChangeEntity: () => void;
+	onDuplicate: (nodeId: NodeId) => void;
+	/** Copies the node as it's written in the query */
+	onCopyFetchXml: (nodeId: NodeId) => void;
 	onDelete: (target: DeleteTarget) => void;
 }
 
@@ -71,6 +96,9 @@ export const ROOT_DELETE_REASON = "The root entity can't be deleted. Use Change 
 /** An entity's display name by its logical name, when its metadata is loaded */
 export type DisplayNameOf = (logicalName: string) => string | undefined;
 
+/** Why Dataverse can't sort by an attribute of an entity, once its type is loaded */
+export type SortIssueOf = (entityName: string, attributeName: string) => string | undefined;
+
 /**
  * Why an entity or link-entity can't have attributes or sorts, if it can't: exists / in / any /
  * not any / all / not all return nothing, so both fail (0x80041121)
@@ -79,16 +107,6 @@ function noAttributesReason(owner: EntityNode | LinkEntityNode): string | undefi
 	return owner.type === "link-entity" && NON_RETURNING_LINK_TYPES.has(owner.linkType)
 		? `This "${owner.linkType}" link returns no attributes, so it can't have attributes or sorts`
 		: undefined;
-}
-
-/**
- * The filter a new condition goes into. The tree makes one per entity or link-entity, but FetchXML can
- * hold several, each narrowing the results: an "and" filter first (a condition in an "or" widens
- * them), and never a quick find filter when there's another, since its conditions are searched as one.
- */
-function filterForConditions(entity: EntityNode | LinkEntityNode): FilterNode | undefined {
-	const plain = entity.filters.filter((f) => !f.isQuickFindFields);
-	return plain.find((f) => f.conjunction === "and") ?? plain[0] ?? entity.filters[0];
 }
 
 /** What can be added to an entity or link-entity, in the order of #24 */
@@ -144,11 +162,37 @@ const subfilterItem = (filter: FilterNode): TreeMenuItem => ({
 	run: (on) => on.onAddSubfilter(filter.id),
 });
 
+/** What an attribute's row adds that starts from it: a condition on it, a sort by it */
+function fromAttributeItems(
+	fetch: FetchNode,
+	attribute: AttributeNode,
+	owner: EntityNode | LinkEntityNode,
+	sortIssueOf: SortIssueOf,
+): TreeMenuItem[] {
+	const sort = orderByAttribute(fetch, attribute, sortIssueOf(owner.name, attribute.name));
+	return [
+		{
+			key: "filter-on",
+			label: "Filter on this attribute",
+			disabledReason: filterOnReason(attribute),
+			run: (on) => on.onFilterOnAttribute(attribute.id),
+		},
+		{
+			key: "order-by",
+			label: "Order by this attribute",
+			disabledReason:
+				noAttributesReason(owner) ?? ("reason" in sort ? sort.reason : undefined),
+			run: (on) => on.onOrderByAttribute(attribute.id),
+		},
+	];
+}
+
 /** The "add" section of a node, if anything can be added from it */
 function addSection(
 	fetch: FetchNode,
 	node: TreeRowNode,
 	displayNameOf: DisplayNameOf,
+	sortIssueOf: SortIssueOf,
 ): TreeMenuSection | undefined {
 	const addTo = (name: string, items: TreeMenuItem[]): TreeMenuSection => ({
 		key: "add",
@@ -208,11 +252,41 @@ function addSection(
 							disabledReason,
 							run: (on) => on.onAddOrder(owner.id),
 						},
+				...(node.type === "attribute"
+					? fromAttributeItems(fetch, node, owner, sortIssueOf)
+					: []),
 			]);
 		}
 		default:
 			return undefined;
 	}
+}
+
+/** Commands on the node itself */
+function nodeSection(fetch: FetchNode, node: Exclude<TreeRowNode, FetchNode>): TreeMenuSection {
+	const items: TreeMenuItem[] = [];
+	if (node.type === "entity")
+		items.push({
+			key: "change-entity",
+			label: "Change entity…",
+			opensDialog: true,
+			run: (on) => on.onChangeEntity(),
+		});
+	if (isDuplicable(fetch, node))
+		items.push({
+			key: "duplicate",
+			label: "Duplicate",
+			shortcut: "Ctrl+D",
+			disabledReason: duplicateReason(fetch, node),
+			run: (on) => on.onDuplicate(node.id),
+		});
+	items.push({
+		key: "copy",
+		label: "Copy FetchXML for this node",
+		shortcut: "Ctrl+C",
+		run: (on) => on.onCopyFetchXml(node.id),
+	});
+	return { key: "node", items };
 }
 
 /** Whether a node has a menu: every one but the query itself, which has no commands yet (#285) */
@@ -224,27 +298,14 @@ export function treeMenuFor(
 	fetch: FetchNode,
 	node: TreeRowNode,
 	displayNameOf: DisplayNameOf = () => undefined,
+	sortIssueOf: SortIssueOf = () => undefined,
 ): TreeMenuSection[] {
 	if (!hasTreeMenu(node)) return [];
-	const add = addSection(fetch, node, displayNameOf);
+	const add = addSection(fetch, node, displayNameOf, sortIssueOf);
 	const target = deleteTargetOf(node);
 	return [
 		...(add ? [add] : []),
-		...(node.type === "entity"
-			? [
-					{
-						key: "node" as const,
-						items: [
-							{
-								key: "change-entity" as const,
-								label: "Change entity…",
-								opensDialog: true,
-								run: (on: TreeMenuActions) => on.onChangeEntity(),
-							},
-						],
-					},
-				]
-			: []),
+		nodeSection(fetch, node),
 		{
 			key: "delete",
 			items: [

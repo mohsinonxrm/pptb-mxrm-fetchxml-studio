@@ -3,6 +3,7 @@
  * provider module only exports components (React Fast Refresh).
  */
 
+import type { OrderByPlan } from "../model/treeCommands";
 import { createContext, useContext } from "react";
 import type { NodeId } from "../model/nodes";
 import type { LayoutXmlConfig } from "../model/layoutxml";
@@ -59,6 +60,12 @@ export interface BuilderContextValue extends BuilderState {
 	addAllAttributes: (parentId: NodeId) => void;
 	/** Add an order to an entity or link-entity: on `attribute` when given, else a placeholder to edit */
 	addOrder: (parentId: NodeId, attribute?: string) => void;
+	/** Add the order that sorts by an attribute in the query (planned by orderByAttribute, #282) */
+	addOrderBy: (plan: OrderByPlan) => void;
+	/** Add a copy of a node right after it, which is selected (#282) */
+	duplicateNode: (nodeId: NodeId) => void;
+	/** Add a condition on an attribute to its entity's filter, which is selected (#282) */
+	filterOnAttribute: (attributeId: NodeId) => void;
 	/** Add a filter with one blank condition inside, which is selected (#305) */
 	addFilter: (parentId: NodeId) => void;
 	/** Add a sub-filter with one blank condition inside, which is selected (#305) */

@@ -180,6 +180,10 @@ export function stepFor(action: BuilderAction, before: BuilderState, after: Buil
 			return step("Add all attributes");
 		case "ADD_ORDER":
 			return step("Add order");
+		case "DUPLICATE_NODE":
+			return step(`Duplicate ${nodeNoun(findNodeById(before.fetchQuery, action.nodeId))}`);
+		case "FILTER_ON_ATTRIBUTE":
+			return step("Filter on attribute");
 		case "ADD_FILTER":
 			return step("Add filter");
 		case "ADD_SUBFILTER":

@@ -736,6 +736,8 @@ export function ConditionEditor({
 					) : (
 						<InfoField
 							label="Value"
+							valueField
+							busy={valueofTypeStatus === "loading"}
 							validation={worst(guidValidation, valueAdvice)}
 							info={
 								<Info

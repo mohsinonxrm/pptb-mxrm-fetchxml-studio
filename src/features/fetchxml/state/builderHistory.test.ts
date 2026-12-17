@@ -155,6 +155,42 @@ describe("undo steps", () => {
 		expect(h.present.selectedNodeId).toBe(rootFilter(h).id);
 	});
 
+	it("a duplicated link-entity brings its columns; Undo and Redo take them away and back (#282)", () => {
+		let h = loaded(
+			"<fetch><entity name='account'><attribute name='name'/><link-entity name='contact' from='a' to='b' alias='c'><attribute name='fullname'/></link-entity></entity></fetch>",
+		);
+		const sync = () =>
+			h.present.layoutNeedsSync ? apply(h, { type: "SYNC_LAYOUT_WITH_FETCHXML" }) : h;
+		const columns = () => h.present.columnConfig!.columns.map((c) => c.name);
+		h = apply(h, { type: "SYNC_LAYOUT_WITH_FETCHXML" });
+		expect(columns()).toEqual(["name", "c.fullname"]);
+		h = apply(h, { type: "DUPLICATE_NODE", nodeId: q(h).entity.links[0].id });
+		expect(undoLabel(h)).toBe("Duplicate link-entity");
+		h = sync();
+		expect(columns()).toEqual(["name", "c.fullname", "c_a1.fullname"]);
+		const copyId = q(h).entity.links[1].id;
+		h = undo(h);
+		h = sync();
+		expect(columns()).toEqual(["name", "c.fullname"]);
+		h = redo(h);
+		h = sync();
+		expect(q(h).entity.links[1].id).toBe(copyId);
+		expect(h.present.selectedNodeId).toBe(copyId);
+		expect(columns()).toEqual(["name", "c.fullname", "c_a1.fullname"]);
+	});
+
+	it("Filter on this attribute leaves the grid's column filters alone when they're cleared (#282)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;
+		h = apply(h, { type: "ADD_COLUMN_FILTER", condition });
+		h = apply(h, { type: "FILTER_ON_ATTRIBUTE", attributeId: q(h).entity.attributes[0].id });
+		expect(undoLabel(h)).toBe("Filter on attribute");
+		const added = h.present.selectedNodeId;
+		h = apply(h, { type: "CLEAR_COLUMN_FILTERS" });
+		expect(rootFilter(h).conditions.map((c) => c.id)).toEqual([added]);
+		expect(rootFilter(h).subfilters).toEqual([]);
+	});
+
 	it("labels each kind of step as the tree names it", () => {
 		let h = loaded();
 		const entityId = q(h).entity.id;

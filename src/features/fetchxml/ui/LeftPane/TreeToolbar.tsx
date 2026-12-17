@@ -36,7 +36,7 @@ import { formatKeys, getEntry } from "../../../../app/shortcuts/registry";
 import type { FetchNode } from "../../model/nodes";
 import type { TreeRowNode } from "../../model/treeLabels";
 import { treeMenuFor, type TreeMenuActions, type TreeMenuSection } from "../../model/treeMenu";
-import { entityDisplayNameOf } from "../../state/cache";
+import { entityDisplayNameOf, sortIssueOf } from "../../state/cache";
 import { withReason } from "../../../../shared/components/WithReason";
 import { TreeMenu } from "./TreeMenu";
 
@@ -107,7 +107,8 @@ export function TreeToolbar({
 	const node = tree?.selectedNode ?? null;
 	const notShown = tree && !tree.treeShown ? TREE_TOOLBAR_REASONS.treeNotShown : undefined;
 	// The selected node's menu, as its row shows it (#282)
-	const menu = tree && node ? treeMenuFor(tree.fetchQuery, node, entityDisplayNameOf) : [];
+	const menu =
+		tree && node ? treeMenuFor(tree.fetchQuery, node, entityDisplayNameOf, sortIssueOf) : [];
 	const addSections = menu
 		.filter((section) => section.key === "add")
 		.map((section): TreeMenuSection => ({

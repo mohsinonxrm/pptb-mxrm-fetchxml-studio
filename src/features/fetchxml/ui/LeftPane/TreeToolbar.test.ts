@@ -40,6 +40,10 @@ const treeWith = (selectedNode: TreeRowNode | null, treeShown = true): TreeToolb
 		onAddLinkEntity: vi.fn(),
 		onSelectAttributes: vi.fn(),
 		onChangeEntity: vi.fn(),
+		onFilterOnAttribute: vi.fn(),
+		onOrderByAttribute: vi.fn(),
+		onDuplicate: vi.fn(),
+		onCopyFetchXml: vi.fn(),
 		onDelete: vi.fn(),
 	},
 	onExpandAll: vi.fn(),
@@ -216,7 +220,12 @@ describe("TreeToolbar: Add (#283)", () => {
 
 		const onAttribute = await show({ tree: treeWith(ATTRIBUTE) });
 		await click(addButton());
-		expect(textsOf(menus()[0])).toEqual(["Add attribute"]);
+		// Not Duplicate or Copy: they add nothing new to it, and are in the row's menu
+		expect(textsOf(menus()[0])).toEqual([
+			"Add attribute",
+			"Filter on this attribute",
+			"Order by this attribute",
+		]);
 		await click(itemsOf(menus()[0])[0]);
 		expect(onAttribute.tree!.actions.onAddAttribute).toHaveBeenCalledWith(ROOT.id);
 	});

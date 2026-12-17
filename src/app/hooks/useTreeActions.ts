@@ -14,20 +14,35 @@ import type { TreeAddActions } from "../../features/fetchxml/model/treeMenu";
 import {
 	containerName,
 	deletedText,
+	readableFilter,
 	type DeleteTarget,
 } from "../../features/fetchxml/model/treeLabels";
 import { findNodeById } from "../../features/fetchxml/state/builderReducer";
 import { entityDisplayNameOf } from "../../features/fetchxml/state/cache";
-import { firstFieldOf, focusWhenReady, treeRowOf } from "../focusFirstField";
+import { generateNodeFetchXml } from "../../features/fetchxml/model/fetchxml";
+import {
+	duplicateReason,
+	isDuplicable,
+	orderByAttribute,
+} from "../../features/fetchxml/model/treeCommands";
+import { useCopy } from "../../shared/feedback/useCopy";
+import { useNotify } from "../../shared/feedback/useNotify";
+import { firstFieldOf, focusWhenReady, treeRowOf, valueFieldOf } from "../focusFirstField";
 import type { ChangeWithUndo } from "./useUndoToast";
 
 /** Where focus goes after an add */
-type AddFocus = "field" | "row";
+type AddFocus = "field" | "value" | "row";
+
+const FOCUS_TARGETS = { field: firstFieldOf, value: valueFieldOf, row: treeRowOf };
 
 export interface TreeActions {
 	add: TreeAddActions;
 	/** Deletes a node; `label` is its row as read */
 	removeNode: (target: DeleteTarget, label: string) => void;
+	/** Adds a copy after the node; focus goes to the copy's row, so the key can be pressed again */
+	duplicateNode: (nodeId: NodeId, label: string) => void;
+	/** Copies the node as it's written in the query */
+	copyNode: (nodeId: NodeId, label: string) => void;
 	/** Select attributes…: what the entity or link-entity has from now on */
 	updateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
 }
@@ -42,6 +57,8 @@ export function useTreeActions({
 	/** Shows Properties where they live, when they aren't on screen */
 	revealProperties: () => void;
 }): TreeActions {
+	const copy = useCopy();
+	const { notify } = useNotify();
 	const pendingFocus = useRef<AddFocus | null>(null);
 	/** Bumped with each add, so the effect below runs in the render it lands in */
 	const [adds, added] = useReducer((n: number) => n + 1, 0);
@@ -56,8 +73,8 @@ export function useTreeActions({
 		stopFocus.current?.();
 		stopFocus.current = null;
 		if (!focus || !selectedNodeId) return;
-		if (focus === "field") revealProperties();
-		const find = focus === "field" ? firstFieldOf : treeRowOf;
+		if (focus !== "row") revealProperties();
+		const find = FOCUS_TARGETS[focus];
 		stopFocus.current = focusWhenReady(() => find(selectedNodeId));
 		// revealProperties is read for the add that asks for it
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -81,6 +98,12 @@ export function useTreeActions({
 			added();
 		};
 
+	const addWithFocus = (title: string, focus: AddFocus, action: () => void) => {
+		changeWithUndo(title, action);
+		pendingFocus.current = focus;
+		added();
+	};
+
 	return {
 		add: {
 			onAddAttribute: add("attribute", builder.addAttribute),
@@ -91,9 +114,51 @@ export function useTreeActions({
 			onAddSubfilter: add("sub-filter", builder.addSubfilter),
 			onAddCondition: add("condition", builder.addCondition),
 			onAddLinkEntity: add("link-entity", builder.addLinkEntity),
+			// It goes into an "and" filter, a new one if need be
+			onFilterOnAttribute: (id) =>
+				addWithFocus(
+					`Added condition to "${readableFilter({ conjunction: "and" }).label}"`,
+					"value",
+					() => builder.filterOnAttribute(id),
+				),
+			onOrderByAttribute: (id) => {
+				const { fetchQuery } = builder;
+				const attribute = findNodeById(fetchQuery, id);
+				if (!fetchQuery || attribute?.type !== "attribute") return;
+				const plan = orderByAttribute(fetchQuery, attribute);
+				if ("reason" in plan) return;
+				const parent = findNodeById(fetchQuery, plan.parentId);
+				if (parent?.type !== "entity" && parent?.type !== "link-entity") return;
+				addWithFocus(
+					`Added order to "${containerName(parent, entityDisplayNameOf)}"`,
+					"field",
+					() => builder.addOrderBy(plan),
+				);
+			},
 		},
 		removeNode: ({ id, descendants }, label) =>
 			changeWithUndo(deletedText(label, descendants), () => builder.removeNode(id)),
+		duplicateNode: (id, label) => {
+			// Off in the menu, with this reason; Ctrl+D says it too
+			const node = findNodeById(builder.fetchQuery, id);
+			const reason =
+				builder.fetchQuery &&
+				node &&
+				isDuplicable(builder.fetchQuery, node) &&
+				duplicateReason(builder.fetchQuery, node);
+			if (reason) {
+				notify.warning({ title: `Can't duplicate "${label}"`, body: reason });
+				return;
+			}
+			changeWithUndo(`Duplicated "${label}"`, () => builder.duplicateNode(id));
+			pendingFocus.current = "row";
+			added();
+		},
+		copyNode: (id, label) => {
+			const node = findNodeById(builder.fetchQuery, id);
+			if (!node || node.type === "fetch") return;
+			void copy(generateNodeFetchXml(node), `the FetchXML of "${label}"`);
+		},
 		updateAttributes: (parentId, attributeNames) => {
 			const parent = findNodeById(builder.fetchQuery, parentId);
 			if (parent?.type !== "entity" && parent?.type !== "link-entity") return;

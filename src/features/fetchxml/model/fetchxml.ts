@@ -87,6 +87,40 @@ export function generateFetchXml(fetchNode: FetchNode): string {
 }
 
 /**
+ * A single node as it's written in the query, on its own (#282: Copy FetchXML for this node)
+ */
+export function generateNodeFetchXml(
+	node:
+		| EntityNode
+		| AllAttributesNode
+		| AttributeNode
+		| OrderNode
+		| FilterNode
+		| ConditionNode
+		| LinkEntityNode,
+): string {
+	const lines = () => {
+		switch (node.type) {
+			case "entity":
+				return generateEntity(node, 0);
+			case "all-attributes":
+				return generateAllAttributes(node, 0);
+			case "attribute":
+				return generateAttribute(node, 0);
+			case "order":
+				return generateOrder(node, 0);
+			case "filter":
+				return generateFilter(node, 0);
+			case "condition":
+				return generateCondition(node, 0);
+			case "link-entity":
+				return generateLinkEntity(node, 0);
+		}
+	};
+	return lines().join("\n");
+}
+
+/**
  * Generate entity element
  */
 function generateEntity(entity: EntityNode, indent: number): string[] {
