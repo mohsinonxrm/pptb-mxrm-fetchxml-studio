@@ -18,9 +18,9 @@ import type {
 	LinkEntityNode,
 	OrderNode,
 } from "./nodes";
-import { operatorRequiresValue, operatorValueShape } from "./operators";
+import { KNOWN_OPERATORS, operatorRequiresValue, operatorValueShape } from "./operators";
 import { adviseQuery } from "./queryAdvisor";
-import { aliasOrderLink } from "./treeUtils";
+import { aliasOrderLink, joinedLinkEntities } from "./treeUtils";
 
 export type RuleSeverity = "error" | "warning" | "info";
 export type RuleKind = "invalid" | "ignored" | "advice";
@@ -109,8 +109,19 @@ export const NON_RETURNING_LINK_TYPES: ReadonlySet<string> = new Set([
 	"not all",
 ]);
 
-/** Operators a `valueof` comparison accepts (filter-rows: "Limitations on column comparison filters"). */
-export const VALUEOF_OPERATORS: ReadonlySet<string> = new Set(["eq", "ne", "gt", "ge", "lt", "le"]);
+/**
+ * Operators a `valueof` comparison accepts (filter-rows: "Limitations on column comparison filters"),
+ * and neq, which works as ne here too (verified live 2026-12-16)
+ */
+export const VALUEOF_OPERATORS: ReadonlySet<string> = new Set([
+	"eq",
+	"ne",
+	"neq",
+	"gt",
+	"ge",
+	"lt",
+	"le",
+]);
 
 /** What a condition's `valueof` can refer to with "qualifier.attribute". */
 export interface ValueOfScope {
@@ -209,7 +220,18 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 			const name = attr.name || "(unnamed)";
 			const base = { element: "attribute", nodeId: attr.id } as const;
 
-			if (attr.rowAggregate !== undefined) {
+			if (!attr.name) {
+				push({
+					...base,
+					attribute: "name",
+					severity: "error",
+					kind: "invalid",
+					message:
+						"Choose an attribute: this one has no name (Dataverse rejects it without one).",
+				});
+			}
+			// An empty one is ignored (verified live 2026-12-16)
+			if (attr.rowAggregate) {
 				if (aggregate) {
 					// SQL error 4104 even with groupby; 0x8004111e without
 					push({
@@ -351,8 +373,10 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 			seenAliases.set(key, attr);
 		}
 	}
+	// Only among the joined ones: Dataverse accepts the same alias again in a filter's link-entity
+	// (verified live 2026-12-16)
 	const seenLinkAliases = new Set<string>();
-	for (const link of links) {
+	for (const link of joinedLinkEntities(fetch)) {
 		if (!link.alias) continue;
 		if (seenLinkAliases.has(link.alias)) {
 			push({
@@ -376,6 +400,31 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 	collectEntitynames(fetch.entity.filters);
 	// Link types by placement and what they return (verified live, 2026-10-14). Joined link-entities
 	// accept all nine types, including the four the docs describe for use inside a filter.
+	for (const link of links) {
+		if (link.name) continue;
+		push({
+			element: "link-entity",
+			attribute: "name",
+			nodeId: link.id,
+			severity: "error",
+			kind: "invalid",
+			message:
+				"Choose an entity: a link-entity needs one (Dataverse rejects it without one).",
+		});
+	}
+	for (const { container } of scopes) {
+		for (const order of container.orders) {
+			if (order.attribute || order.alias) continue;
+			push({
+				element: "order",
+				attribute: aggregate ? "alias" : "attribute",
+				nodeId: order.id,
+				severity: "error",
+				kind: "invalid",
+				message: `Choose what to sort by: a sort needs ${aggregate ? "an alias" : "an attribute"} (Dataverse rejects it without one: 0x80041133).`,
+			});
+		}
+	}
 	const filterLinkIds = new Set(
 		scopes.flatMap((s) =>
 			s.filters.flatMap(({ filter }) => (filter.links ?? []).map((l) => l.id)),
@@ -423,7 +472,11 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 			}
 			const identifier = link.alias || link.name;
 			const aliased = link.attributes.filter((a) => a.alias);
-			if (aliased.length > 0 && !rootEntitynames.has(identifier)) {
+			// By its alias, or by its entity's name (both verified live)
+			const named =
+				rootEntitynames.has(identifier) ||
+				(link.name !== fetch.entity.name && rootEntitynames.has(link.name));
+			if (aliased.length > 0 && !named) {
 				push({
 					...base,
 					attribute: "link-type",
@@ -750,7 +803,10 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 					});
 					continue;
 				}
-				const issue = conditionValueIssue(condition);
+				// What an operator this tool doesn't know takes isn't known either: the parser warns about it
+				const issue = KNOWN_OPERATORS.has(condition.operator)
+					? conditionValueIssue(condition)
+					: undefined;
 				if (issue) {
 					push({
 						element: "condition",
@@ -811,14 +867,21 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 
 const isWholeNumber = (v: unknown): boolean =>
 	(typeof v === "number" && Number.isInteger(v)) ||
-	(typeof v === "string" && /^-?\d+$/.test(v.trim()));
+	// "+7" and " 7 " too (verified live 2026-12-16)
+	(typeof v === "string" && /^[+-]?\d+$/.test(v.trim()));
 const isFourDigitYear = (v: unknown): boolean =>
 	isWholeNumber(v) && Number(v) >= 1000 && Number(v) <= 9999;
 const isEmptyValue = (v: unknown): boolean => v === undefined || v === null || v === "";
+/** A quick find view's {0}, which the test value replaces before the query runs (#142) */
+const isPlaceholder = (v: unknown): boolean => typeof v === "string" && /\{\d+\}/.test(v);
+/** Operators that compare dates only: an empty value isn't one (0x80040239) */
+const DATE_OPERATORS: ReadonlySet<string> = new Set(["on", "on-or-after", "on-or-before"]);
 
 /**
  * Whether a condition's value has the shape its operator needs. Verified live (2026-10-15):
- * - single-value operators need the value attribute (<value> elements: 0x8004111e);
+ * - single-value operators need the value attribute (<value> elements: 0x8004111e). It may be empty
+ *   (value=""), on text, number, choice and lookup attributes alike (verified live 2026-12-16), except
+ *   for the date operators (0x80040239);
  * - "x" operators need a whole number above 0 (0x80041139 not a number, 0x80040203 zero or less);
  * - in-fiscal-year needs a four-digit year (0x80040203);
  * - between and the fiscal period-and-year operators need exactly two values (0x80041106);
@@ -831,6 +894,7 @@ export function conditionValueIssue(
 	const op = condition.operator;
 	const value = condition.value;
 	const values = Array.isArray(value) ? value : undefined;
+	if (isPlaceholder(value)) return undefined;
 	switch (operatorValueShape(op)) {
 		case "none":
 			return isEmptyValue(value) || (values && values.length === 0)
@@ -846,6 +910,13 @@ export function conditionValueIssue(
 					severity: "error",
 					message: `The '${op}' operator takes one value in the value attribute, not <value> elements (Dataverse rejects it: 0x8004111e).`,
 				};
+			if (value === "")
+				return DATE_OPERATORS.has(op)
+					? {
+							severity: "error",
+							message: `The '${op}' operator needs a date (Dataverse rejects an empty one: 0x80040239).`,
+						}
+					: undefined;
 			return isEmptyValue(value)
 				? {
 						severity: "error",

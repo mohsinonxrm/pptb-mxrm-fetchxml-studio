@@ -215,6 +215,8 @@ export function AnnouncementScope({ shown, children }: { shown: boolean; childre
 		};
 		const observer = new MutationObserver(prune);
 		observer.observe(el, { childList: true, subtree: true, characterData: true });
+		// A bar that went while the tab was hidden is forgotten too: the same text is news again
+		prune();
 		return () => observer.disconnect();
 	}, [shown]);
 	return (

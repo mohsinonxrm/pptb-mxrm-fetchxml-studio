@@ -358,6 +358,7 @@ export function PreviewTabs({
 
 	// The command bar's Copy menu copies through the grid (#50)
 	const resultsGridRef = useRef<ResultsGridHandle>(null);
+	const containerRef = useRef<HTMLDivElement>(null);
 	// Quick search over the loaded rows (#23), and how many rows it shows
 	const [searchText, setSearchText] = useState("");
 	const [visibleRowCount, setVisibleRowCount] = useState(0);
@@ -463,9 +464,19 @@ export function PreviewTabs({
 		return getSelectedRecordIds ? getSelectedRecordIds() : selectedRecordIds;
 	}, [getSelectedRecordIds, selectedRecordIds]);
 
+	/** From a link in another tab, which goes with it: focus moves to the Advisories tab (#462) */
+	const viewAdvisories = () => {
+		setSelectedTab("advisories");
+		requestAnimationFrame(() =>
+			containerRef.current
+				?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+				?.focus(),
+		);
+	};
+
 	return (
 		<>
-			<div className={styles.container}>
+			<div ref={containerRef} className={styles.container}>
 				<ParseChangesDialog
 					action={pendingSync?.action ?? null}
 					changes={pendingSync?.changes ?? []}
@@ -506,7 +517,7 @@ export function PreviewTabs({
 								onEditorStateChange={onEditorStateChange}
 								replaceRequest={editorReplace}
 								resetRequest={session.editorResetId}
-								onViewAdvisories={() => setSelectedTab("advisories")}
+								onViewAdvisories={viewAdvisories}
 							/>
 						</PaneErrorBoundary>
 					</div>
@@ -711,7 +722,7 @@ export function PreviewTabs({
 										executeError={executeError}
 										runProblems={runProblems}
 										onSelectNode={onSelectNode}
-										onViewAdvisories={() => setSelectedTab("advisories")}
+										onViewAdvisories={viewAdvisories}
 										onRetryRun={run}
 										onDismissExecuteError={onDismissExecuteError}
 										isExporting={isExporting}

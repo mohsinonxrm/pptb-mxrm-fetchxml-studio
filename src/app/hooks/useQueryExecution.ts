@@ -91,8 +91,8 @@ export interface QueryExecution {
 	/** Why the last run failed, shown above the results (#96) */
 	executeError: string | undefined;
 	/**
-	 * What Dataverse would reject, when that kept the last run from being sent (#462). Gone as soon as
-	 * the query changes: the tree and Advisories follow the query as it is now.
+	 * What Dataverse would reject, when that kept the last run from being sent (#462). Only while the
+	 * query is the one it was about: the tree and Advisories follow the query as it is now.
 	 */
 	runProblems: RuleFinding[] | undefined;
 
@@ -204,11 +204,11 @@ export function useQueryExecution({
 		pageRunRef.current++;
 
 		// What Dataverse is known to reject isn't sent: Results says what to fix (#462, owner decision).
-		// Every run comes through here: Run, Ctrl+Enter, a sort and a column filter.
+		// Every run comes through here: Run, Ctrl+Enter, a column filter, after a record action.
 		const problems = query ? executionProblems(query) : [];
 		const blocked = query && problems.length > 0 ? { query, problems } : null;
 
-		setBlockedRun(blocked);
+		setBlockedRun(null);
 		setIsExecuting(!blocked);
 		setIsLoadingMore(false);
 		setPagingWaitSeconds(undefined);
@@ -216,7 +216,12 @@ export function useQueryExecution({
 		setPaging(null);
 		setPagingNotice(null);
 		setExecuteError(undefined);
-		if (blocked) return;
+		if (blocked) {
+			// Once the bar from a run before has gone, so each run's reason is announced, also the same
+			await new Promise((resolve) => setTimeout(resolve));
+			if (run === resultRunRef.current) setBlockedRun(blocked);
+			return;
+		}
 
 		resultEntityIdRef.current = query?.entity.id;
 

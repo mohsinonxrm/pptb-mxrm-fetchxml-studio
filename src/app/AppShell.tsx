@@ -968,7 +968,11 @@ function AppContent({
 								primaryIdAttribute={entityMetadata?.PrimaryIdAttribute}
 								connectionKey={connectionKey}
 								selectedNodeId={builder.selectedNodeId}
-								onSelectNode={builder.revealNode}
+								onSelectNode={(nodeId) => {
+									builder.revealNode(nodeId);
+									// Collapsed, or with Properties in the peek: the tree isn't on screen
+									if (layout.pane !== "docked") layout.openPeek("tree");
+								}}
 								onAddOrder={builder.addOrder}
 								columnConfig={builder.columnConfig}
 								onColumnResize={builder.updateColumnWidth}

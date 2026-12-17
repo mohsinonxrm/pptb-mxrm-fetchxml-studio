@@ -713,15 +713,7 @@ function parseAllAttributes(_element: Element, _issues: ParseIssue[]): AllAttrib
 function parseAttribute(attrElement: Element, issues: ParseIssue[]): AttributeNode {
 	const name = attrElement.getAttribute("name") || "";
 
-	if (!name) {
-		issues.push({
-			message: "Attribute element missing 'name' (Dataverse rejects it).",
-			element: "attribute",
-			severity: "error",
-			kind: "invalid",
-		});
-	}
-
+	// Without a name: validateQueryRules says so, for the tree too (#462)
 	const extraAttributes = collectElementAttributes(attrElement, "attribute", issues);
 
 	const attr: AttributeNode = {
@@ -961,14 +953,7 @@ function parseCondition(condElement: Element, issues: ParseIssue[]): ConditionNo
 	const operatorAttr = condElement.getAttribute("operator");
 	const operator = operatorAttr || "eq";
 
-	if (!attribute) {
-		issues.push({
-			message: "Condition element missing 'attribute' (Dataverse rejects it).",
-			element: "condition",
-			severity: "error",
-			kind: "invalid",
-		});
-	}
+	// Without an attribute: validateQueryRules says so, for the tree too (#462)
 	if (!operatorAttr) {
 		issues.push({
 			message:
@@ -1073,15 +1058,7 @@ function parseLinkEntity(linkElement: Element, issues: ParseIssue[]): LinkEntity
 	const from = linkElement.getAttribute("from") || "";
 	const to = linkElement.getAttribute("to") || "";
 
-	if (!name) {
-		issues.push({
-			message: "Link-entity element missing 'name' (Dataverse rejects it).",
-			element: "link-entity",
-			severity: "error",
-			kind: "invalid",
-		});
-	}
-
+	// Without a name: validateQueryRules says so, for the tree too (#462)
 	// Live-validated: from="" and to="" together return HTTP 200 with zero rows — silently wrong.
 	const hasFrom = linkElement.hasAttribute("from");
 	const hasTo = linkElement.hasAttribute("to");

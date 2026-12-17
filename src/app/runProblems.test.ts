@@ -153,6 +153,50 @@ describe("Run and what Dataverse would reject (#462)", () => {
 	);
 
 	it(
+		"each stopped run is announced, also the same reason again and from another tab",
+		async () => {
+			const app = await launch(query(OK + NO_ATTRIBUTE));
+			const said = vi.fn();
+			const region = document.querySelector('[data-fxs-announcer="assertive"]')!;
+			new MutationObserver(() => {
+				if (region.textContent?.includes("Choose an attribute")) said();
+			}).observe(region, { childList: true, subtree: true, characterData: true });
+			for (const [n, from] of [
+				[1, "Results"],
+				[2, "Results"],
+				[3, "FetchXML"],
+			] as const) {
+				await click(tab(from));
+				await click(button("Run", document));
+				await app.waitFor(() => said.mock.calls.length === n);
+				expect(bar()).toBeTruthy();
+				await settle(400);
+			}
+			expect(said).toHaveBeenCalledTimes(3);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"its links work from the keyboard, with the builder pane collapsed",
+		async () => {
+			const app = await launch(query(NO_ATTRIBUTE + NO_OPERATOR));
+			await click(document.querySelector('button[aria-label="Collapse the builder pane"]'));
+			await click(button("Run", document));
+			await app.waitFor(() => !!bar());
+			await act(async () => link("Show it in the tree")?.focus());
+			await click(link("Show it in the tree"));
+			// The tree opens over the output, with the row selected
+			await app.waitFor(() => !!document.querySelector('aside[aria-label="Query tree"]'));
+			await app.waitFor(() => !!selectedRow()?.startsWith("(no attribute)"));
+			await act(async () => link("1 more problem")?.focus());
+			await click(link("1 more problem"));
+			await app.waitFor(() => document.activeElement === tab("Advisories"));
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
 		"a warning doesn't stop it: Dataverse might accept the query",
 		async () => {
 			// A link-entity without from and to works for system many-to-many relationships

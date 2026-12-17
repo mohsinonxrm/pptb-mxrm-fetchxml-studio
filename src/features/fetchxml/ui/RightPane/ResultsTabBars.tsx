@@ -103,9 +103,11 @@ export function ResultsTabBars({
 					<Link as="button" onClick={() => onSelectNode?.(problem.nodeId)}>
 						Show it in the tree
 					</Link>
+					.
 					{others.length > 0 && (
 						<>
-							. There {others.length === 1 ? "is" : "are"}{" "}
+							{" "}
+							There {others.length === 1 ? "is" : "are"}{" "}
 							<Link as="button" onClick={onViewAdvisories}>
 								{more}
 							</Link>
