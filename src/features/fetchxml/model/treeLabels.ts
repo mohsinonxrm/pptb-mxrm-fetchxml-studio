@@ -16,6 +16,7 @@ import type {
 	OrderNode,
 } from "./nodes";
 import type { AttributeMetadata } from "../api/pptbClient";
+import type { TreeLabels } from "./displaySettings";
 import { NON_RETURNING_LINK_TYPES } from "./fetchxmlRules";
 import { ALL_OPERATORS } from "./operators";
 
@@ -242,26 +243,41 @@ export function readableLink(
 	displayName: string | undefined,
 	parentPrimaryId?: string,
 ): ReadableLabel {
-	const logical = linkEntityLabel(link, parentPrimaryId);
+	const caption = linkEntityLabel(link, parentPrimaryId);
 	const alias = link.alias ? ` (${link.alias})` : "";
 	const join = JOIN_WORDS[link.linkType] ?? link.linkType;
+	// With an alias the caption leaves the entity out: the label beside it has that
+	const logical = link.alias
+		? `${link.name || NO_ENTITY} (${link.alias}, ${link.linkType})`
+		: caption;
 	if (!link.name) return { label: `${NO_ENTITY}${alias} · ${join}`, logical };
-	if (!displayName) return { label: logical };
-	return { label: `${displayName}${alias} · ${join}`, caption: logical };
+	if (!displayName) return { label: caption, logical };
+	return { label: `${displayName}${alias} · ${join}`, caption, logical };
+}
+
+/** A filter as its row reads, for menus and toasts */
+export function filterName(
+	filter: Pick<FilterNode, "conjunction">,
+	labels: TreeLabels = "display",
+): string {
+	const text = readableFilter(filter);
+	return (labels === "logical" ? inLogicalNames(text) : text).label;
 }
 
 /**
  * What holds a node, in a few words (#282): "Add to Account", `Added condition to "All of these
  * (and)"`. An entity by its display name; a link-entity with its alias too, unless the alias is just
- * its logical name; a filter as its row reads.
+ * its logical name; a filter as its row reads. By logical names when the rows are (`labels`, #442).
  */
 export function containerName(
 	node: EntityNode | LinkEntityNode | FilterNode,
 	entityNameOf: (logicalName: string) => string | undefined,
+	labels: TreeLabels = "display",
 ): string {
-	if (node.type === "filter") return readableFilter(node).label;
+	const logical = labels === "logical";
+	if (node.type === "filter") return filterName(node, labels);
 	// A link-entity whose name was just cleared in Properties has none
-	const name = entityNameOf(node.name) || node.name || "link-entity";
+	const name = (!logical && entityNameOf(node.name)) || node.name || "link-entity";
 	return node.type === "link-entity" && node.alias && node.alias !== node.name
 		? `${name} (${node.alias})`
 		: name;

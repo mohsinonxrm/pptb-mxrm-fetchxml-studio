@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "../../shared/testing/ui";
 import { BuilderProvider } from "../../features/fetchxml/state/builderStore";
 import { useBuilder, type BuilderContextValue } from "../../features/fetchxml/state/builderContext";
+import type { TreeLabels } from "../../features/fetchxml/model/displaySettings";
 import { useTreeActions, type TreeActions } from "./useTreeActions";
 
 afterEach(() => cleanup());
@@ -15,14 +16,20 @@ afterEach(() => cleanup());
 let builder: BuilderContextValue;
 let actions: TreeActions;
 let loading = true;
+let labels: TreeLabels = "display";
+const titles: string[] = [];
 let redraw = () => {};
 /** The selected node's editor, with its field loading until the test says so */
 function Probe() {
 	builder = useBuilder();
 	actions = useTreeActions({
 		builder,
-		changeWithUndo: (_, change) => change(),
+		changeWithUndo: (title, change) => {
+			titles.push(title);
+			change();
+		},
 		revealProperties: () => {},
+		labels,
 	});
 	redraw = () => builder.selectNode(builder.selectedNodeId!);
 	return createElement(
@@ -69,5 +76,27 @@ describe("focus after an add", () => {
 		);
 		await loaded();
 		expect(document.activeElement).toBe(document.body);
+	});
+});
+
+describe("what the toasts call a node (#442)", () => {
+	it.each([
+		["display", "All of these (and)"],
+		["logical", "filter (and)"],
+	] as const)("with %s names, a filter is %s as in its row", async (mode, name) => {
+		labels = mode;
+		titles.length = 0;
+		await render(createElement(BuilderProvider, null, createElement(Probe)));
+		await run(() =>
+			builder.loadFetchXml(
+				"<fetch><entity name='account'><attribute name='name'/><filter/></entity></fetch>",
+			),
+		);
+		await run(() => actions.add.onAddCondition(builder.fetchQuery!.entity.filters[0].id));
+		await run(() =>
+			actions.add.onFilterOnAttribute(builder.fetchQuery!.entity.attributes[0].id),
+		);
+		expect(titles).toEqual([`Added condition to "${name}"`, `Added condition to "${name}"`]);
+		labels = "display";
 	});
 });

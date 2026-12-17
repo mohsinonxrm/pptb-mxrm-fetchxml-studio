@@ -112,6 +112,9 @@ describe("app: headings and names", () => {
 			expect(root()).toMatch(/^Account/);
 			await click(radios[1]);
 			await app.waitFor(() => !!root()?.startsWith("account"));
+			// Saved, for the next time the tool opens
+			const saved: unknown = await window.toolboxAPI.settings.getAll();
+			expect(JSON.stringify(saved)).toMatch(/treeLabels\W+logical/);
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,

@@ -753,7 +753,12 @@ export function TreeView({
 	}));
 
 	const menuOf = (node: TreeRowNode) =>
-		treeMenuFor(fetchQuery, node, entityDisplayNameOf, sortIssueOf);
+		treeMenuFor(
+			fetchQuery,
+			node,
+			labels === "logical" ? undefined : entityDisplayNameOf,
+			sortIssueOf,
+		);
 
 	/** Opens the row's context menu at a point (right-click, Shift+F10 or the context-menu key) */
 	const openContextMenu = (
@@ -1032,7 +1037,11 @@ export function TreeView({
 		// "Status equals Active" (#283): the entityname's link-entity when there is one
 		const entityName = entities.get(condition.id)?.name ?? containerName;
 		const meta = metaOf(entityName, condition.attribute);
-		const optionSet = optionSets.get(optionSetKey(entityName, condition.attribute));
+		// Not what was loaded for display names before: the caption would depend on it (#442)
+		const optionSet =
+			labels === "logical"
+				? undefined
+				: optionSets.get(optionSetKey(entityName, condition.attribute));
 		const label = readableCondition(condition, {
 			attribute: meta && {
 				...meta,

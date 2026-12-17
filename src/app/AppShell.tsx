@@ -519,6 +519,7 @@ function AppContent({
 	const treeActions = useTreeActions({
 		builder,
 		changeWithUndo,
+		labels: displaySettings.treeLabels,
 		revealProperties: () => {
 			if (layout.propertiesHost === "drawer") layout.setInspectorOpen(true);
 			else if (layout.pane === "peek") layout.openPeek("props");
@@ -649,6 +650,7 @@ function AppContent({
 									? findNodeById(builder.fetchQuery, builder.selectedNodeId)
 									: null,
 								fetchQuery: builder.fetchQuery,
+								labels: displaySettings.treeLabels,
 								actions: {
 									...treeActions.add,
 									onSelectAttributes: (entity) =>

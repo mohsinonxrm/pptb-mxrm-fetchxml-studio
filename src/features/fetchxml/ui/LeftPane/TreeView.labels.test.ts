@@ -390,7 +390,7 @@ describe("Tree labels: logical names (#442)", () => {
 			["statecode eq = 0", "Status equals 0"],
 			["revenue gt = 1000000", "Annual Revenue is greater than 1,000,000"],
 			[`primarycontactid eq = ${GUID}`, "Primary Contact equals 3f2b1c9a…"],
-			["pc (outer)", "Contact (pc) · outer join"],
+			["contact (pc, outer)", "Contact (pc) · outer join"],
 			["emailaddress1", "Email"],
 		];
 		expect(rows().map((r) => [label(r), r.getAttribute("aria-description")])).toEqual(expected);
@@ -401,6 +401,36 @@ describe("Tree labels: logical names (#442)", () => {
 		await show(parse(QUERY), METADATA, "logical");
 		expect(rows().map((r) => [label(r), caption(r)])).toEqual(
 			expected.map(([logical]) => [logical, undefined]),
+		);
+	});
+
+	it("switches a tree that's showing, both ways, whatever was loaded before", async () => {
+		treeWidth = 1280;
+		const condition = () => {
+			const r = rows()[5];
+			return [label(r), r.getAttribute("aria-description")];
+		};
+		await show(parse(QUERY));
+		expect(condition()).toEqual(["Status equals Active", "statecode eq = 0"]);
+		await show(parse(QUERY), METADATA, "logical");
+		// Not "Active", though its label was loaded for the display names: the same as on a fresh start
+		expect(condition()).toEqual(["statecode eq = 0", "Status equals 0"]);
+		await show(parse(QUERY));
+		expect(condition()).toEqual(["Status equals Active", "statecode eq = 0"]);
+	});
+
+	it("names a container in its menu as its row does", async () => {
+		await show(parse(QUERY), METADATA, "logical");
+		await act(async () => {
+			row("account")!
+				.querySelector(".fui-TreeItemLayout")!
+				.dispatchEvent(
+					new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5 }),
+				);
+		});
+		await flush();
+		expect(document.querySelector('[role="menu"]')?.textContent ?? "").toContain(
+			"Add to account",
 		);
 	});
 

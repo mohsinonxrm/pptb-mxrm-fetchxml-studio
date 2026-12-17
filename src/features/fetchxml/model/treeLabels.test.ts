@@ -85,7 +85,8 @@ describe("showsNoAttributesHint (#24)", () => {
 
 	it("doesn't show before its entity is chosen (#455)", () => {
 		expect(showsNoAttributesHint(link({ name: "" }))).toBe(false);
-		expect(readableLink(link({ name: "" }), undefined)).toMatchObject({
+		expect(readableLink(link({ name: "", from: "", to: "" }), undefined)).toEqual({
+			logical: "(no entity) (outer)",
 			label: "(no entity) · outer join",
 		});
 	});
@@ -494,21 +495,22 @@ describe("readableCondition (#283)", () => {
 
 describe("readableOrder (#283)", () => {
 	it("reads the direction as words, with the logical name as caption", () => {
-		expect(readableOrder({ attribute: "name" }, meta("String"))).toMatchObject({
+		expect(readableOrder({ attribute: "name" }, meta("String"))).toEqual({
 			label: "Sort: Account Name ascending",
 			caption: "name",
+			logical: "order name ascending",
 		});
-		expect(
-			readableOrder({ attribute: "revenue", descending: true }, meta("Money")),
-		).toMatchObject({
+		expect(readableOrder({ attribute: "revenue", descending: true }, meta("Money"))).toEqual({
 			label: "Sort: Annual Revenue descending",
 			caption: "revenue",
+			logical: "order revenue descending",
 		});
 	});
 
 	it("reads an aggregate alias sort by its alias", () => {
-		expect(readableOrder({ alias: "total", descending: true })).toMatchObject({
+		expect(readableOrder({ alias: "total", descending: true })).toEqual({
 			label: "Sort: total descending",
+			logical: "order total descending",
 		});
 	});
 
@@ -518,22 +520,29 @@ describe("readableOrder (#283)", () => {
 				{ attribute: "fullname", entityname: "pc" },
 				{ DisplayName: text("Full Name") },
 			),
-		).toMatchObject({ label: "Sort: pc.Full Name ascending", caption: "pc.fullname" });
-		expect(readableOrder({ attribute: "name" })).toMatchObject({
+		).toEqual({
+			label: "Sort: pc.Full Name ascending",
+			caption: "pc.fullname",
+			logical: "order pc.fullname ascending",
+		});
+		expect(readableOrder({ attribute: "name" })).toEqual({
 			label: "Sort: name ascending",
+			logical: "order name ascending",
 		});
 	});
 });
 
 describe("readableFilter (#283)", () => {
 	it("reads the conjunction as words, with 'filter' as caption", () => {
-		expect(readableFilter({ conjunction: "and" })).toMatchObject({
+		expect(readableFilter({ conjunction: "and" })).toEqual({
 			label: "All of these (and)",
 			caption: "filter",
+			logical: "filter (and)",
 		});
-		expect(readableFilter({ conjunction: "or" })).toMatchObject({
+		expect(readableFilter({ conjunction: "or" })).toEqual({
 			label: "Any of these (or)",
 			caption: "filter",
+			logical: "filter (or)",
 		});
 	});
 });
@@ -543,6 +552,7 @@ describe("readableLink (#283)", () => {
 		expect(readableLink(link({ alias: "pc" }), "Contact", "accountid")).toEqual({
 			label: "Contact (pc) · outer join",
 			caption: "pc (outer)",
+			logical: "contact (pc, outer)",
 		});
 		expect(
 			readableLink(
@@ -553,6 +563,7 @@ describe("readableLink (#283)", () => {
 		).toEqual({
 			label: "Contact · inner join",
 			caption: "contact via primarycontactid (inner)",
+			logical: "contact via primarycontactid (inner)",
 		});
 	});
 
@@ -563,31 +574,36 @@ describe("readableLink (#283)", () => {
 	});
 
 	it("keeps linkEntityLabel, without a caption, while metadata loads", () => {
-		expect(readableLink(link({ alias: "pc" }), undefined)).toEqual({ label: "pc (outer)" });
+		expect(readableLink(link({ alias: "pc" }), undefined)).toEqual({
+			label: "pc (outer)",
+			logical: "contact (pc, outer)",
+		});
 	});
 });
 
 describe("readableAttribute and readableEntity (#283)", () => {
 	it("reads the display name, with the logical name as caption", () => {
-		expect(readableAttribute({ name: "name" }, meta("String"))).toMatchObject({
+		expect(readableAttribute({ name: "name" }, meta("String"))).toEqual({
 			label: "Account Name",
 			caption: "name",
+			logical: "name",
 		});
-		expect(readableAttribute({ name: "name", alias: "n" }, meta("String"))).toMatchObject({
+		expect(readableAttribute({ name: "name", alias: "n" }, meta("String"))).toEqual({
 			label: "Account Name (as n)",
 			caption: "name",
+			logical: "name (as n)",
 		});
-		expect(readableEntity("account", "Account")).toMatchObject({
+		expect(readableEntity("account", "Account")).toEqual({
 			label: "Account",
 			caption: "account",
 		});
 	});
 
 	it("keeps the logical name, without a caption, while metadata loads", () => {
-		expect(readableAttribute({ name: "name", alias: "n" })).toMatchObject({
+		expect(readableAttribute({ name: "name", alias: "n" })).toEqual({
 			label: "name (as n)",
 		});
-		expect(readableEntity("account")).toMatchObject({ label: "account" });
+		expect(readableEntity("account")).toEqual({ label: "account" });
 	});
 });
 
@@ -712,8 +728,12 @@ describe("inLogicalNames (#442)", () => {
 			"Account Name (as n)",
 		]);
 		expect(swapped(readableLink(link({ alias: "pc" }), "Contact"))).toEqual([
-			"pc (outer)",
+			"contact (pc, outer)",
 			"Contact (pc) · outer join",
+		]);
+		expect(swapped(readableLink(link({ alias: "pc" }), undefined))).toEqual([
+			"contact (pc, outer)",
+			"pc (outer)",
 		]);
 	});
 
@@ -760,5 +780,29 @@ describe("inLogicalNames (#442)", () => {
 			"(no entity) (outer)",
 			"(no entity) · outer join",
 		]);
+		expect(swapped(readableLink(link({ name: "", alias: "pc" }), undefined))).toEqual([
+			"(no entity) (pc, outer)",
+			"(no entity) (pc) · outer join",
+		]);
+	});
+
+	it("names what holds a node the same way", () => {
+		const names = (labels: "display" | "logical") => [
+			containerName({ ...link({ alias: "pc" }) }, () => "Contact", labels),
+			containerName(
+				{
+					id: "f",
+					type: "filter",
+					conjunction: "or",
+					conditions: [],
+					subfilters: [],
+					links: [],
+				},
+				() => undefined,
+				labels,
+			),
+		];
+		expect(names("display")).toEqual(["Contact (pc)", "Any of these (or)"]);
+		expect(names("logical")).toEqual(["contact (pc)", "filter (or)"]);
 	});
 });
