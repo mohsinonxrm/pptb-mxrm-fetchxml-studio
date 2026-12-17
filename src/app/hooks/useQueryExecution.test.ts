@@ -780,6 +780,66 @@ describe("useQueryExecution: the execute error (#96)", () => {
 	});
 });
 
+describe("useQueryExecution: a query Dataverse would reject isn't sent (#462)", () => {
+	/** The account query with a condition that has no attribute yet */
+	const incomplete = () => {
+		const query = tree();
+		query.entity.filters = [
+			{
+				id: "fi",
+				type: "filter",
+				conjunction: "and",
+				conditions: [{ id: "c", type: "condition", attribute: "", operator: "null" }],
+				subfilters: [],
+				links: [],
+			},
+		];
+		return query;
+	};
+	const problems = () => latest.runProblems?.map((p) => p.nodeId);
+
+	it("also from handleExecuteRef (a column filter, a record action), or as a loaded view", async () => {
+		await show({ fetchQuery: incomplete() });
+		await run(() => latest.handleExecuteRef.current());
+		expect(problems()).toEqual(["c"]);
+		await show({ loadedView: loadedSystemView, fetchXml: accountXml(2) });
+		await run(() => latest.execute());
+		expect(problems()).toEqual(["c"]);
+		expect(dataverse.calls.filter((c) => c.startsWith("queryData accounts?"))).toEqual([]);
+		expect(latest.isExecuting).toBe(false);
+		expect(latest.executeError).toBeUndefined();
+	});
+
+	it("stops what an earlier run was still loading", async () => {
+		const { gate, beforePage } = holdPage(2);
+		connect({ beforePage });
+		await show({ fetchXml: accountXml(2), retrieveAllRecords: true });
+		await start(() => latest.execute());
+		await waitFor(() => latest.isRetrieveAllInProgress);
+		await show({ fetchQuery: { ...incomplete() } });
+		await run(() => latest.execute());
+		expect(problems()).toEqual(["c"]);
+		await run(() => gate.resolve());
+		expect(latest.queryResult).toBeNull();
+		expect(latest.isRetrieveAllInProgress).toBe(false);
+		expect(latest.isLoadingMore).toBe(false);
+		expect(closeHolds.released).toBe(closeHolds.prevented);
+	});
+
+	it("the reason goes with the query it was about, or when dismissed", async () => {
+		const query = incomplete();
+		await show({ fetchQuery: query });
+		await run(() => latest.execute());
+		await show({ fetchQuery: tree() });
+		expect(problems()).toBeUndefined();
+		// Undo brings the query back, and with it why it didn't run
+		await show({ fetchQuery: query });
+		expect(problems()).toEqual(["c"]);
+		await run(() => latest.dismissExecuteError());
+		expect(problems()).toBeUndefined();
+	});
+});
+
 describe("useQueryExecution: clearing the results (#60, #102)", () => {
 	it("clears the results, paging and the notice when the entity changes", async () => {
 		cleanup();

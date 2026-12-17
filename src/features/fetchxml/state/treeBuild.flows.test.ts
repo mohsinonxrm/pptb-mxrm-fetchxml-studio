@@ -688,7 +688,7 @@ describe("4. round trip of builder-produced shapes", () => {
 		expect(asksForAttribute()).toEqual([condition, second]);
 		expect(
 			getExecutionErrors(parseFetchXml(xml)).filter((e) =>
-				/missing 'attribute'/.test(e.message),
+				/^Choose an attribute: a condition/.test(e.message),
 			),
 		).toHaveLength(2);
 		for (const format of [

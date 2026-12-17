@@ -46,6 +46,7 @@ import {
 	countQuickFindPlaceholders,
 	isUnmodifiedView,
 } from "../../features/fetchxml/model/savedViews";
+import { executionProblems, type RuleFinding } from "../../features/fetchxml/model/fetchxmlRules";
 import type { FetchNode } from "../../features/fetchxml/model/nodes";
 import type { LoadedViewState } from "../../features/fetchxml/state/builderStore";
 import type { QueryResult } from "../../features/fetchxml/ui/RightPane/ResultsGrid";
@@ -89,6 +90,11 @@ export interface QueryExecution {
 	pagingWaitSeconds: number | undefined;
 	/** Why the last run failed, shown above the results (#96) */
 	executeError: string | undefined;
+	/**
+	 * What Dataverse would reject, when that kept the last run from being sent (#462). Only while the
+	 * query is the one it was about: the tree and Advisories follow the query as it is now.
+	 */
+	runProblems: RuleFinding[] | undefined;
 
 	/** Runs the tree's query, or the synced editor query (#102), and Retrieve all when it's on */
 	execute: (synced?: SyncedQuery) => Promise<void>;
@@ -146,6 +152,12 @@ export function useQueryExecution({
 	// Execution error (e.g. Dataverse API error surfaced to user)
 	const [executeError, setExecuteError] = useState<string | undefined>();
 
+	// The query a run wasn't sent for, and why (#462)
+	const [blockedRun, setBlockedRun] = useState<{
+		query: FetchNode;
+		problems: RuleFinding[];
+	} | null>(null);
+
 	// Entity node of the tree the current results were produced for (see the clearing effect below)
 	const resultEntityIdRef = useRef<string | undefined>(undefined);
 
@@ -191,13 +203,25 @@ export function useQueryExecution({
 		const run = ++resultRunRef.current;
 		pageRunRef.current++;
 
-		setIsExecuting(true);
+		// What Dataverse is known to reject isn't sent: Results says what to fix (#462, owner decision).
+		// Every run comes through here: Run, Ctrl+Enter, a column filter, after a record action.
+		const problems = query ? executionProblems(query) : [];
+		const blocked = query && problems.length > 0 ? { query, problems } : null;
+
+		setBlockedRun(null);
+		setIsExecuting(!blocked);
 		setIsLoadingMore(false);
 		setPagingWaitSeconds(undefined);
 		setQueryResult(null);
 		setPaging(null);
 		setPagingNotice(null);
 		setExecuteError(undefined);
+		if (blocked) {
+			// Once the bar from a run before has gone, so each run's reason is announced, also the same
+			await new Promise((resolve) => setTimeout(resolve));
+			if (run === resultRunRef.current) setBlockedRun(blocked);
+			return;
+		}
 
 		resultEntityIdRef.current = query?.entity.id;
 
@@ -549,6 +573,7 @@ export function useQueryExecution({
 		pagingNotice,
 		pagingWaitSeconds,
 		executeError,
+		runProblems: blockedRun?.query === fetchQuery ? blockedRun?.problems : undefined,
 		execute: handleExecute,
 		handleExecuteRef,
 		loadMore: handleLoadMore,
@@ -558,6 +583,7 @@ export function useQueryExecution({
 			// A run that failed found nothing out: what's left isn't "no records" (#464)
 			if (executeError) setQueryResult(null);
 			setExecuteError(undefined);
+			setBlockedRun(null);
 		},
 		dismissPagingNotice: () => setPagingNotice(null),
 	};
