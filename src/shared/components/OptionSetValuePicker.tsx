@@ -8,6 +8,7 @@ import { useState, useEffect } from "react";
 import { Combobox, useComboboxFilter, useId } from "@fluentui/react-components";
 import { loadAttributeWithOptionSet } from "../../features/fetchxml/api/dataverseMetadata";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
+import { PICKER_FILTER, matchPickerOptions, usePickerText } from "./usePickerText";
 
 interface OptionSetOption {
 	value: number;
@@ -36,7 +37,6 @@ export function OptionSetValuePicker({
 	const [options, setOptions] = useState<OptionSetOption[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [query, setQuery] = useState<string>("");
 
 	// Load option set values when entity/attribute changes
 	useEffect(() => {
@@ -77,70 +77,38 @@ export function OptionSetValuePicker({
 			});
 	}, [entityLogicalName, attributeLogicalName]);
 
-	// Sync query with value when value changes or options load
-	useEffect(() => {
-		if (value !== undefined && value !== null && value !== "") {
-			const numValue = typeof value === "string" ? parseInt(value, 10) : value;
-			const opt = options.find((o) => o.value === numValue);
-			if (opt) {
-				setQuery(opt.displayText);
-			} else {
-				setQuery(String(value));
-			}
-		} else {
-			setQuery("");
-		}
-	}, [value, options]);
-
-	// Convert options to combobox format and filter by both label and value
-	const comboboxOptions = options
-		.filter((opt) => {
-			if (!query) return true;
-			const searchLower = query.toLowerCase();
-			return (
-				opt.label.toLowerCase().includes(searchLower) ||
-				String(opt.value).includes(searchLower)
-			);
-		})
-		.map((opt) => ({
-			children: opt.displayText,
-			value: String(opt.value), // Combobox uses string values
-		}));
-
-	// Apply Fluent UI's visual filtering only (we've already filtered the data)
-	const filteredChildren = useComboboxFilter(query, comboboxOptions, {
-		noOptionsMessage: loading ? "Loading options…" : error || "No options found",
-		filter: () => true, // Always return true since we pre-filtered
+	// The value as the field shows it, and as the list marks it
+	const hasValue = value !== undefined && value !== null && value !== "";
+	const picked = hasValue ? parseInt(String(value), 10) : undefined;
+	const shown = hasValue
+		? (options.find((o) => o.value === picked)?.displayText ?? String(value))
+		: "";
+	const { search, pickerProps } = usePickerText({
+		shown,
+		onPick: (optionValue) => onChange(Number(optionValue)),
+		onClear: () => onChange(undefined),
 	});
 
-	const handleChange: React.ChangeEventHandler<HTMLInputElement> = (ev) => {
-		setQuery(ev.target.value);
-	};
-
-	const handleOptionSelect: NonNullable<
-		React.ComponentProps<typeof Combobox>["onOptionSelect"]
-	> = (_ev, data) => {
-		if (!data.optionValue) {
-			// Clear button clicked
-			setQuery("");
-			onChange(undefined);
-			return;
-		}
-
-		const selectedOption = options.find((opt) => String(opt.value) === data.optionValue);
-		if (selectedOption) {
-			setQuery(selectedOption.displayText);
-			onChange(selectedOption.value);
-		}
-	};
+	// Searched by label and by value, as the list shows them
+	const comboboxOptions = options.map((opt) => ({
+		children: opt.displayText,
+		value: String(opt.value), // Combobox uses string values
+	}));
+	const filteredChildren = useComboboxFilter(
+		search,
+		matchPickerOptions(comboboxOptions, search),
+		{
+			...PICKER_FILTER,
+			noOptionsMessage: loading ? "Loading options…" : error || "No options found",
+		},
+	);
 
 	return (
 		<Combobox
 			aria-labelledby={comboId}
 			placeholder={placeholder}
-			value={query}
-			onChange={handleChange}
-			onOptionSelect={handleOptionSelect}
+			{...pickerProps}
+			selectedOptions={hasValue ? [String(picked)] : []}
 			disabled={disabled || loading}
 			clearable
 		>
