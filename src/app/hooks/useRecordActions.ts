@@ -484,9 +484,16 @@ export function useRecordActions({
 	// "Delete all" (no selection) deletes what the query on screen matches (#174): the results must
 	// come from a successful run of a query that matches the same records as the tree. Editing a
 	// filter in the left pane doesn't re-run the query, so the old rows would still be on screen.
+	const foundRecords =
+		!!queryResult && (queryResult.rows.length > 0 || !!queryResult.moreRecords);
 	const deleteAllDisabledReason = useMemo(
-		() => deleteAllUnavailableReason(executeError ? null : queryResult?.query, fetchQuery),
-		[executeError, queryResult?.query, fetchQuery],
+		() =>
+			deleteAllUnavailableReason(
+				executeError ? null : queryResult?.query,
+				fetchQuery,
+				foundRecords,
+			),
+		[executeError, queryResult?.query, fetchQuery, foundRecords],
 	);
 
 	/**

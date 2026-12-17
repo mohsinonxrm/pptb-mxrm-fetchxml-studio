@@ -324,7 +324,11 @@ describe("Order by this attribute", () => {
 		expect(order(link(' alias="c"'))).toEqual({ ...sort, entityname: "c" });
 		expect(order(link(""))).toEqual({ ...sort, entityname: "contact" });
 		expect(order(link("") + link(""))).toEqual({
-			reason: "Give this link-entity an alias first: a sort has to name it",
+			reason: "Give this link-entity an alias to sort by its columns",
+		});
+		// It has an alias, but that names the root entity
+		expect(order(link(' alias="account"'))).toEqual({
+			reason: "This link-entity's alias is the root entity's name. Change the alias to sort by its columns",
 		});
 	});
 

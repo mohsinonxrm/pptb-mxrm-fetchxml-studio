@@ -247,6 +247,10 @@ export type SortSpec = Pick<OrderNode, "attribute" | "alias" | "entityname">;
 /** Why a header sort is off for a self-join link-entity's column (#401, owner decision 2026-12-14) */
 export const SELF_JOIN_SORT_REASON = "Give this link-entity an alias to sort by its columns";
 
+/** Why its alias doesn't help: entityname with the root entity's name means the root entity (#470) */
+export const ROOT_NAME_ALIAS_SORT_REASON =
+	"This link-entity's alias is the root entity's name. Change the alias to sort by its columns";
+
 /**
  * Why a column can't be sorted from its header, whatever its type: it belongs to an unaliased
  * link-entity with the root entity's name (a self-join, such as account to account through
@@ -310,7 +314,11 @@ export function planSortByColumn(
 			: resolveEntityname(fetch, links, key, true) === link;
 	const ownKey = link.alias ?? link.name;
 	const target = names(ownKey) ? ownKey : undefined;
-	return target ? { spec: { ...spec, entityname: target } } : { spec, insideLink: link };
+	if (target) return { spec: { ...spec, entityname: target } };
+	// It can't hold the sort itself (0x80041121, #470), so the root entity's has to name it
+	if (link.linkType === "matchfirstrowusingcrossapply")
+		return { reason: link.alias ? ROOT_NAME_ALIAS_SORT_REASON : SELF_JOIN_SORT_REASON };
+	return { spec, insideLink: link };
 }
 
 /** The joined link-entities, at any depth; not those inside filters, which no entityname can name */

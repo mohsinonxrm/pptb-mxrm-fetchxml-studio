@@ -29,6 +29,17 @@ describe("Delete all uses the query on screen (#174)", () => {
 		expect(deleteAllUnavailableReason(null, q(RAN))).toMatch(/^Run the query first/);
 	});
 
+	it("is blocked when the query found nothing, and says so (#464)", () => {
+		expect(deleteAllUnavailableReason(q(RAN), q(RAN), false)).toBe(
+			"The query found no records, so there's nothing to delete.",
+		);
+		// An edited query is the first thing to say: what it finds isn't known
+		const edited = RAN.replace('value="1"', 'value="0"');
+		expect(deleteAllUnavailableReason(q(RAN), q(edited), false)).toMatch(
+			/^The query has changed/,
+		);
+	});
+
 	describe("left-pane edits that change which records match: blocked until re-run", () => {
 		it.each([
 			["a condition's value", RAN.replace('value="1"', 'value="0"')],
