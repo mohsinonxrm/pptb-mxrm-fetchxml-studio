@@ -333,6 +333,8 @@ describe("UI: the Add menus of link-entities inside filters", { timeout: 30_000 
 			"Condition",
 			"Sub-filter",
 			"Link-entity (any/not any/all)",
+			"Duplicate",
+			"Copy FetchXML for this node",
 			"Delete",
 		]);
 		await click(filterMenu.get("Link-entity (any/not any/all)"));

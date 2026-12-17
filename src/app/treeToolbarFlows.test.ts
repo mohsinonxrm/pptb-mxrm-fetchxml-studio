@@ -159,7 +159,7 @@ describe("the tree toolbar (#283)", () => {
 		"Add lists what can be added from the selected row's menu, and adds to it",
 		async () => {
 			const app = await launch();
-			// The root is selected after the launch; a click on a branch row also opens or closes it
+			// The root is selected after the launch
 			expect(rootRow()?.getAttribute("aria-selected")).toBe("true");
 			for (const row of [rootRow, () => rowOf("filter")]) {
 				if (row() !== rootRow()) await select(row());
@@ -177,7 +177,12 @@ describe("the tree toolbar (#283)", () => {
 				expect(
 					menuShape()
 						.slice(fromToolbar.length)
-						.filter((i) => !/^(Change entity…|Delete)/.test(i)),
+						.filter(
+							(i) =>
+								!/^(Change entity…|Duplicate|Copy FetchXML for this node|Delete)/.test(
+									i,
+								),
+						),
 				).toEqual([]);
 				await closeMenus();
 				await app.waitFor(() => menus().length === 0);
