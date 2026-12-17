@@ -14,6 +14,7 @@ import type {
 	ColumnDetails,
 } from "../api/pptbClient";
 import { debugLog } from "../../../shared/utils/debug";
+import { getOrderMetadataIssue, toAttributeTypeInfo } from "../model/attributeCapabilities";
 
 interface CachedEntityData {
 	metadata?: EntityMetadata;
@@ -530,3 +531,11 @@ export const metadataCache = new MetadataCache();
 /** An entity's display name, once its metadata has loaded, however long ago (#280, #449) */
 export const entityDisplayNameOf = (logicalName: string): string | undefined =>
 	metadataCache.knownEntity(logicalName)?.DisplayName?.UserLocalizedLabel?.Label || undefined;
+
+/** Why Dataverse can't sort by an attribute, once its type has loaded (#282) */
+export const sortIssueOf = (entityName: string, attributeName: string): string | undefined => {
+	const attribute = metadataCache
+		.knownEntityAttributes(entityName)
+		?.find((a) => a.LogicalName === attributeName);
+	return getOrderMetadataIssue(attribute && toAttributeTypeInfo(attribute));
+};

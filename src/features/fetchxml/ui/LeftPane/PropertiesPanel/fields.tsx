@@ -70,7 +70,8 @@ const infoLabel = (label: Content, info?: Content) =>
 
 /**
  * Field with an InfoLabel (Fluent "Field › Info button" pattern). `firstField` marks the field an
- * add from the tree's menu puts focus in (#282, focusFirstField.ts), when it isn't simply the first one.
+ * add from the tree's menu puts focus in (#282, focusFirstField.ts), when it isn't simply the first one;
+ * `valueField` marks a condition's value, where Filter on this attribute puts it.
  */
 export function InfoField({
 	label,
@@ -79,6 +80,7 @@ export function InfoField({
 	required,
 	validation,
 	firstField,
+	valueField,
 	children,
 }: {
 	label: Content;
@@ -87,6 +89,7 @@ export function InfoField({
 	required?: boolean;
 	validation?: Validation;
 	firstField?: boolean;
+	valueField?: boolean;
 	children: ReactElement;
 }) {
 	return (
@@ -97,6 +100,7 @@ export function InfoField({
 			validationState={validation?.state}
 			validationMessage={validation?.message}
 			{...(firstField && { "data-first-field": "" })}
+			{...(valueField && { "data-value-field": "" })}
 		>
 			{children}
 		</Field>

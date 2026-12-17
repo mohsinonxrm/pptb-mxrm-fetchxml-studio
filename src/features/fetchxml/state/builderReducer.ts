@@ -32,6 +32,7 @@ import {
 	removeColumnFilter,
 	type NewCondition,
 } from "../model/columnFilters";
+import { duplicateNode, filterOnAttribute } from "../model/treeCommands";
 
 // Temporary ID generator
 let idCounter = 0;
@@ -130,7 +131,11 @@ export type BuilderAction =
 	| { type: "ADD_ATTRIBUTE_BY_NAME"; parentId: NodeId; attributeName: string }
 	| { type: "UPDATE_ATTRIBUTES"; parentId: NodeId; attributeNames: string[] }
 	| { type: "ADD_ALL_ATTRIBUTES"; parentId: NodeId }
-	| { type: "ADD_ORDER"; parentId: NodeId; attribute?: string }
+	| { type: "ADD_ORDER"; parentId: NodeId; attribute?: string; alias?: string }
+	/** A copy right after the original (#282), by duplicateNode */
+	| { type: "DUPLICATE_NODE"; nodeId: NodeId }
+	/** A condition on the attribute in its entity's filter (#282), by filterOnAttribute */
+	| { type: "FILTER_ON_ATTRIBUTE"; attributeId: NodeId }
 	| { type: "ADD_FILTER"; parentId: NodeId }
 	| { type: "ADD_SUBFILTER"; filterId: NodeId }
 	| { type: "ADD_CONDITION"; filterId: NodeId }
@@ -811,7 +816,10 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			const newOrder: OrderNode = {
 				id: generateId(),
 				type: "order",
-				attribute: action.attribute ?? "new_attribute",
+				// An aggregate query sorts by an attribute's alias (#282)
+				...(action.alias
+					? { alias: action.alias }
+					: { attribute: action.attribute ?? "new_attribute" }),
 				descending: false,
 			};
 
@@ -829,6 +837,33 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				fetchQuery: updatedFetch,
 				selectedNodeId: newOrder.id,
 				selectedNode: newOrder,
+				loadedView: null, // Clear view info - query modified
+			};
+		}
+
+		case "DUPLICATE_NODE": {
+			const result =
+				state.fetchQuery && duplicateNode(state.fetchQuery, action.nodeId, generateId);
+			if (!result) return state;
+			return {
+				...state,
+				fetchQuery: result.fetch,
+				selectedNodeId: result.copy.id,
+				selectedNode: result.copy,
+				loadedView: null, // Clear view info - query modified
+			};
+		}
+
+		case "FILTER_ON_ATTRIBUTE": {
+			const result =
+				state.fetchQuery &&
+				filterOnAttribute(state.fetchQuery, action.attributeId, generateId);
+			if (!result) return state;
+			return {
+				...state,
+				fetchQuery: result.fetch,
+				selectedNodeId: result.condition.id,
+				selectedNode: result.condition,
 				loadedView: null, // Clear view info - query modified
 			};
 		}

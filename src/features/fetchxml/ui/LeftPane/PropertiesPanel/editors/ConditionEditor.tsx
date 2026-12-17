@@ -736,6 +736,7 @@ export function ConditionEditor({
 					) : (
 						<InfoField
 							label="Value"
+							valueField
 							validation={worst(guidValidation, valueAdvice)}
 							info={
 								<Info

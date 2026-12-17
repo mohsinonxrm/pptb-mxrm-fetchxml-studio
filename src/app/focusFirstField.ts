@@ -40,6 +40,16 @@ export function firstFieldOf(nodeId: string, doc: Document = document): FocusTar
 	);
 }
 
+/** A new condition's value, the one thing Filter on this attribute leaves to fill in (#282) */
+export function valueFieldOf(nodeId: string, doc: Document = document): FocusTarget {
+	const editor = doc.querySelector(`[data-properties-of="${CSS.escape(nodeId)}"]`);
+	if (!editor) return null;
+	const field = editor.querySelector("[data-value-field]");
+	if (field?.querySelector('[aria-busy="true"], [role="progressbar"]')) return "loading";
+	// Until the attribute's type has loaded, there's no value field yet
+	return field?.querySelector<HTMLElement>(FIELD_SELECTOR) ?? "loading";
+}
+
 /** A tree row, by its node's id */
 export const treeRowOf = (nodeId: string, doc: Document = document): HTMLElement | null =>
 	doc.querySelector<HTMLElement>(

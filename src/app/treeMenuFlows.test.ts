@@ -230,11 +230,25 @@ describe("one menu, five hosts (#282)", () => {
 				"Condition (in the existing filter)",
 				"Link-entity",
 				"Change entity…",
+				"Copy FetchXML for this node",
 				"Delete (off)",
 			],
 		],
-		["Account Name", ["[Add to Account]", "Add attribute", "Delete"]],
-		["Sort: Account Name ascending", ["[Add to Account]", "Add order", "Delete"]],
+		[
+			"Account Name",
+			[
+				"[Add to Account]",
+				"Add attribute",
+				"Filter on this attribute",
+				"Order by this attribute (off)",
+				"Copy FetchXML for this node",
+				"Delete",
+			],
+		],
+		[
+			"Sort: Account Name ascending",
+			["[Add to Account]", "Add order", "Copy FetchXML for this node", "Delete"],
+		],
 		[
 			AND,
 			[
@@ -242,10 +256,22 @@ describe("one menu, five hosts (#282)", () => {
 				"Condition",
 				"Sub-filter",
 				"Link-entity (any/not any/all)",
+				"Duplicate",
+				"Copy FetchXML for this node",
 				"Delete",
 			],
 		],
-		["Status equals Active", ["[Add to this filter]", "Add condition", "Sub-filter", "Delete"]],
+		[
+			"Status equals Active",
+			[
+				"[Add to this filter]",
+				"Add condition",
+				"Sub-filter",
+				"Duplicate",
+				"Copy FetchXML for this node",
+				"Delete",
+			],
+		],
 		[
 			CONTACT,
 			[
@@ -256,6 +282,8 @@ describe("one menu, five hosts (#282)", () => {
 				"Order by",
 				"Filter",
 				"Link-entity",
+				"Duplicate",
+				"Copy FetchXML for this node",
 				"Delete",
 			],
 		],
@@ -275,7 +303,7 @@ describe("one menu, five hosts (#282)", () => {
 				}
 				// The toolbar's Add shows the part that adds
 				await openMenu(app, "the toolbar's Add", rowOf(label));
-				const rest = all.findIndex((l) => l === "Change entity…" || l.startsWith("Delete"));
+				const rest = all.findIndex((l) => /^(Change entity|Duplicate|Copy)/.test(l));
 				expect(shape(), `the toolbar's Add on ${label}`).toEqual(all.slice(0, rest));
 				await closeMenu(app);
 			}
@@ -869,6 +897,158 @@ describe("a condition with no attribute yet (#282)", () => {
 			await settle();
 			expect(document.body.textContent).not.toContain("couldn't be shown");
 			expect(rowOf(NEW_CONDITION)).toBeTruthy();
+		},
+		FLOW_TIMEOUT,
+	);
+});
+
+describe("from what's there (#282 part 2, owner decisions of 2026-12-16)", () => {
+	/** What the host was asked to put on the clipboard */
+	const watchClipboard = () => {
+		const copyToClipboard = vi.fn(async (_text: string) => undefined);
+		const api = (window as unknown as { toolboxAPI: { utils: Record<string, unknown> } })
+			.toolboxAPI;
+		api.utils = { ...api.utils, copyToClipboard };
+		return copyToClipboard;
+	};
+	const ctrl = (row: HTMLElement | undefined, key: string, init: KeyboardEventInit = {}) =>
+		press(row, { key, ctrlKey: true, ...init });
+
+	it(
+		"Filter on this attribute: in the and filter, with the cursor in Value, as one undo step",
+		async () => {
+			const app = await launch();
+			const before = rows().length;
+			await choose(app, "More actions", rowOf("Account Name"), "Filter on this attribute");
+			await app.waitFor(() => focusedField() === "Value");
+			const added = rowOf("Account Name equals");
+			expect(added?.getAttribute("aria-selected")).toBe("true");
+			expect(added?.parentElement?.closest('[role="treeitem"]')).toBe(rowOf(AND));
+			expect(toastTitles()).toEqual(['Added condition to "Account"']);
+			expect(undoStep()).toMatch(/^Undo: Filter on attribute/);
+			await click(toastUndo());
+			await app.waitFor(() => !rowOf("Account Name equals"));
+			expect(rows().length).toBeGreaterThanOrEqual(before);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"an or filter goes with the new condition into a new and filter, and back on Undo",
+		async () => {
+			const app = await launch(
+				"<fetch count='50'><entity name='account'><attribute name='name'/><filter type='or'><condition attribute='statecode' operator='eq' value='0'/></filter></entity></fetch>",
+			);
+			const OR = "Any of these (or)";
+			expect(rowOf(AND)).toBeUndefined();
+			await choose(app, "Shift+F10", rowOf("Account Name"), "Filter on this attribute");
+			await app.waitFor(() => focusedField() === "Value");
+			expect(rowOf(OR)?.parentElement?.closest('[role="treeitem"]')).toBe(rowOf(AND));
+			await click(toolbarButton("Undo"));
+			await app.waitFor(() => !rowOf(AND));
+			expect(rowOf(OR)?.parentElement?.closest('[role="treeitem"]')).toBe(rowOf("Account"));
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"Order by this attribute adds the sort once, then says the query has it",
+		async () => {
+			const app = await launch(PLAIN);
+			await choose(app, "More actions", rowOf("Account Name"), "Order by this attribute");
+			await app.waitFor(() => !!rowOf("Sort: Account Name ascending"));
+			await app.waitFor(() => focusedField() === "Attribute");
+			expect(toastTitles()).toEqual(['Added order to "Account"']);
+			await openMenu(app, "More actions", rowOf("Account Name"));
+			expectDisabledWithReason(
+				item("Order by this attribute"),
+				"The query is already sorted by this attribute",
+			);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"Ctrl+D duplicates the focused row and goes to the copy, so it can be pressed again",
+		async () => {
+			const app = await launch();
+			await expand(rowOf(AND));
+			await app.waitFor(() => !!rowOf("Status equals Active"));
+			const copies = () => rowsOf("Status equals Active");
+			await act(async () => copies()[0].focus());
+			await ctrl(copies()[0], "d");
+			await app.waitFor(() => copies().length === 2 && active() === copies()[1]);
+			expect(copies()[1].getAttribute("aria-selected")).toBe("true");
+			expect(toastTitles()).toEqual(['Duplicated "Status equals Active"']);
+			expect(undoStep()).toMatch(/^Undo: Duplicate condition/);
+			await ctrl(active() ?? undefined, "d");
+			await app.waitFor(() => copies().length === 3);
+			// Held down, once; another modifier isn't it
+			await ctrl(copies()[0], "d", { repeat: true });
+			await ctrl(copies()[0], "D", { shiftKey: true });
+			await settle(200);
+			expect(copies()).toHaveLength(3);
+			await click(toastUndo());
+			await app.waitFor(() => copies().length === 2);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"Ctrl+D does nothing on a row without Duplicate, and says why a join needs an alias first",
+		async () => {
+			const app = await launch(
+				"<fetch count='50'><entity name='account'><attribute name='name'/><order attribute='fullname' entityname='contact'/><link-entity name='contact' from='parentcustomerid' to='accountid' link-type='outer'/></entity></fetch>",
+			);
+			const before = rows().length;
+			await ctrl(rowOf("Account Name"), "d");
+			await settle(200);
+			expect(rows()).toHaveLength(before);
+			expect(toasts()).toEqual([]);
+			const join = rows().find((r) => rowText(r).startsWith("Contact ·"));
+			await ctrl(join, "d");
+			await app.waitFor(() => toasts().length > 0);
+			expect(toasts()[0]).toContain(
+				"Give this link-entity an alias to duplicate it: a filter or a sort uses its name",
+			);
+			expect(rows()).toHaveLength(before);
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"Copy FetchXML for this node: from the menu and with Ctrl+C, unless text is selected",
+		async () => {
+			const app = await launch();
+			const clipboard = watchClipboard();
+			await choose(app, "right-click", rowOf("Account Name"), "Copy FetchXML for this node");
+			await app.waitFor(() => clipboard.mock.calls.length === 1);
+			expect(clipboard.mock.calls[0][0]).toBe('<attribute name="name" />');
+			await app.waitFor(() =>
+				toasts().some((t) => t.startsWith(`Copied the FetchXML of "Account Name"`)),
+			);
+			await ctrl(rowOf(CONTACT), "c");
+			await app.waitFor(() => clipboard.mock.calls.length === 2);
+			expect(clipboard.mock.calls[1][0]).toMatch(
+				/^<link-entity name="contact"[^]*\n {2}<attribute name="fullname" \/>\n<\/link-entity>$/,
+			);
+
+			const selection = vi
+				.spyOn(window, "getSelection")
+				.mockReturnValue({ toString: () => "some text" } as Selection);
+			const event = new KeyboardEvent("keydown", {
+				key: "c",
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			});
+			await act(async () => {
+				rowOf(CONTACT)?.dispatchEvent(event);
+			});
+			selection.mockRestore();
+			expect(event.defaultPrevented).toBe(false);
+			expect(clipboard).toHaveBeenCalledTimes(2);
+			app.expectClean();
 		},
 		FLOW_TIMEOUT,
 	);

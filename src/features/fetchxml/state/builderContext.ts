@@ -57,8 +57,15 @@ export interface BuilderContextValue extends BuilderState {
 	/** Update attributes for an entity or link-entity (bulk add/remove) */
 	updateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
 	addAllAttributes: (parentId: NodeId) => void;
-	/** Add an order to an entity or link-entity: on `attribute` when given, else a placeholder to edit */
-	addOrder: (parentId: NodeId, attribute?: string) => void;
+	/**
+	 * Add an order to an entity or link-entity: by `alias` when given (an aggregate query), else on
+	 * `attribute`, else a placeholder to edit
+	 */
+	addOrder: (parentId: NodeId, attribute?: string, alias?: string) => void;
+	/** Add a copy of a node right after it, which is selected (#282) */
+	duplicateNode: (nodeId: NodeId) => void;
+	/** Add a condition on an attribute to its entity's filter, which is selected (#282) */
+	filterOnAttribute: (attributeId: NodeId) => void;
 	/** Add a filter with one blank condition inside, which is selected (#305) */
 	addFilter: (parentId: NodeId) => void;
 	/** Add a sub-filter with one blank condition inside, which is selected (#305) */

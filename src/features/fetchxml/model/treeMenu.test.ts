@@ -62,6 +62,10 @@ const actions = () =>
 		onAddLinkEntity: vi.fn(),
 		onSelectAttributes: vi.fn(),
 		onChangeEntity: vi.fn(),
+		onFilterOnAttribute: vi.fn(),
+		onOrderByAttribute: vi.fn(),
+		onDuplicate: vi.fn(),
+		onCopyFetchXml: vi.fn(),
 		onDelete: vi.fn(),
 	}) satisfies TreeMenuActions;
 /** Runs the item and returns which action it called, with what */
@@ -79,7 +83,7 @@ describe("the items of each row (#282)", () => {
 	it("the root entity: adds, Change entity…, and a Delete that says why it can't", () => {
 		expect(shape(ROOT)).toEqual([
 			"Add to Account: All attributes, Select attributes…, Blank attribute, Order by, Condition (in the existing filter), Link-entity",
-			"Change entity…",
+			"Change entity…, Copy FetchXML for this node",
 			"Delete (off)",
 		]);
 		expect(item(ROOT, "delete").disabledReason).toBe(
@@ -134,6 +138,7 @@ describe("the items of each row (#282)", () => {
 	it("a link-entity: named with its alias, no Change entity…, and it can be deleted", () => {
 		expect(shape(CONTACT)).toEqual([
 			"Add to Contact (pc): All attributes, Select attributes…, Blank attribute, Order by, Filter, Link-entity",
+			"Duplicate, Copy FetchXML for this node",
 			"Delete",
 		]);
 		expect(ran(CONTACT, "delete")).toEqual([["onDelete", { id: CONTACT.id, descendants: 3 }]]);
@@ -142,6 +147,7 @@ describe("the items of each row (#282)", () => {
 	it("a filter: condition, sub-filter and the filter link types", () => {
 		expect(shape(FILTER)).toEqual([
 			"Add to this filter: Condition, Sub-filter, Link-entity (any/not any/all)",
+			"Duplicate, Copy FetchXML for this node",
 			"Delete",
 		]);
 		expect(ran(FILTER, "condition")).toEqual([["onAddCondition", FILTER.id]]);
@@ -151,24 +157,74 @@ describe("the items of each row (#282)", () => {
 
 	it("a condition: both go into the filter that holds it, however deep", () => {
 		const nested = OR_FILTER.conditions[0];
-		expect(shape(nested)).toEqual(["Add to this filter: Add condition, Sub-filter", "Delete"]);
+		expect(shape(nested)).toEqual([
+			"Add to this filter: Add condition, Sub-filter",
+			"Duplicate, Copy FetchXML for this node",
+			"Delete",
+		]);
 		expect(ran(nested, "condition")).toEqual([["onAddCondition", OR_FILTER.id]]);
 		expect(ran(nested, "sub-filter")).toEqual([["onAddSubfilter", OR_FILTER.id]]);
 	});
 
 	it("an attribute and a sort: another one, into what holds them", () => {
-		expect(shape(ROOT.attributes[0])).toEqual(["Add to Account: Add attribute", "Delete"]);
+		const unsorted = parse(
+			`<fetch><entity name="account"><attribute name="name" /></entity></fetch>`,
+		);
+		expect(shape(unsorted.entity.attributes[0], unsorted)).toEqual([
+			"Add to Account: Add attribute, Filter on this attribute, Order by this attribute",
+			"Copy FetchXML for this node",
+			"Delete",
+		]);
+		// Sorted by it already
 		expect(shape(CONTACT.attributes[0])).toEqual([
-			"Add to Contact (pc): Add attribute",
+			"Add to Contact (pc): Add attribute, Filter on this attribute, Order by this attribute (off)",
+			"Copy FetchXML for this node",
 			"Delete",
 		]);
 		expect(ran(CONTACT.attributes[0], "attribute")).toEqual([["onAddAttribute", CONTACT.id]]);
-		expect(shape(ROOT.orders[0])).toEqual(["Add to Account: Add order", "Delete"]);
+		expect(shape(ROOT.orders[0])).toEqual([
+			"Add to Account: Add order",
+			"Copy FetchXML for this node",
+			"Delete",
+		]);
 		expect(ran(CONTACT.orders[0], "order")).toEqual([["onAddOrder", CONTACT.id]]);
 	});
 
-	it("All attributes: Delete only; the query: no menu", () => {
-		expect(shape(CONTACT.allAttributes!)).toEqual(["Delete"]);
+	it("what starts from an attribute, and the commands on the node", () => {
+		const id = ROOT.attributes[0].id;
+		expect(ran(ROOT.attributes[0], "filter-on")).toEqual([["onFilterOnAttribute", id]]);
+		expect(ran(ROOT.attributes[0], "order-by")).toEqual([["onOrderByAttribute", id]]);
+		expect(ran(FILTER, "duplicate")).toEqual([["onDuplicate", FILTER.id]]);
+		expect(ran(ROOT.orders[0], "copy")).toEqual([["onCopyFetchXml", ROOT.orders[0].id]]);
+		expect(item(FILTER, "duplicate").shortcut).toBe("Ctrl+D");
+		expect(item(FILTER, "copy").shortcut).toBe("Ctrl+C");
+	});
+
+	it("Duplicate where it's of use: an attribute only in an aggregate query, never a sort", () => {
+		const aggregate = { ...FETCH, options: { ...FETCH.options, aggregate: true } };
+		const offers = (node: TreeRowNode, fetch = FETCH) =>
+			items(node, fetch).some((i) => i.key === "duplicate");
+		expect(offers(ROOT.attributes[0])).toBe(false);
+		expect(offers(ROOT.attributes[0], aggregate)).toBe(true);
+		for (const node of [ROOT, ROOT.orders[0], CONTACT.allAttributes!])
+			expect(offers(node, aggregate)).toBe(false);
+	});
+
+	it("says why Dataverse can't sort by the attribute's type", () => {
+		const attribute = ROOT.attributes[0];
+		const menu = treeMenuFor(
+			FETCH,
+			attribute,
+			undefined,
+			(entity, name) => `${entity}.${name}`,
+		);
+		expect(menu[0].items.find((i) => i.key === "order-by")?.disabledReason).toBe(
+			"account.name",
+		);
+	});
+
+	it("All attributes: Copy and Delete; the query: no menu", () => {
+		expect(shape(CONTACT.allAttributes!)).toEqual(["Copy FetchXML for this node", "Delete"]);
 		expect(menu(FETCH)).toEqual([]);
 		expect(hasTreeMenu(FETCH)).toBe(false);
 		expect(hasTreeMenu(ROOT)).toBe(true);
@@ -200,6 +256,8 @@ describe("link types that return no attributes", () => {
 			// Parsed XML can hold an attribute or a sort there anyway: no more beside it
 			expect(item(link.attributes[0], "attribute", fetch).disabledReason).toBe(reason);
 			expect(item(link.orders[0], "order", fetch).disabledReason).toBe(reason);
+			expect(item(link.attributes[0], "order-by", fetch).disabledReason).toBe(reason);
+			expect(item(link.attributes[0], "filter-on", fetch).disabledReason).toBeUndefined();
 			expect(item(link.attributes[0], "delete", fetch).disabledReason).toBeUndefined();
 		},
 	);
@@ -231,9 +289,9 @@ describe("every menu", () => {
 		}
 	});
 
-	it("has no Move items, and nothing yet of what comes next (Duplicate, Copy, … this attribute)", () => {
+	it("has no Move items (#213)", () => {
 		const labels = all.flatMap((node) => items(node).map((i) => i.label));
-		expect(labels.filter((l) => /move|duplicate|copy|this attribute/i.test(l))).toEqual([]);
+		expect(labels.filter((l) => /move/i.test(l))).toEqual([]);
 	});
 
 	it("has each key once, and … only where something opens", () => {

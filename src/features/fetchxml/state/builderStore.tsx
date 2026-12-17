@@ -64,8 +64,11 @@ export function BuilderProvider({ children }: { children: ReactNode }) {
 				dispatch({ type: "UPDATE_ATTRIBUTES", parentId, attributeNames }),
 			addAllAttributes: (parentId: NodeId) =>
 				dispatch({ type: "ADD_ALL_ATTRIBUTES", parentId }),
-			addOrder: (parentId: NodeId, attribute?: string) =>
-				dispatch({ type: "ADD_ORDER", parentId, attribute }),
+			addOrder: (parentId: NodeId, attribute?: string, alias?: string) =>
+				dispatch({ type: "ADD_ORDER", parentId, attribute, alias }),
+			duplicateNode: (nodeId: NodeId) => dispatch({ type: "DUPLICATE_NODE", nodeId }),
+			filterOnAttribute: (attributeId: NodeId) =>
+				dispatch({ type: "FILTER_ON_ATTRIBUTE", attributeId }),
 			addFilter: (parentId: NodeId) => dispatch({ type: "ADD_FILTER", parentId }),
 			addSubfilter: (filterId: NodeId) => dispatch({ type: "ADD_SUBFILTER", filterId }),
 			addCondition: (filterId: NodeId) => dispatch({ type: "ADD_CONDITION", filterId }),

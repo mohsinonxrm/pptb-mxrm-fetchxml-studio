@@ -51,12 +51,14 @@ export function collectTakenAliases(fetch: FetchNode): Set<string> {
 }
 
 /**
- * Generate a unique alias for a link-entity
- * Appends a short alphanumeric suffix if the base alias already exists
+ * Generate a unique alias for a link-entity or an attribute
+ * Appends a short alphanumeric suffix if the base alias already exists, in any case: attribute
+ * aliases that differ only by case clash (0x80041130)
  */
 export function generateUniqueAlias(baseName: string, existingAliases: Set<string>): string {
+	const taken = new Set([...existingAliases].map((alias) => alias.toLowerCase()));
 	// If the base name isn't taken, use it
-	if (!existingAliases.has(baseName)) {
+	if (!taken.has(baseName.toLowerCase())) {
 		return baseName;
 	}
 
@@ -70,7 +72,7 @@ export function generateUniqueAlias(baseName: string, existingAliases: Set<strin
 		const numPart = Math.floor((suffix - 1) / 26) + 1;
 		const candidate = `${baseName}_${chars[charIndex]}${numPart}`;
 
-		if (!existingAliases.has(candidate)) {
+		if (!taken.has(candidate.toLowerCase())) {
 			return candidate;
 		}
 

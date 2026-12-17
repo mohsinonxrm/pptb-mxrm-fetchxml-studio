@@ -153,7 +153,11 @@ function LeftPane() {
 			onAddSubfilter: b.addSubfilter,
 			onAddCondition: b.addCondition,
 			onAddLinkEntity: b.addLinkEntity,
+			onFilterOnAttribute: b.filterOnAttribute,
+			onOrderByAttribute: () => {},
 			onRemoveNode: (target) => b.removeNode(target.id),
+			onDuplicateNode: b.duplicateNode,
+			onCopyNode: () => {},
 			onUpdateAttributes: b.updateAttributes,
 		}),
 		createElement(

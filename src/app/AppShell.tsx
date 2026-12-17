@@ -654,6 +654,8 @@ function AppContent({
 									onSelectAttributes: (entity) =>
 										treeControl.current?.selectAttributes(entity),
 									onChangeEntity: () => treeControl.current?.openChangeEntity(),
+									onDuplicate: (id) => treeControl.current?.duplicateNode(id),
+									onCopyFetchXml: (id) => treeControl.current?.copyNode(id),
 									onDelete: (target) => treeControl.current?.deleteNode(target),
 								},
 								onExpandAll: () => treeControl.current?.expandAll(),
@@ -680,6 +682,8 @@ function AppContent({
 						onNodeSelect={builder.selectNode}
 						{...treeActions.add}
 						onRemoveNode={treeActions.removeNode}
+						onDuplicateNode={treeActions.duplicateNode}
+						onCopyNode={treeActions.copyNode}
 						onUpdateAttributes={treeActions.updateAttributes}
 						renderChangeEntity={(entityName, popover) => (
 							<ChangeEntityButton

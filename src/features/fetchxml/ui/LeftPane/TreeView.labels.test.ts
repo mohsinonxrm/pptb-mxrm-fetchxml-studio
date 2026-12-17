@@ -144,6 +144,10 @@ const show = async (fetchQuery: FetchNode, attributeMetadata = METADATA) => {
 			onAddCondition: () => {},
 			onAddLinkEntity: () => {},
 			onRemoveNode: () => {},
+			onFilterOnAttribute: () => {},
+			onOrderByAttribute: () => {},
+			onDuplicateNode: () => {},
+			onCopyNode: () => {},
 			onUpdateAttributes: () => {},
 		}),
 	);

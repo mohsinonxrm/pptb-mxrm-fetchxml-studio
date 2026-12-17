@@ -16,7 +16,9 @@ import {
 	ArrowSwap20Regular,
 	CheckboxChecked20Regular,
 	ColumnTriple20Regular,
+	Copy20Regular,
 	Delete20Regular,
+	DocumentCopy20Regular,
 	Filter20Regular,
 	FilterAdd20Regular,
 	MathSymbols20Regular,
@@ -40,7 +42,11 @@ const ICONS: Record<TreeMenuItemKey, ReactElement> = {
 	condition: <MathSymbols20Regular />,
 	"sub-filter": <FilterAdd20Regular />,
 	"link-entity": <TableLink20Regular />,
+	"filter-on": <Filter20Regular />,
+	"order-by": <ArrowSort20Regular />,
 	"change-entity": <ArrowSwap20Regular />,
+	duplicate: <DocumentCopy20Regular />,
+	copy: <Copy20Regular />,
 	delete: <Delete20Regular />,
 };
 

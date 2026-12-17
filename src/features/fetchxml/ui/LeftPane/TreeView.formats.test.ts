@@ -235,6 +235,10 @@ describe("in the tree (#239)", () => {
 				onAddCondition: noop,
 				onAddLinkEntity: noop,
 				onRemoveNode: noop,
+				onFilterOnAttribute: () => {},
+				onOrderByAttribute: () => {},
+				onDuplicateNode: () => {},
+				onCopyNode: () => {},
 				onUpdateAttributes: noop,
 			}),
 		);
