@@ -588,6 +588,9 @@ export function TreeView({
 			openItemsCount: data.openItems.size,
 			openItems: Array.from(data.openItems),
 		});
+		// A click on the row, or Enter, only selects it: its conditions shouldn't disappear (#463, owner
+		// decision 2026-12-16). The chevron ("ExpandIconClick") and the arrow keys open and close it.
+		if (data.type === "Click") return;
 		// data.openItems is already the updated Set from Fluent UI
 		// Use it directly to respect user's expand/collapse actions
 		setOpenItems(data.openItems as Set<NodeId>);
