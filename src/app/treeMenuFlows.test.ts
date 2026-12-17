@@ -871,7 +871,7 @@ describe("Delete, at once (#282, owner decision 1)", () => {
 
 describe("a condition with no attribute yet (#282)", () => {
 	it(
-		"the tree says what's missing, Run sends the query as it is, and the Code tab still works",
+		"the tree says what's missing, Run says so instead of sending it (#462), and the Code tab still works",
 		async () => {
 			const app = await launch(PLAIN);
 			await choose(app, "right-click", rowOf("Account"), "Filter");
@@ -881,14 +881,12 @@ describe("a condition with no attribute yet (#282)", () => {
 					'[aria-label*="Choose an attribute: a condition needs one"]',
 				),
 			).toBeTruthy();
-			// Run isn't held back by rule errors: Dataverse answers (a real one rejects the condition)
+			// Run can be chosen, and says why the query isn't sent
 			const run = button("Run", document);
 			expect(run?.getAttribute("aria-disabled")).not.toBe("true");
 			await click(run);
-			const sent = () => app.dataverse.calls.map((c) => decodeURIComponent(c)).join("\n");
-			await app.waitFor(() => sent().includes('<condition attribute="" operator="eq" />'));
-			expect(sent()).not.toContain("new_attribute");
-			await app.waitFor(() => /Rows: \d/.test(app.status()));
+			await app.waitFor(() => !!document.body.textContent?.includes("The query didn't run"));
+			expect(app.dataverse.calls.some((c) => /fetchXml/i.test(c))).toBe(false);
 
 			const codeTab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) =>
 				t.textContent?.trim().startsWith("Code"),
