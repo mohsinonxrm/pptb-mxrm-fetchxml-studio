@@ -233,7 +233,6 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 		let frame = 0;
 		let openTimer: ReturnType<typeof setTimeout> | undefined;
 		let waitingOn: NodeId | null = null;
-		const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 		const update = () => {
 			if (!current?.pointer || move.current !== current) return;
@@ -249,11 +248,14 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 					latest.current.openBranch(over);
 				}, OPEN_AFTER_MS);
 		};
-		/** Scrolls near the edges, for as long as the pointer stays there */
+		/**
+		 * Scrolls near the edges, for as long as the pointer stays there. With reduced motion too: it's
+		 * how a drag gets further than what shows, and remote desktops often have animations off.
+		 */
 		const scroll = () => {
 			frame = requestAnimationFrame(scroll);
 			const tree = latest.current.treeRef.current;
-			if (!tree || !current?.pointer || reducedMotion) return;
+			if (!tree || !current?.pointer) return;
 			const { x, y } = current.pointer;
 			const area = tree.getBoundingClientRect();
 			if (x < area.left || x > area.right) return;
