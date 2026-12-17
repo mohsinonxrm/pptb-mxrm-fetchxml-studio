@@ -19,6 +19,10 @@ import type { AttributeMetadata } from "../api/pptbClient";
 import { NON_RETURNING_LINK_TYPES } from "./fetchxmlRules";
 import { ALL_OPERATORS } from "./operators";
 
+/** A link-entity whose entity hasn't been chosen yet (#455), as "(no attribute)" in a condition */
+export const NO_ENTITY = "(no entity)";
+export const NO_ATTRIBUTE = "(no attribute)";
+
 /**
  * The lookup a link-entity joins on (#25): the parent's `to` attribute for many-to-one, the related
  * entity's `from` attribute for one-to-many. Without a relationship type, a `to` that is the
@@ -46,9 +50,8 @@ export function linkEntityLabel(
 ): string {
 	if (link.alias) return `${link.alias} (${link.linkType})`;
 	const lookup = linkEntityLookup(link, parentPrimaryId);
-	return lookup
-		? `${link.name} via ${lookup} (${link.linkType})`
-		: `${link.name} (${link.linkType})`;
+	const name = link.name || NO_ENTITY;
+	return lookup ? `${name} via ${lookup} (${link.linkType})` : `${name} (${link.linkType})`;
 }
 
 /**
@@ -57,8 +60,10 @@ export function linkEntityLabel(
  * intersect link-entity (it returns none on purpose).
  */
 export function showsNoAttributesHint(
-	link: Pick<LinkEntityNode, "linkType" | "attributes" | "allAttributes" | "intersect">,
+	link: Pick<LinkEntityNode, "name" | "linkType" | "attributes" | "allAttributes" | "intersect">,
 ): boolean {
+	// Its entity comes first (#455)
+	if (!link.name) return false;
 	if (NON_RETURNING_LINK_TYPES.has(link.linkType) || link.intersect) return false;
 	return link.attributes.length === 0 && !link.allAttributes?.enabled;
 }
@@ -178,7 +183,7 @@ export function readableAttribute(
 ): ReadableLabel {
 	const as = attr.alias ? ` (as ${attr.alias})` : "";
 	const display = attr.name ? displayNameOf(meta) : undefined;
-	if (!display || display === attr.name) return { label: `${attr.name}${as}` };
+	if (!display || display === attr.name) return { label: `${attr.name || NO_ATTRIBUTE}${as}` };
 	return { label: `${display}${as}`, caption: attr.name };
 }
 
@@ -194,7 +199,7 @@ export function readableOrder(
 	const direction = order.descending ? "descending" : "ascending";
 	const prefix = entityPrefix(order.entityname);
 	if (order.alias) return { label: `Sort: ${prefix}${order.alias} ${direction}` };
-	if (!order.attribute) return { label: `Sort: (no attribute) ${direction}` };
+	if (!order.attribute) return { label: `Sort: ${NO_ATTRIBUTE} ${direction}` };
 	const logical = `${prefix}${order.attribute}`;
 	const display = displayNameOf(meta);
 	if (!display || display === order.attribute) return { label: `Sort: ${logical} ${direction}` };
@@ -225,9 +230,10 @@ export function readableLink(
 	parentPrimaryId?: string,
 ): ReadableLabel {
 	const logical = linkEntityLabel(link, parentPrimaryId);
-	if (!displayName) return { label: logical };
 	const alias = link.alias ? ` (${link.alias})` : "";
 	const join = JOIN_WORDS[link.linkType] ?? link.linkType;
+	if (!link.name) return { label: `${NO_ENTITY}${alias} · ${join}` };
+	if (!displayName) return { label: logical };
 	return { label: `${displayName}${alias} · ${join}`, caption: logical };
 }
 
@@ -283,7 +289,7 @@ export function conditionLogicalText(
 	const requiresValue = operatorDefinition(condition.operator)?.requiresValue ?? true;
 	const attribute = condition.attribute
 		? `${entityPrefix(condition.entityname)}${condition.attribute}`
-		: "(no attribute)";
+		: NO_ATTRIBUTE;
 	const text = `${attribute} ${condition.operator || "(no operator)"}`;
 	if (requiresValue && condition.valueof) return `${text} → ${condition.valueof}`;
 	if (requiresValue && hasValue(condition.value))

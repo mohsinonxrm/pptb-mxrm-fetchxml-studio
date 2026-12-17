@@ -58,7 +58,7 @@ export interface BuilderContextValue extends BuilderState {
 	/** Update attributes for an entity or link-entity (bulk add/remove) */
 	updateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
 	addAllAttributes: (parentId: NodeId) => void;
-	/** Add an order to an entity or link-entity: on `attribute` when given, else a placeholder to edit */
+	/** Add an order to an entity or link-entity: on `attribute` when given, else one to choose it for */
 	addOrder: (parentId: NodeId, attribute?: string) => void;
 	/** Add the order that sorts by an attribute in the query (planned by orderByAttribute, #282) */
 	addOrderBy: (plan: OrderByPlan) => void;

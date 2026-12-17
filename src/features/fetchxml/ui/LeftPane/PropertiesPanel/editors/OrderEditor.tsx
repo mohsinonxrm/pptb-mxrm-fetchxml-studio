@@ -119,7 +119,9 @@ export function OrderEditor({
 	const scopeLabel =
 		scope.type === "entity"
 			? `the root entity (${scope.name})`
-			: `${scope.alias ?? scope.name} (${scope.name})`;
+			: scope.name
+				? `${scope.alias ?? scope.name} (${scope.name})`
+				: "this link-entity";
 
 	const aliases = scope.attributes.filter((a) => a.alias && (a.groupby || a.aggregate));
 	const aliasInScope = !!node.alias && aliases.some((a) => a.alias === node.alias);

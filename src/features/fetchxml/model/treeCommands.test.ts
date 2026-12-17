@@ -167,6 +167,12 @@ describe("Duplicate", () => {
 		expect(duplicated(fetch, fetch.entity.links[0].id)).toContain('alias="account_a1"');
 	});
 
+	it("one without an entity yet has none to make an alias from (#455)", () => {
+		const blank = '<link-entity name=""><link-entity name=""></link-entity></link-entity>';
+		const fetch = parse(blank);
+		expect(duplicated(fetch, fetch.entity.links[0].id)).toBe(blank + blank);
+	});
+
 	it("link-entities in a filter keep having no alias: nothing can name them", () => {
 		const any = '<link-entity name="task" from="a" to="b" link-type="any"></link-entity>';
 		const fetch = parse(`<filter type="or">${any}</filter>`);
@@ -271,7 +277,7 @@ describe("Filter on this attribute", () => {
 	});
 
 	it("not before the attribute is chosen", () => {
-		const fetch = parse('<attribute name="new_attribute" />');
+		const fetch = parse('<attribute name="" />');
 		expect(filterOnAttribute(fetch, fetch.entity.attributes[0].id, newId)).toBeUndefined();
 	});
 });
@@ -336,7 +342,7 @@ describe("Order by this attribute", () => {
 		expect(order('<attribute name="logo" />', "", "No sorting")).toEqual({
 			reason: "No sorting",
 		});
-		expect(order('<attribute name="new_attribute" />')).toEqual({
+		expect(order('<attribute name="" />')).toEqual({
 			reason: CHOOSE_ATTRIBUTE_REASON,
 		});
 	});

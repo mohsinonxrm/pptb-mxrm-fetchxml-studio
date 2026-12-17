@@ -712,7 +712,7 @@ describe("after an add (#282)", () => {
 			await app.waitFor(
 				() =>
 					focusedField() === "Attribute" &&
-					!!active()?.closest("[aria-label='Properties: Attribute · new_attribute']"),
+					!!active()?.closest("[aria-label='Properties: Attribute']"),
 			);
 		},
 		FLOW_TIMEOUT,
@@ -781,11 +781,11 @@ describe("the toast (#282)", () => {
 				await app.waitFor(() => rowsOf(NEW_CONDITION).length === i);
 			}
 			await choose(app, "Shift+F10", rowOf("Account Name"), "Add attribute");
-			await app.waitFor(() => !!rowOf("new_attribute"));
+			await app.waitFor(() => !!rowOf("(no attribute)"));
 			await app.waitFor(() => toasts().length === 1);
 			expect(toastTitles()).toEqual(['Added attribute to "Account"']);
 			await click(toastUndo());
-			await app.waitFor(() => !rowOf("new_attribute"));
+			await app.waitFor(() => !rowOf("(no attribute)"));
 			expect(rowsOf(NEW_CONDITION)).toHaveLength(3);
 			expect(undoStep()).toBe("Undo: Add condition (Ctrl+Z)");
 		},
@@ -797,7 +797,7 @@ describe("the toast (#282)", () => {
 		async () => {
 			const app = await launch();
 			await choose(app, "Shift+F10", rowOf("Account Name"), "Add attribute");
-			await app.waitFor(() => !!rowOf("new_attribute"));
+			await app.waitFor(() => !!rowOf("(no attribute)"));
 			await choose(app, "Shift+F10", rowOf(AND), "Condition");
 			await app.waitFor(() => !!rowOf(NEW_CONDITION) && toasts().length === 1);
 			// With focus in the toast itself: it isn't left on the page
@@ -807,7 +807,7 @@ describe("the toast (#282)", () => {
 			await app.waitFor(() => !rowOf(NEW_CONDITION));
 			await app.waitFor(() => toasts().length === 0);
 			await app.waitFor(() => active() === rowOf(AND));
-			expect(rowOf("new_attribute")).toBeTruthy();
+			expect(rowOf("(no attribute)")).toBeTruthy();
 			expect(undoStep()).toBe("Undo: Add attribute (Ctrl+Z)");
 		},
 		FLOW_TIMEOUT,

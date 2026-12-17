@@ -110,6 +110,11 @@ export function AttributeEditor({
 			label="Attribute"
 			required
 			firstField
+			validation={
+				!node.name
+					? { state: "error", message: "Choose an attribute to return." }
+					: undefined
+			}
 			info={
 				<Info text="The logical name of the attribute to return." href={DOCS.attribute} />
 			}

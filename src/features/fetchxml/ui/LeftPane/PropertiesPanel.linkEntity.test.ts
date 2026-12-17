@@ -65,16 +65,17 @@ const aliasInput = () =>
 describe("link-entity under a link-entity that isn't set up yet (#345)", () => {
 	const xml = `<fetch>
 		<entity name="account">
-			<link-entity name="new_entity" from="id_field" to="parent_id_field" alias="new_entity">
-				<link-entity name="new_entity" from="id_field" to="parent_id_field" alias="new_entity1" />
+			<link-entity name="">
+				<link-entity name="" />
 			</link-entity>
 		</entity>
 	</fetch>`;
 
-	it("doesn't ask Dataverse for the placeholder table's relationships, and says what to do", async () => {
+	it("doesn't ask Dataverse for relationships, and says what to do", async () => {
 		const tables = recordRelationshipRequests();
 		await loadAndSelect(xml, (fetch) => fetch.entity.links[0].links[0]);
-		expect(tables).not.toContain("new_entity");
+		// Only the root entity's own details, which show first
+		expect(tables.filter((table) => table !== "account")).toEqual([]);
 		expect(document.body.textContent).toContain(
 			"Set up the link-entity this one is inside first",
 		);

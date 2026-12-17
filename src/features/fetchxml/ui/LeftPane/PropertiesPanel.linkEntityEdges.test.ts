@@ -54,25 +54,28 @@ async function loadAndSelect(xml: string, pick: (fetch: FetchNode) => { id: stri
 	await act(async () => builder.selectNode(id));
 }
 
-describe("placeholder parent whose To attribute was picked first", () => {
-	// Add > Link-entity, then the user picks the placeholder's To attribute (the root's attribute
-	// picker works) before choosing its entity. The parent is still `new_entity` (its own editor
-	// still shows the relationship picker, LinkEntityEditor shouldShowPicker), but
-	// isPlaceholderLinkEntity requires from AND to to be the placeholder values too.
+describe("a parent without an entity whose To attribute was picked first", () => {
+	// Add > Link-entity, then the user picks its To attribute (the root's attribute picker works)
+	// before choosing its entity. Its own editor still shows the relationship picker.
 	const xml = `<fetch>
 		<entity name="account">
-			<link-entity name="new_entity" from="id_field" to="primarycontactid" alias="new_entity">
-				<link-entity name="new_entity" from="id_field" to="parent_id_field" alias="new_entity1" />
+			<link-entity name="" to="primarycontactid">
+				<link-entity name="" />
 			</link-entity>
 		</entity>
 	</fetch>`;
 
-	it("the child doesn't ask Dataverse for the relationships of the placeholder table new_entity", async () => {
+	it("keeps its relationship picker, and its child doesn't ask Dataverse for relationships", async () => {
 		const tables = recordRequests(
 			/^EntityDefinitions\(LogicalName='([^']+)'\)\/\w+Relationships/,
 		);
 		await loadAndSelect(xml, (fetch) => fetch.entity.links[0].links[0]);
-		expect(tables).not.toContain("new_entity");
+		// Only the root entity's own details, which show first
+		expect(tables.filter((table) => table !== "account")).toEqual([]);
+		await act(async () => builder.selectNode(builder.fetchQuery!.entity.links[0].id));
+		expect(document.body.textContent).toContain(
+			"Fills in the entity and the attributes to match",
+		);
 	});
 });
 

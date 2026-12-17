@@ -276,7 +276,7 @@ describe("errors: known to be rejected by Dataverse (Execute blocked)", () => {
 			wrap(`<filter><condition attribute="name" value="x" /></filter>`),
 			"corrected",
 		], // 0x8004111e
-		["order with neither attribute nor alias", wrap(`<order descending="true" />`), "dropped"], // 0x80041133
+		["order with neither attribute nor alias", wrap(`<order descending="true" />`), "invalid"], // 0x80041133
 		[
 			"default xmlns",
 			`<fetch xmlns="urn:test"><entity name="account"><attribute name="name" /></entity></fetch>`,

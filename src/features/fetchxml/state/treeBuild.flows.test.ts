@@ -11,6 +11,7 @@ import { useBuilder, type BuilderContextValue } from "../state/builderContext";
 import { generateFetchXml } from "../model/fetchxml";
 import { getExecutionErrors, parseFetchXml } from "../model/fetchxmlParser";
 import { validateQueryRules } from "../model/fetchxmlRules";
+import { collectQueryColumns } from "../model/queryColumns";
 import {
 	collectAllFilters,
 	collectAllLinkEntities,
@@ -658,7 +659,7 @@ describe("4. round trip of builder-produced shapes", () => {
 		expect(t.errors()).toEqual([expect.objectContaining({ nodeId: c, attribute: "alias" })]);
 	});
 
-	it("placeholder nodes straight from the Add menus (new_entity, new_attribute, a blank condition) round-trip", async () => {
+	it("blank nodes straight from the Add menus round-trip, and each asks for what's missing (#455)", async () => {
 		const t = await startBuilder("account");
 		const link = await t.run((b) => b.addLinkEntity(t.query.entity.id));
 		await t.run((b) => b.addAttribute(link));
@@ -669,6 +670,23 @@ describe("4. round trip of builder-produced shapes", () => {
 		const filterLink = await t.run((b) => b.addLinkEntity(filter));
 		expect(linkById(t.query, filterLink)?.linkType).toBe("any");
 		expect(reparse(t.xml())).toBe(t.xml());
+		expect(t.xml()).not.toMatch(/new_|id_field/);
+		// One sort, one attribute, two conditions, three link-entities
+		const asks = t
+			.errors()
+			.map((e) => /^Choose (an attribute|what to sort by|an entity)/.exec(e.message)?.[0])
+			.filter(Boolean);
+		expect(asks.sort()).toEqual([
+			"Choose an attribute",
+			"Choose an attribute",
+			"Choose an attribute",
+			"Choose an entity",
+			"Choose an entity",
+			"Choose an entity",
+			"Choose what to sort by",
+		]);
+		// The results have no column for an attribute that isn't chosen
+		expect(collectQueryColumns(t.query)).toEqual([]);
 	});
 
 	it("a new condition asks for its attribute, round-trips, and generates code (#282)", async () => {
@@ -806,7 +824,7 @@ describe("5. aggregate queries with nested link-entities", () => {
 // ---------------------------------------------------------------------------------------------
 
 describe("6. defaults and unique aliases", () => {
-	it("a link-entity added under a nested link-entity starts as a placeholder with a unique alias", async () => {
+	it("a link-entity added under a nested link-entity starts blank", async () => {
 		const t = await startBuilder("account");
 		const l1 = await t.run((b) => b.addLinkEntity(t.query.entity.id));
 		const l2 = await t.run((b) => b.addLinkEntity(l1));
@@ -819,28 +837,12 @@ describe("6. defaults and unique aliases", () => {
 			linkType: link.linkType,
 			alias: link.alias,
 		}).toEqual({
-			name: "new_entity",
-			from: "id_field",
-			to: "parent_id_field",
+			name: "",
+			from: "",
+			to: "",
 			linkType: "inner",
-			alias: "new_entity_b1",
+			alias: undefined,
 		});
-	});
-
-	it("auto-generated aliases are unique across joined and filter link-entities", async () => {
-		const t = await startBuilder("account");
-		const root = t.query.entity.id;
-		const l1 = await t.run((b) => b.addLinkEntity(root));
-		const filter = await addFilterForLinks(t, l1);
-		await t.run((b) => b.addLinkEntity(filter));
-		const rootFilter = await addFilterForLinks(t, root);
-		const sub = await addFilterForLinks(t, rootFilter, "sub-filter");
-		await t.run((b) => b.addLinkEntity(sub));
-		await t.run((b) => b.addLinkEntity(l1));
-		const aliases = collectAllLinkEntities(t.query).map((l) => l.alias);
-		expect(aliases).toHaveLength(4);
-		expect(new Set(aliases).size).toBe(4);
-		expect(t.errors().filter((e) => e.attribute === "alias")).toEqual([]);
 	});
 
 	it("addLinkEntityWithConfig (many-to-many join) picks an alias unique across the tree", async () => {
