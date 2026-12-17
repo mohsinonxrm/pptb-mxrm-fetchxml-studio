@@ -179,6 +179,20 @@ describe("undo steps", () => {
 		expect(columns()).toEqual(["name", "c.fullname", "c_a1.fullname"]);
 	});
 
+	it("a condition added in the tree outlives the grid's column filters, as one step (#469)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;
+		h = apply(h, { type: "ADD_COLUMN_FILTER", condition });
+		h = apply(h, { type: "ADD_CONDITION", filterId: rootFilter(h).id });
+		const added = h.present.selectedNodeId;
+		expect(h.present.selectedNode?.type).toBe("condition");
+		expect(rootFilter(h).conditions.map((c) => c.id)).toEqual([added]);
+		expect(rootFilter(undo(h)).subfilters).toEqual([]);
+		h = apply(h, { type: "CLEAR_COLUMN_FILTERS" });
+		expect(rootFilter(h).conditions.map((c) => c.id)).toEqual([added]);
+		expect(rootFilter(h).subfilters).toEqual([]);
+	});
+
 	it("Filter on this attribute leaves the grid's column filters alone when they're cleared (#282)", () => {
 		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
 		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;

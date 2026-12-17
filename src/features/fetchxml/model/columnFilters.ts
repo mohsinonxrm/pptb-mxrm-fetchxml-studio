@@ -196,6 +196,39 @@ export function addColumnFilter(
 	return { ...result([wrapper, ...others]), wrapperId: wrapper.id };
 }
 
+/**
+ * Adds a condition from the tree to the column filters' own filter (#469): beside them, since every
+ * condition in it is a column filter, and goes when those are cleared. Into the "and" filter around it,
+ * or a new one; the query means the same.
+ */
+export function addConditionBesideColumnFilters(
+	fetch: FetchNode,
+	groupId: NodeId,
+	condition: ConditionNode,
+	generateId: () => NodeId,
+): FetchNode {
+	const { filters } = fetch.entity;
+	const path = findPath(filters, groupId);
+	if (!path) return fetch;
+	const around = filterAt(filters, path.slice(0, -1));
+	return withRootFilters(
+		fetch,
+		around?.conjunction === "and"
+			? replaceAt(filters, path.slice(0, -1), (f) => ({
+					...f,
+					conditions: [...f.conditions, condition],
+				}))
+			: replaceAt(filters, path, (group) => ({
+					id: generateId(),
+					type: "filter",
+					conjunction: "and",
+					conditions: [condition],
+					subfilters: [group],
+					links: [],
+				})),
+	);
+}
+
 /** Removes a column filter's condition; the group goes when it's empty */
 export function removeColumnFilter(
 	fetch: FetchNode,
@@ -219,7 +252,10 @@ export function removeColumnFilter(
 	return { fetch: clearColumnFilters(fetch, groupId, wrapperId), groupId: null };
 }
 
-/** Removes the column-filter group, and the "and" wrapper addColumnFilter put around an "or" root filter */
+/**
+ * Removes the column-filter group, and the "and" wrapper addColumnFilter put around an "or" root filter.
+ * Sub-filters and link-entities in the group were added in the tree: they stay (#469).
+ */
 export function clearColumnFilters(
 	fetch: FetchNode,
 	groupId: NodeId | null,
@@ -227,7 +263,11 @@ export function clearColumnFilters(
 ): FetchNode {
 	const path = groupId ? findPath(fetch.entity.filters, groupId) : undefined;
 	if (!path) return fetch;
-	const filters = replaceAt(fetch.entity.filters, path, () => undefined);
+	const filters = replaceAt(fetch.entity.filters, path, (group) =>
+		group.subfilters.length > 0 || group.links.length > 0
+			? { ...group, conditions: [] }
+			: undefined,
+	);
 	// Undo the wrapping of an "or" root filter: only the wrapper addColumnFilter made, and only while
 	// it still holds just that filter (the user may have added to it since)
 	const [root, ...others] = filters;

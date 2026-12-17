@@ -26,6 +26,7 @@ import type { SortPlan } from "../model/queryColumns";
 import { collectTakenAliases, generateUniqueAlias } from "../model/aliasUtils";
 import {
 	addColumnFilter,
+	addConditionBesideColumnFilters,
 	clearColumnFilters,
 	relocateColumnFilterGroup,
 	relocateColumnFilterWrapper,
@@ -952,14 +953,22 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 
 			const newCondition = blankCondition();
 
-			// Update the tree immutably
-			const updatedFetch = updateNodeInTree(state.fetchQuery, action.filterId, (node) => {
-				const n = node as FilterNode;
-				return {
-					...n,
-					conditions: [...n.conditions, newCondition],
-				};
-			});
+			// Update the tree immutably; the results grid's column filters keep to themselves (#469)
+			const updatedFetch =
+				action.filterId === state.columnFilterId
+					? addConditionBesideColumnFilters(
+							state.fetchQuery,
+							action.filterId,
+							newCondition,
+							generateId,
+						)
+					: updateNodeInTree(state.fetchQuery, action.filterId, (node) => {
+							const n = node as FilterNode;
+							return {
+								...n,
+								conditions: [...n.conditions, newCondition],
+							};
+						});
 
 			return {
 				...state,

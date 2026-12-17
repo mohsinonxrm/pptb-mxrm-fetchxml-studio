@@ -3,6 +3,7 @@ import { parseFetchXml } from "./fetchxmlParser";
 import { generateFetchXml } from "./fetchxml";
 import {
 	addColumnFilter,
+	addConditionBesideColumnFilters,
 	clearColumnFilters,
 	columnFilterConditions,
 	columnFilterTarget,
@@ -303,6 +304,67 @@ describe("removeColumnFilter / clearColumnFilters", () => {
 		const a = addColumnFilter(base, null, CITY, id);
 		const b = addColumnFilter(a.fetch, a.groupId, NAME, id);
 		expect(xml(clearColumnFilters(b.fetch, b.groupId))).toBe(xml(base));
+	});
+});
+
+describe("what the tree adds to the column filters' filter (#469)", () => {
+	const MINE = '<condition attribute="name" operator="not-null" />';
+	const mine = () => ({
+		id: id(),
+		type: "condition" as const,
+		attribute: "name",
+		operator: "not-null" as const,
+	});
+	const withFilter = (filter: string) =>
+		parse(`<fetch><entity name="account">${filter}</entity></fetch>`);
+	const filters = (fetch: Parameters<typeof generateFetchXml>[0]) =>
+		xml(fetch).replace(/^.*?<entity name="account">|<\/entity>.*$/g, "");
+	const GROUP =
+		'<filter type="and"><condition attribute="address1_city" operator="eq" value="Redmond" /></filter>';
+
+	it("goes beside them, and stays when they're cleared", () => {
+		const own =
+			'<filter type="and"><condition attribute="statecode" operator="eq" value="0" /></filter>';
+		const or = own.replace('type="and"', 'type="or"');
+		for (const [before, after, cleared] of [
+			[
+				"",
+				`<filter type="and">${MINE}${GROUP}</filter>`,
+				`<filter type="and">${MINE}</filter>`,
+			],
+			[
+				own,
+				own.replace("</filter>", `${MINE}${GROUP}</filter>`),
+				own.replace("</filter>", `${MINE}</filter>`),
+			],
+			[
+				or,
+				`<filter type="and">${MINE}${or}${GROUP}</filter>`,
+				`<filter type="and">${MINE}${or}</filter>`,
+			],
+		]) {
+			const { fetch, groupId, wrapperId } = addColumnFilter(
+				withFilter(before),
+				null,
+				CITY,
+				id,
+			);
+			const added = addConditionBesideColumnFilters(fetch, groupId, mine(), id);
+			expect(filters(added)).toBe(after);
+			expect(columnFilterConditions(added, groupId)).toHaveLength(1);
+			expect(filters(clearColumnFilters(added, groupId, wrapperId))).toBe(cleared);
+		}
+	});
+
+	it("sub-filters and link-entities in it stay too, without the column filters", () => {
+		const { fetch, groupId } = addColumnFilter(withFilter(""), null, CITY, id);
+		const inner = parse(
+			`<fetch><entity name="account"><filter type="or">${MINE}</filter></entity></fetch>`,
+		).entity.filters[0];
+		fetch.entity.filters[0].subfilters.push(inner);
+		expect(filters(clearColumnFilters(fetch, groupId))).toBe(
+			`<filter type="and"><filter type="or">${MINE}</filter></filter>`,
+		);
 	});
 });
 

@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔧 Fixed
 
+- **Clear column filters leaves what you added in the tree (#469).** When the results' column filters were the query's only filter, a condition added to it in the tree counted as one of them and was removed with them; so were sub-filters and link-entities in it. A condition from the tree now goes beside them, in an "All of these (and)" filter, and the others stay.
+- **Order by isn't offered where Dataverse rejects sorts (#470).** In a link-entity of type `matchfirstrowusingcrossapply`, **Order by** and **Add order** are off and say to use **Order by this attribute**, which sorts from the root entity.
+- **Delete all is off when the query found no records (#464),** and says so.
 - **All attributes added to a closed link-entity shows (#282).** The tree opens the branch it was added to, as it does for everything else. Choosing **All attributes** where it already is selects it, and **Apply** in Select attributes with nothing changed does nothing, instead of adding an undo step that changes nothing.
 - **The tree keeps its readable names (#449).** About 5 minutes after they loaded, entity rows went back to logical names ("account", "parent (outer)") until the metadata was read again. Names on screen now use what's already loaded, however old; the same goes for related columns' headers, Edit / Add columns and the record dialogs. Rows drawn before the entity list has loaded also get their names as soon as it arrives. Since 1.8.0-beta.1.
 - **Typing in Change entity… and in Properties' Entity field works for any part of a name (#450).** Text that didn't start an entity's display name, such as a logical name, was erased as you typed. The current name is also selected when the field gets the focus or its list opens, so typing replaces it. Leaving the field empty with Tab or Enter keeps the entity. Since 1.8.0-beta.1.
