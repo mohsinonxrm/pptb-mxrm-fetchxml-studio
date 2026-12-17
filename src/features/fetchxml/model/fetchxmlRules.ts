@@ -217,7 +217,7 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 	// ---- attributes
 	for (const scope of scopes) {
 		for (const attr of scope.container.attributes) {
-			const name = attr.name || "(unnamed)";
+			const name = attr.name;
 			const base = { element: "attribute", nodeId: attr.id } as const;
 
 			if (!attr.name) {
@@ -230,6 +230,8 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 						"Choose an attribute: this one has no name (Dataverse rejects it without one).",
 				});
 			}
+			// The rest is about an attribute that's chosen: one thing at a time (#455)
+			if (!attr.name) continue;
 			// An empty one is ignored (verified live 2026-12-16)
 			if (attr.rowAggregate) {
 				if (aggregate) {
@@ -269,7 +271,7 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 						kind: "invalid",
 						message: `'${name}' can't be both Group by and an aggregate (Dataverse rejects it: 0x80041137).`,
 					});
-				} else if (!attr.groupby && !attr.aggregate && attr.rowAggregate === undefined) {
+				} else if (!attr.groupby && !attr.aggregate && !attr.rowAggregate) {
 					push({
 						...base,
 						severity: "error",
@@ -398,10 +400,23 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 			collectEntitynames(f.subfilters);
 		});
 	collectEntitynames(fetch.entity.filters);
-	// Link types by placement and what they return (verified live, 2026-10-14). Joined link-entities
-	// accept all nine types, including the four the docs describe for use inside a filter.
+	// What a new link-entity or sort still needs (#455, #462)
 	for (const link of links) {
-		if (link.name) continue;
+		if (link.name) {
+			if (link.from && link.to) continue;
+			const missing = [!link.from && "'from'", !link.to && "'to'"]
+				.filter(Boolean)
+				.join(" and ");
+			push({
+				element: "link-entity",
+				attribute: link.from ? "to" : "from",
+				nodeId: link.id,
+				severity: "warning",
+				kind: "invalid",
+				message: `Link-entity '${link.name}' is missing ${missing}. Dataverse can only infer the join for a system many-to-many relationship.`,
+			});
+			continue;
+		}
 		push({
 			element: "link-entity",
 			attribute: "name",
@@ -425,6 +440,8 @@ export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 			});
 		}
 	}
+	// Link types by placement and what they return (verified live, 2026-10-14). Joined link-entities
+	// accept all nine types, including the four the docs describe for use inside a filter.
 	const filterLinkIds = new Set(
 		scopes.flatMap((s) =>
 			s.filters.flatMap(({ filter }) => (filter.links ?? []).map((l) => l.id)),

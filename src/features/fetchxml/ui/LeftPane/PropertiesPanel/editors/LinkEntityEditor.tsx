@@ -175,10 +175,25 @@ export function LinkEntityEditor({
 	// The picker couldn't load relationships or their display names (#201)
 	const [loadIssue, setLoadIssue] = useState<RelationshipLoadIssue | undefined>(undefined);
 
-	// Offer the relationship picker until the link-entity has been set up
-	const shouldShowPicker = !node.name;
-	const [useRelationshipPicker, setUseRelationshipPicker] = useState(shouldShowPicker);
-	useEffect(() => setUseRelationshipPicker(shouldShowPicker), [node.id, shouldShowPicker]);
+	// Offer the relationship picker until the link-entity has an entity. Not while its name is typed:
+	// the field would move with each first and last letter (#455)
+	const isBlank = !node.name;
+	const typingEntity = useRef<{ wasBlank: boolean } | null>(null);
+	const [useRelationshipPicker, setUseRelationshipPicker] = useState(isBlank);
+	useEffect(() => {
+		if (!typingEntity.current) setUseRelationshipPicker(isBlank);
+	}, [node.id, isBlank]);
+	const leaveEntityField = () => {
+		const wasBlank = typingEntity.current?.wasBlank;
+		typingEntity.current = null;
+		setUseRelationshipPicker(isBlank);
+		// Typed for a new one: it gets an alias, as with a relationship. Without one, a second join to
+		// the same entity can't be filtered or sorted by.
+		if (wasBlank && node.name && !node.alias && fetchQuery)
+			onUpdate({
+				alias: generateUniqueAlias(node.name, collectTakenAliases(fetchQuery, node.id)),
+			});
+	};
 
 	const returned = [
 		node.attributes.length > 0 &&
@@ -318,7 +333,10 @@ export function LinkEntityEditor({
 		}
 		// A new link-entity gets an alias for the related entity; one that has an alias keeps it
 		if (!node.alias && typeof updates.name === "string" && updates.name && fetchQuery)
-			updates.alias = generateUniqueAlias(updates.name, collectTakenAliases(fetchQuery));
+			updates.alias = generateUniqueAlias(
+				updates.name,
+				collectTakenAliases(fetchQuery, node.id),
+			);
 		onUpdate(updates);
 		setUseRelationshipPicker(false);
 	};
@@ -431,7 +449,11 @@ export function LinkEntityEditor({
 					<Input
 						className={styles.mono}
 						value={node.name}
+						onFocus={() => {
+							typingEntity.current = { wasBlank: isBlank };
+						}}
 						onChange={(_, data) => onUpdate({ name: data.value })}
+						onBlur={leaveEntityField}
 						placeholder="e.g. contact"
 					/>
 				</InfoField>

@@ -136,7 +136,10 @@ function entityItems(entity: EntityNode | LinkEntityNode): TreeMenuItem[] {
 			key: "select-attributes",
 			label: "Select attributes…",
 			opensDialog: true,
-			disabledReason,
+			// There's no list to choose from before the entity is (#455)
+			disabledReason:
+				disabledReason ??
+				(entity.name ? undefined : "Choose this link-entity's entity first"),
 			run: (on) => on.onSelectAttributes(entity),
 		},
 		{

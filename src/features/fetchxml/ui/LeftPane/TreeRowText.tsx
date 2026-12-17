@@ -19,8 +19,12 @@ const useStyles = makeStyles({
 		marginLeft: "6px",
 		fontStyle: "italic",
 	},
+	// A long list of values doesn't fill the screen
 	line: {
-		display: "block",
+		display: "-webkit-box",
+		WebkitBoxOrient: "vertical",
+		WebkitLineClamp: 8,
+		overflow: "hidden",
 		overflowWrap: "anywhere",
 	},
 });
@@ -42,21 +46,23 @@ export interface TreeRowTextProps {
 export function TreeRowText({ label, caption, showCaption, hint, fullValue }: TreeRowTextProps) {
 	const styles = useStyles();
 	const text = useRef<HTMLSpanElement>(null);
-	const [lines, setLines] = useState<string[]>([]);
-	/** What the tooltip has to add to the row as it's drawn now: its commands take room on hover */
+	/** Whether the tooltip is wanted, and whether the row was cut off when that began */
+	const [shown, setShown] = useState<{ isCut: boolean } | null>(null);
+	/** As the row is drawn now: its commands take room on hover */
 	const measure = () => {
 		const box = text.current?.parentElement;
-		const isCut = !!box && box.scrollWidth > box.clientWidth;
-		return [
-			isCut && (hint ? `${label} ${hint}` : label),
-			fullValue,
-			isCut && caption !== label && caption,
-		].filter((line): line is string => !!line);
+		return { isCut: !!box && box.scrollWidth > box.clientWidth };
 	};
-	const latest = useRef(measure);
-	useEffect(() => {
-		latest.current = measure;
-	});
+	// Read from the row as it is, so the tooltip follows a change to it (Undo, names that arrive)
+	const isCut = !!shown?.isCut;
+	const lines = !shown
+		? []
+		: [
+				isCut && (hint ? `${label} ${hint}` : label),
+				// The logical form has it too
+				(!isCut || !caption?.includes(fullValue ?? "")) && fullValue,
+				isCut && caption !== label && caption,
+			].filter((line): line is string => !!line);
 
 	// Focus is on the row, not on this text
 	useEffect(() => {
@@ -67,12 +73,12 @@ export function TreeRowText({ label, caption, showCaption, hint, fullValue }: Tr
 			clearTimeout(timer);
 			timer = setTimeout(() => {
 				if (document.activeElement === row && row.matches(":focus-visible"))
-					setLines(latest.current());
+					setShown(measure());
 			}, SHOW_DELAY_MS);
 		};
 		const hide = () => {
 			clearTimeout(timer);
-			setLines([]);
+			setShown(null);
 		};
 		const onFocus = (e: FocusEvent) => (e.target === row ? show() : undefined);
 		const onBlur = (e: FocusEvent) => (e.target === row ? hide() : undefined);
@@ -89,7 +95,7 @@ export function TreeRowText({ label, caption, showCaption, hint, fullValue }: Tr
 		<Tooltip
 			relationship="inaccessible"
 			visible={lines.length > 0}
-			onVisibleChange={(_, data) => setLines(data.visible ? measure() : [])}
+			onVisibleChange={(_, data) => setShown(data.visible ? measure() : null)}
 			content={lines.map((line) => (
 				<span key={line} className={styles.line}>
 					{line}

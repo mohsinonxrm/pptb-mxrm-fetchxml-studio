@@ -173,6 +173,19 @@ describe("collectAdvisories", () => {
 });
 
 describe("nodeLocations", () => {
+	it("names what isn't chosen yet as the tree does (#455)", () => {
+		const fetch = parseFetchXml(
+			`<fetch><entity name="account"><attribute name=""/><order/><link-entity name=""><attribute name=""/></link-entity><link-entity name="" alias="x"/></entity></fetch>`,
+		).fetchNode!;
+		expect([...nodeLocations(fetch).values()].slice(2)).toEqual([
+			"account › (no attribute)",
+			"account › order (no attribute)",
+			"account › (no entity)",
+			"account › (no entity) › (no attribute)",
+			"account › (no entity) (x)",
+		]);
+	});
+
 	it("names nested filters once and qualifies entityname", () => {
 		const fetch = parse(
 			`<fetch><entity name="contact"><attribute name="fullname" /><filter><filter type="or"><condition entityname="a" attribute="name" operator="eq" value="x" /></filter></filter><link-entity name="account" from="accountid" to="parentcustomerid" alias="a" /><order entityname="a" attribute="name" /></entity></fetch>`,

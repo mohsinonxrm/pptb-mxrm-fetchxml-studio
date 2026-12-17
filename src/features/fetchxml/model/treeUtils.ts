@@ -90,8 +90,8 @@ export function collectLinkEntityReferences(node: FetchNode | null): LinkEntityR
 	const references: LinkEntityReference[] = [];
 
 	function collectFromEntity(entity: EntityNode | LinkEntityNode): void {
-		// For link-entities, add them as references
-		if (entity.type === "link-entity") {
+		// For link-entities, add them as references, once they have an entity (#455)
+		if (entity.type === "link-entity" && entity.name) {
 			const linkEntity = entity as LinkEntityNode;
 			const identifier = linkEntity.alias || linkEntity.name;
 			references.push({

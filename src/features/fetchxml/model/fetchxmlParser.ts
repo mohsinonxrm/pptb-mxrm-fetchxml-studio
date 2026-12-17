@@ -1048,7 +1048,7 @@ function parseLinkEntity(linkElement: Element, issues: ParseIssue[]): LinkEntity
 	const from = linkElement.getAttribute("from") || "";
 	const to = linkElement.getAttribute("to") || "";
 
-	// Without a name: validateQueryRules says so, for the tree too (#462)
+	// Without a name, from or to: validateQueryRules says so, for the tree too (#462, #455)
 	// Live-validated: from="" and to="" together return HTTP 200 with zero rows — silently wrong.
 	const hasFrom = linkElement.hasAttribute("from");
 	const hasTo = linkElement.hasAttribute("to");
@@ -1057,14 +1057,6 @@ function parseLinkEntity(linkElement: Element, issues: ParseIssue[]): LinkEntity
 			message: `Link-entity '${name}' has empty 'from' and 'to' attributes; Dataverse returns no rows for this. Set both, or remove them for a system many-to-many relationship.`,
 			element: "link-entity",
 			severity: "fatal",
-			kind: "invalid",
-		});
-	} else if (!from || !to) {
-		const missing = [!from && "'from'", !to && "'to'"].filter(Boolean).join(" and ");
-		issues.push({
-			message: `Link-entity '${name}' is missing ${missing}. Dataverse can only infer the join for a system many-to-many relationship.`,
-			element: "link-entity",
-			severity: "warning",
 			kind: "invalid",
 		});
 	}

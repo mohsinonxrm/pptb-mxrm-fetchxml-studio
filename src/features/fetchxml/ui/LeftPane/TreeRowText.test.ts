@@ -82,6 +82,28 @@ describe("a tree row's text (#454)", () => {
 		expect(tooltip()).toEqual([`${ROW.label} (no attributes)`, fullValue, ROW.caption]);
 	});
 
+	it("follows its row while it shows (an undo, a name that arrives)", async () => {
+		await show({}, [300, 200]);
+		await point("pointerover");
+		await show({ label: "Account Name equals x", caption: "name eq = x" }, [300, 200]);
+		expect(tooltip()).toEqual(["Account Name equals x", "name eq = x"]);
+	});
+
+	it("says a shortened ID once when the logical form has it too", async () => {
+		await show({ fullValue: "1111-2222", caption: "ownerid eq = 1111-2222" }, [300, 200]);
+		await point("pointerover");
+		expect(tooltip()).toEqual([ROW.label, "ownerid eq = 1111-2222"]);
+	});
+
+	it("Escape closes it", async () => {
+		await show({}, [300, 200]);
+		await point("pointerover");
+		await act(async () => {
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		});
+		expect(tooltip()).toEqual([]);
+	});
+
 	it("measures when it shows: the row's commands take room on hover", async () => {
 		await show({}, [200, 200]);
 		boxWidth = 150;

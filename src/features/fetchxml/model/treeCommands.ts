@@ -121,8 +121,11 @@ function copyOf<T extends DuplicableNode>(
 	const linkAliases = new Map<string, string>();
 	const ownAlias = new Map<LinkEntityNode, string | undefined>();
 	for (const link of linksIn(original)) {
+		// One without an entity yet gets its alias with it (#455)
 		const alias =
-			link.alias || joins.has(link) ? nextAlias(link.alias || link.name, taken) : undefined;
+			link.alias || (link.name && joins.has(link))
+				? nextAlias(link.alias || link.name, taken)
+				: undefined;
 		ownAlias.set(link, alias);
 		// The root entity's name always means the root entity, also when a link-entity has it as its alias
 		if (link.alias && alias && link.alias !== fetch.entity.name)

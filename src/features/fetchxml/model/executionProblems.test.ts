@@ -3,8 +3,8 @@
  * was run on a live environment (2026-12-16), read-only; the error codes are Dataverse's answers.
  */
 import { describe, expect, it } from "vitest";
-import { getExecutionErrors, parseFetchXml } from "./fetchxmlParser";
-import { executionProblems } from "./fetchxmlRules";
+import { getBlockingWarnings, getExecutionErrors, parseFetchXml } from "./fetchxmlParser";
+import { executionProblems, validateQueryRules } from "./fetchxmlRules";
 
 const entity = (body: string, fetch = "") =>
 	`<fetch${fetch}><entity name="account"><attribute name="name"/>${body}</entity></fetch>`;
@@ -119,6 +119,37 @@ describe("queries Dataverse rejects", () => {
 		expect(tree).toHaveLength(1);
 		expect(tree[0]).toMatch(message);
 		expect(editor).toEqual(tree);
+	});
+
+	it("what isn't chosen is the one thing it says, in an aggregate query too (#455)", () => {
+		const { tree, editor } = problems(
+			'<fetch aggregate="true"><entity name="account"><attribute name=""/><link-entity name=""/></entity></fetch>',
+		);
+		expect(tree).toHaveLength(2);
+		expect(editor).toEqual(tree);
+	});
+
+	it("a link-entity without from or to is a warning, in the tree too: it can be valid (#455)", () => {
+		for (const [attributes, missing] of [
+			["", "'from' and 'to'"],
+			[' from="a"', "'to'"],
+			[' to="b"', "'from'"],
+		]) {
+			const result = parseFetchXml(entity(`<link-entity name="contact"${attributes}/>`));
+			expect(executionProblems(result.fetchNode!)).toEqual([]);
+			const warnings = validateQueryRules(result.fetchNode!).filter(
+				(f) => f.severity === "warning",
+			);
+			expect(warnings.map((w) => [w.nodeId, w.message])).toEqual([
+				[
+					result.fetchNode!.entity.links[0].id,
+					`Link-entity 'contact' is missing ${missing}. Dataverse can only infer the join for a system many-to-many relationship.`,
+				],
+			]);
+			expect(getBlockingWarnings(result).map((w) => w.message)).toEqual([
+				warnings[0].message,
+			]);
+		}
 	});
 
 	it("a sort by nothing (0x80041133), as Properties leaves one whose attribute is cleared", () => {

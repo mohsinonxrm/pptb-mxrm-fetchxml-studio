@@ -98,7 +98,7 @@ export function AttributePicker({
 	const selectedOptions = picked ? [picked] : [];
 
 	if (error) {
-		// Fallback to a free-text input on error (e.g. a new link-entity's placeholder name). Keeps
+		// Fallback to a free-text input on error. Keeps
 		// selectedOptions: React reuses this Combobox, and Fluent's controlled state becomes undefined
 		// (and crashes the app) if the prop disappears.
 		return (
@@ -118,8 +118,15 @@ export function AttributePicker({
 			aria-labelledby={comboId}
 			{...pickerProps}
 			selectedOptions={selectedOptions}
-			placeholder={loading ? "Loading attributes…" : placeholder}
-			disabled={disabled || loading}
+			placeholder={
+				!entityLogicalName
+					? "Choose the entity first"
+					: loading
+						? "Loading attributes…"
+						: placeholder
+			}
+			// Without an entity there's nothing to choose from: a new link-entity's comes first (#455)
+			disabled={disabled || loading || !entityLogicalName}
 			// Disabled only until the attributes load: focus on its way here waits for it (#282)
 			aria-busy={loading || undefined}
 			clearable

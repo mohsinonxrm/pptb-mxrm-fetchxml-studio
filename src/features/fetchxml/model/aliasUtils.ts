@@ -6,7 +6,7 @@
  *   - First character must be a letter or underscore: [A-Za-z_]
  */
 
-import type { FetchNode } from "./nodes";
+import type { FetchNode, NodeId } from "./nodes";
 import { collectAllLinkEntities } from "./treeUtils";
 
 const ALIAS_INVALID_CHARS = /[^A-Za-z0-9_]/g;
@@ -42,11 +42,15 @@ export function sanitizeAlias(raw: string): string {
  * The names a new link-entity's alias can't have: other link-entities' aliases, the root entity's
  * name (entityname with it means the root entity, #401, so a self-join couldn't be filtered or sorted
  * by its columns, #451), and the names of link-entities without an alias, which that name refers to.
+ * `exceptId` is the link-entity the alias is for.
  */
-export function collectTakenAliases(fetch: FetchNode): Set<string> {
+export function collectTakenAliases(fetch: FetchNode, exceptId?: NodeId): Set<string> {
 	return new Set([
 		fetch.entity.name,
-		...collectAllLinkEntities(fetch).map((link) => link.alias || link.name),
+		...collectAllLinkEntities(fetch)
+			.filter((link) => link.id !== exceptId)
+			.map((link) => link.alias || link.name)
+			.filter(Boolean),
 	]);
 }
 

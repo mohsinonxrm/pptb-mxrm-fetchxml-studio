@@ -84,7 +84,7 @@ describe("showsNoAttributesHint (#24)", () => {
 	it("doesn't show before its entity is chosen (#455)", () => {
 		expect(showsNoAttributesHint(link({ name: "" }))).toBe(false);
 		expect(readableLink(link({ name: "" }), undefined)).toEqual({
-			label: "(no entity) · inner join",
+			label: "(no entity) · outer join",
 		});
 	});
 

@@ -20,7 +20,8 @@ import { NON_RETURNING_LINK_TYPES } from "./fetchxmlRules";
 import { ALL_OPERATORS } from "./operators";
 
 /** A link-entity whose entity hasn't been chosen yet (#455), as "(no attribute)" in a condition */
-const NO_ENTITY = "(no entity)";
+export const NO_ENTITY = "(no entity)";
+export const NO_ATTRIBUTE = "(no attribute)";
 
 /**
  * The lookup a link-entity joins on (#25): the parent's `to` attribute for many-to-one, the related
@@ -182,8 +183,7 @@ export function readableAttribute(
 ): ReadableLabel {
 	const as = attr.alias ? ` (as ${attr.alias})` : "";
 	const display = attr.name ? displayNameOf(meta) : undefined;
-	if (!display || display === attr.name)
-		return { label: `${attr.name || "(no attribute)"}${as}` };
+	if (!display || display === attr.name) return { label: `${attr.name || NO_ATTRIBUTE}${as}` };
 	return { label: `${display}${as}`, caption: attr.name };
 }
 
@@ -199,7 +199,7 @@ export function readableOrder(
 	const direction = order.descending ? "descending" : "ascending";
 	const prefix = entityPrefix(order.entityname);
 	if (order.alias) return { label: `Sort: ${prefix}${order.alias} ${direction}` };
-	if (!order.attribute) return { label: `Sort: (no attribute) ${direction}` };
+	if (!order.attribute) return { label: `Sort: ${NO_ATTRIBUTE} ${direction}` };
 	const logical = `${prefix}${order.attribute}`;
 	const display = displayNameOf(meta);
 	if (!display || display === order.attribute) return { label: `Sort: ${logical} ${direction}` };
@@ -289,7 +289,7 @@ export function conditionLogicalText(
 	const requiresValue = operatorDefinition(condition.operator)?.requiresValue ?? true;
 	const attribute = condition.attribute
 		? `${entityPrefix(condition.entityname)}${condition.attribute}`
-		: "(no attribute)";
+		: NO_ATTRIBUTE;
 	const text = `${attribute} ${condition.operator || "(no operator)"}`;
 	if (requiresValue && condition.valueof) return `${text} → ${condition.valueof}`;
 	if (requiresValue && hasValue(condition.value))

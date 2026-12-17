@@ -167,6 +167,12 @@ describe("Duplicate", () => {
 		expect(duplicated(fetch, fetch.entity.links[0].id)).toContain('alias="account_a1"');
 	});
 
+	it("one without an entity yet has none to make an alias from (#455)", () => {
+		const blank = '<link-entity name=""></link-entity>';
+		const fetch = parse(blank);
+		expect(duplicated(fetch, fetch.entity.links[0].id)).toBe(blank + blank);
+	});
+
 	it("link-entities in a filter keep having no alias: nothing can name them", () => {
 		const any = '<link-entity name="task" from="a" to="b" link-type="any"></link-entity>';
 		const fetch = parse(`<filter type="or">${any}</filter>`);

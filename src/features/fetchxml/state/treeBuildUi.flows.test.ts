@@ -22,6 +22,7 @@ import {
 	menuItemLabel,
 	removeHost,
 	render,
+	typeInto,
 } from "../../../shared/testing/ui";
 
 afterEach(() => {
@@ -319,6 +320,66 @@ describe("UI: building nested link-entities from the tree (#345)", { timeout: 30
 		await pickRelationship("account_primary_contact");
 		const aliases = builder!.fetchQuery!.entity.links.map((l) => l.alias);
 		expect(aliases).toEqual(["contact", "contact_a1"]);
+	});
+});
+
+describe("UI: a link-entity whose entity is typed (#455)", { timeout: 30_000 }, () => {
+	const entityField = () =>
+		document.querySelector<HTMLInputElement>('input[placeholder="e.g. contact"]')!;
+	const focusEvent = (type: "focusin" | "focusout") =>
+		act(async () => {
+			entityField().dispatchEvent(new FocusEvent(type, { bubbles: true }));
+		});
+	const picker = () =>
+		document.body.textContent?.includes("Fills in the entity and the attributes");
+	const typeEntity = async (...names: string[]) => {
+		await focusEvent("focusin");
+		for (const name of names) await typeInto(entityField(), name);
+	};
+
+	it("keeps the field where it is while typing, then gets an alias of its own", async () => {
+		await startUi("account");
+		const root = builder!.fetchQuery!.entity.id;
+		for (const alias of ["contact", "contact_a1"]) {
+			await chooseFromContextMenu(root, "Link-entity");
+			expect(picker()).toBe(true);
+			await typeEntity("c", "contact", "", "contact");
+			expect(picker()).toBe(true);
+			const link = () => builder!.fetchQuery!.entity.links.at(-1)!;
+			expect(link().alias).toBeUndefined();
+			await focusEvent("focusout");
+			expect(picker()).toBe(false);
+			expect(link().alias).toBe(alias);
+		}
+		// Changed later, the alias stays; taken away, it isn't put back
+		const { id } = builder!.fetchQuery!.entity.links[1];
+		await typeEntity("lead");
+		await focusEvent("focusout");
+		expect(builder!.fetchQuery!.entity.links[1]).toMatchObject({
+			name: "lead",
+			alias: "contact_a1",
+		});
+		await act(async () => builder!.updateNode(id, { alias: undefined }));
+		await typeEntity("task");
+		await focusEvent("focusout");
+		expect(builder!.fetchQuery!.entity.links[1].alias).toBeUndefined();
+	});
+
+	it("without an entity, what needs one waits and says so", async () => {
+		await startUi("account");
+		await chooseFromContextMenu(builder!.fetchQuery!.entity.id, "Link-entity");
+		const link = selectedId();
+		const menu = await contextMenu(link);
+		expectDisabledWithReason(
+			menu.get("Select attributes…"),
+			"Choose this link-entity's entity first",
+		);
+		await click(menu.get("Blank attribute"));
+		const attribute = document.querySelector<HTMLInputElement>(
+			"[data-properties] [data-first-field] input",
+		);
+		expect(attribute?.placeholder).toBe("Choose the entity first");
+		expect(attribute?.disabled).toBe(true);
 	});
 });
 
