@@ -105,10 +105,11 @@ export function ResultsTabBars({
 					</Link>
 					{others.length > 0 && (
 						<>
-							{" and "}
+							. There {others.length === 1 ? "is" : "are"}{" "}
 							<Link as="button" onClick={onViewAdvisories}>
 								{more}
 							</Link>
+							.
 						</>
 					)}
 				</MessageBarBody>

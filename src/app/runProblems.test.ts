@@ -103,7 +103,7 @@ describe("Run and what Dataverse would reject (#462)", () => {
 			const app = await launch(query(NO_ATTRIBUTE + NO_OPERATOR));
 			await click(button("Run", document));
 			await app.waitFor(() => !!bar());
-			expect(link("1 more problem")).toBeTruthy();
+			expect(bar()?.textContent).toContain("Show it in the tree. There is 1 more problem.");
 			await click(link("1 more problem"));
 			await app.waitFor(() => isSelected("Advisories"));
 			expect(sent(app)).toEqual([]);
