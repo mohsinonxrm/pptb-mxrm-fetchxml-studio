@@ -675,6 +675,7 @@ function AppContent({
 					<TreeView
 						fetchQuery={builder.fetchQuery}
 						size={treeSizeFor(displaySettings.gridDensity)}
+						labels={displaySettings.treeLabels}
 						iconStyle={displaySettings.treeIconStyle}
 						attributeMetadata={attributeMetadata}
 						selectedNodeId={builder.selectedNodeId}

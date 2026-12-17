@@ -146,8 +146,19 @@ export function deleteTargetOf(node: TreeRowNode): DeleteTarget | undefined {
 export interface ReadableLabel {
 	label: string;
 	caption?: string;
+	/** The row's whole logical text, when the caption leaves out what the label says ("filter (and)", #442) */
+	logical?: string;
 	/** The full value(s) the label cut short (a lookup's GUID, owner decision 2), for a tooltip */
 	fullValue?: string;
+}
+
+/**
+ * The same row led by its logical text, with the readable one as its caption (#442, Settings › Tree
+ * labels › Logical names). A value isn't shortened there, so there's none to show in full.
+ */
+export function inLogicalNames({ label, caption, logical }: ReadableLabel): ReadableLabel {
+	const text = logical ?? caption ?? label;
+	return text === label ? { label } : { label: text, caption: label };
 }
 
 /** The attribute metadata a label reads: the display name, the type and the choices */
@@ -184,7 +195,7 @@ export function readableAttribute(
 	const as = attr.alias ? ` (as ${attr.alias})` : "";
 	const display = attr.name ? displayNameOf(meta) : undefined;
 	if (!display || display === attr.name) return { label: `${attr.name || NO_ATTRIBUTE}${as}` };
-	return { label: `${display}${as}`, caption: attr.name };
+	return { label: `${display}${as}`, caption: attr.name, logical: `${attr.name}${as}` };
 }
 
 /**
@@ -198,12 +209,13 @@ export function readableOrder(
 ): ReadableLabel {
 	const direction = order.descending ? "descending" : "ascending";
 	const prefix = entityPrefix(order.entityname);
-	if (order.alias) return { label: `Sort: ${prefix}${order.alias} ${direction}` };
-	if (!order.attribute) return { label: `Sort: ${NO_ATTRIBUTE} ${direction}` };
-	const logical = `${prefix}${order.attribute}`;
-	const display = displayNameOf(meta);
-	if (!display || display === order.attribute) return { label: `Sort: ${logical} ${direction}` };
-	return { label: `Sort: ${prefix}${display} ${direction}`, caption: logical };
+	const name = order.alias || order.attribute;
+	const written = name ? `${prefix}${name}` : NO_ATTRIBUTE;
+	const logical = `order ${written} ${direction}`;
+	const display = order.alias ? undefined : displayNameOf(meta);
+	if (!order.attribute || !display || display === order.attribute)
+		return { label: `Sort: ${written} ${direction}`, logical };
+	return { label: `Sort: ${prefix}${display} ${direction}`, caption: written, logical };
 }
 
 /** A filter: "All of these (and)" or "Any of these (or)", with "filter" as caption */
@@ -211,6 +223,7 @@ export function readableFilter(filter: Pick<FilterNode, "conjunction">): Readabl
 	return {
 		label: filter.conjunction === "or" ? "Any of these (or)" : "All of these (and)",
 		caption: "filter",
+		logical: `filter (${filter.conjunction})`,
 	};
 }
 
@@ -232,7 +245,7 @@ export function readableLink(
 	const logical = linkEntityLabel(link, parentPrimaryId);
 	const alias = link.alias ? ` (${link.alias})` : "";
 	const join = JOIN_WORDS[link.linkType] ?? link.linkType;
-	if (!link.name) return { label: `${NO_ENTITY}${alias} · ${join}` };
+	if (!link.name) return { label: `${NO_ENTITY}${alias} · ${join}`, logical };
 	if (!displayName) return { label: logical };
 	return { label: `${displayName}${alias} · ${join}`, caption: logical };
 }

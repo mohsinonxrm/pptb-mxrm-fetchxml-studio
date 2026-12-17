@@ -129,11 +129,16 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const show = async (fetchQuery: FetchNode, attributeMetadata = METADATA) => {
+const show = async (
+	fetchQuery: FetchNode,
+	attributeMetadata = METADATA,
+	labels: "display" | "logical" = "display",
+) => {
 	await render(
 		createElement(TreeView, {
 			fetchQuery,
 			attributeMetadata,
+			labels,
 			selectedNodeId: null,
 			onNodeSelect: () => {},
 			onAddAttribute: () => {},
@@ -367,6 +372,56 @@ describe("status icons (#283)", () => {
 		// The error's circle, not the warning's triangle
 		expect(both?.querySelector("svg")?.innerHTML).not.toBe(warningShape);
 		expect(describedBy(both)).toContain("at most 500 conditions");
+	});
+});
+
+describe("Tree labels: logical names (#442)", () => {
+	it("each row leads with its logical text; the readable one is its caption and description", async () => {
+		treeWidth = 1280;
+		await show(parse(QUERY), METADATA, "logical");
+		const GUID = "{3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c}";
+		const expected = [
+			["fetch", "Fetch query"],
+			["account", "Account"],
+			["name", "Account Name"],
+			["order name ascending", "Sort: Account Name ascending"],
+			["filter (and)", "All of these (and)"],
+			// The choice's label isn't loaded for it
+			["statecode eq = 0", "Status equals 0"],
+			["revenue gt = 1000000", "Annual Revenue is greater than 1,000,000"],
+			[`primarycontactid eq = ${GUID}`, "Primary Contact equals 3f2b1c9a…"],
+			["pc (outer)", "Contact (pc) · outer join"],
+			["emailaddress1", "Email"],
+		];
+		expect(rows().map((r) => [label(r), r.getAttribute("aria-description")])).toEqual(expected);
+		expect(rows().map((r) => caption(r))).toEqual(expected.map(([, readable]) => readable));
+		cleanup();
+		// Too narrow for captions: the logical text stays
+		treeWidth = 300;
+		await show(parse(QUERY), METADATA, "logical");
+		expect(rows().map((r) => [label(r), caption(r)])).toEqual(
+			expected.map(([logical]) => [logical, undefined]),
+		);
+	});
+
+	it("loads no choices for it", async () => {
+		const asked: string[] = [];
+		installHost({
+			dataverseAPI: {
+				queryData: async (query: unknown) => {
+					asked.push(String(query));
+					return { value: [] };
+				},
+			},
+		});
+		metadataCache.clear();
+		const choices = () => asked.filter((q) => /OptionSet/.test(q));
+		await show(parse(QUERY), METADATA, "logical");
+		expect(choices()).toEqual([]);
+		cleanup();
+		await show(parse(QUERY));
+		expect(choices()).toHaveLength(1);
+		removeHost();
 	});
 });
 

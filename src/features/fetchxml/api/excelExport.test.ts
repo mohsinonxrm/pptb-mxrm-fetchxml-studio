@@ -141,6 +141,7 @@ describe("exportToExcelLocal", () => {
 				entityScopeMode: "all",
 				advancedFindOnly: true,
 				gridDensity: "medium",
+				treeLabels: "display",
 				treeIconStyle: "tinted",
 			},
 		});
@@ -298,6 +299,7 @@ describe("exportToExcelLocal: currencies, precision, dates and time zones (#184)
 				entityScopeMode: "all",
 				advancedFindOnly: true,
 				gridDensity: "medium",
+				treeLabels: "display",
 				treeIconStyle: "tinted",
 			},
 		});

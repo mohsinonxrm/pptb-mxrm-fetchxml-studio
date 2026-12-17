@@ -39,5 +39,10 @@ describe("grid and tree density (#228)", () => {
 		expect(mergeWithDefaults({ gridDensity: "huge" }).gridDensity).toBe("medium");
 		expect(mergeWithDefaults({ gridDensity: "extra-small" }).gridDensity).toBe("extra-small");
 		expect(mergeWithDefaults(null)).toEqual(defaultDisplaySettings);
+		// Tree labels (#442)
+		expect(defaultDisplaySettings.treeLabels).toBe("display");
+		expect(mergeWithDefaults({ useLogicalNames: true }).treeLabels).toBe("display");
+		expect(mergeWithDefaults({ treeLabels: "both" }).treeLabels).toBe("display");
+		expect(mergeWithDefaults({ treeLabels: "logical" }).treeLabels).toBe("logical");
 	});
 });

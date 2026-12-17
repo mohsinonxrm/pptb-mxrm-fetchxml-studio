@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	inLogicalNames,
 	conditionLogicalText,
 	countDescendants,
 	containerName,
@@ -16,6 +17,7 @@ import {
 	showsNoAttributesHint,
 	type LabelAttribute,
 	type TreeRowNode,
+	type ReadableLabel,
 } from "./treeLabels";
 import { parseFetchXml } from "./fetchxmlParser";
 import { ALL_OPERATORS, operatorValueShape } from "./operators";
@@ -83,7 +85,7 @@ describe("showsNoAttributesHint (#24)", () => {
 
 	it("doesn't show before its entity is chosen (#455)", () => {
 		expect(showsNoAttributesHint(link({ name: "" }))).toBe(false);
-		expect(readableLink(link({ name: "" }), undefined)).toEqual({
+		expect(readableLink(link({ name: "" }), undefined)).toMatchObject({
 			label: "(no entity) · outer join",
 		});
 	});
@@ -492,18 +494,20 @@ describe("readableCondition (#283)", () => {
 
 describe("readableOrder (#283)", () => {
 	it("reads the direction as words, with the logical name as caption", () => {
-		expect(readableOrder({ attribute: "name" }, meta("String"))).toEqual({
+		expect(readableOrder({ attribute: "name" }, meta("String"))).toMatchObject({
 			label: "Sort: Account Name ascending",
 			caption: "name",
 		});
-		expect(readableOrder({ attribute: "revenue", descending: true }, meta("Money"))).toEqual({
+		expect(
+			readableOrder({ attribute: "revenue", descending: true }, meta("Money")),
+		).toMatchObject({
 			label: "Sort: Annual Revenue descending",
 			caption: "revenue",
 		});
 	});
 
 	it("reads an aggregate alias sort by its alias", () => {
-		expect(readableOrder({ alias: "total", descending: true })).toEqual({
+		expect(readableOrder({ alias: "total", descending: true })).toMatchObject({
 			label: "Sort: total descending",
 		});
 	});
@@ -514,18 +518,20 @@ describe("readableOrder (#283)", () => {
 				{ attribute: "fullname", entityname: "pc" },
 				{ DisplayName: text("Full Name") },
 			),
-		).toEqual({ label: "Sort: pc.Full Name ascending", caption: "pc.fullname" });
-		expect(readableOrder({ attribute: "name" })).toEqual({ label: "Sort: name ascending" });
+		).toMatchObject({ label: "Sort: pc.Full Name ascending", caption: "pc.fullname" });
+		expect(readableOrder({ attribute: "name" })).toMatchObject({
+			label: "Sort: name ascending",
+		});
 	});
 });
 
 describe("readableFilter (#283)", () => {
 	it("reads the conjunction as words, with 'filter' as caption", () => {
-		expect(readableFilter({ conjunction: "and" })).toEqual({
+		expect(readableFilter({ conjunction: "and" })).toMatchObject({
 			label: "All of these (and)",
 			caption: "filter",
 		});
-		expect(readableFilter({ conjunction: "or" })).toEqual({
+		expect(readableFilter({ conjunction: "or" })).toMatchObject({
 			label: "Any of these (or)",
 			caption: "filter",
 		});
@@ -563,23 +569,25 @@ describe("readableLink (#283)", () => {
 
 describe("readableAttribute and readableEntity (#283)", () => {
 	it("reads the display name, with the logical name as caption", () => {
-		expect(readableAttribute({ name: "name" }, meta("String"))).toEqual({
+		expect(readableAttribute({ name: "name" }, meta("String"))).toMatchObject({
 			label: "Account Name",
 			caption: "name",
 		});
-		expect(readableAttribute({ name: "name", alias: "n" }, meta("String"))).toEqual({
+		expect(readableAttribute({ name: "name", alias: "n" }, meta("String"))).toMatchObject({
 			label: "Account Name (as n)",
 			caption: "name",
 		});
-		expect(readableEntity("account", "Account")).toEqual({
+		expect(readableEntity("account", "Account")).toMatchObject({
 			label: "Account",
 			caption: "account",
 		});
 	});
 
 	it("keeps the logical name, without a caption, while metadata loads", () => {
-		expect(readableAttribute({ name: "name", alias: "n" })).toEqual({ label: "name (as n)" });
-		expect(readableEntity("account")).toEqual({ label: "account" });
+		expect(readableAttribute({ name: "name", alias: "n" })).toMatchObject({
+			label: "name (as n)",
+		});
+		expect(readableEntity("account")).toMatchObject({ label: "account" });
 	});
 });
 
@@ -688,5 +696,69 @@ describe("deleteTargetOf (#24, #283)", () => {
 	it("has nothing for the query and the root entity, which can't be deleted", () => {
 		expect(deleteTargetOf(fetch)).toBeUndefined();
 		expect(deleteTargetOf(entity)).toBeUndefined();
+	});
+});
+
+describe("inLogicalNames (#442)", () => {
+	const swapped = (text: ReadableLabel) => {
+		const { label, caption, ...rest } = inLogicalNames(text);
+		expect(rest).toEqual({});
+		return [label, caption];
+	};
+	it("leads with the logical text, with the readable one as caption", () => {
+		expect(swapped(readableEntity("account", "Account"))).toEqual(["account", "Account"]);
+		expect(swapped(readableAttribute({ name: "name", alias: "n" }, meta("String")))).toEqual([
+			"name (as n)",
+			"Account Name (as n)",
+		]);
+		expect(swapped(readableLink(link({ alias: "pc" }), "Contact"))).toEqual([
+			"pc (outer)",
+			"Contact (pc) · outer join",
+		]);
+	});
+
+	it("keeps what the caption leaves out: and / or, and a sort's direction", () => {
+		expect(swapped(readableFilter({ conjunction: "or" }))).toEqual([
+			"filter (or)",
+			"Any of these (or)",
+		]);
+		expect(
+			swapped(readableOrder({ attribute: "name", descending: true }, meta("String"))),
+		).toEqual(["order name descending", "Sort: Account Name descending"]);
+		expect(swapped(readableOrder({ alias: "total", entityname: "pc" }))).toEqual([
+			"order pc.total ascending",
+			"Sort: pc.total ascending",
+		]);
+	});
+
+	it("shows a lookup's ID in full, so there's no shortened value to explain", () => {
+		const id = "3f2b1c9a-0d4e-4f5a-8b6c-7d8e9f0a1b2c";
+		const text = readableCondition(
+			{ attribute: "primarycontactid", operator: "eq", value: id },
+			{
+				attribute: {
+					DisplayName: { UserLocalizedLabel: { Label: "Primary Contact" } },
+					AttributeType: "Lookup",
+				},
+			},
+		);
+		expect(text.fullValue).toBe(id);
+		expect(swapped(text)).toEqual([
+			`primarycontactid eq = ${id}`,
+			"Primary Contact equals 3f2b1c9a…",
+		]);
+	});
+
+	it("has one text while names load, and for what isn't chosen yet", () => {
+		expect(swapped(readableAttribute({ name: "name" }))).toEqual(["name", undefined]);
+		expect(swapped(readableAttribute({ name: "" }))).toEqual(["(no attribute)", undefined]);
+		expect(swapped(readableOrder({}))).toEqual([
+			"order (no attribute) ascending",
+			"Sort: (no attribute) ascending",
+		]);
+		expect(swapped(readableLink(link({ name: "", from: "", to: "" }), undefined))).toEqual([
+			"(no entity) (outer)",
+			"(no entity) · outer join",
+		]);
 	});
 });

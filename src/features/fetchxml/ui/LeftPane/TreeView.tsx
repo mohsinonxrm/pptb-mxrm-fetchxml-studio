@@ -44,6 +44,7 @@ import { nodeEntities } from "../../model/advisories";
 import {
 	deleteTargetOf,
 	displayNameOf,
+	inLogicalNames,
 	readableAttribute,
 	readableCondition,
 	readableEntity,
@@ -84,6 +85,7 @@ import { matches } from "../../../../app/shortcuts/registry";
 import { TreeMenu } from "./TreeMenu";
 import { TreeRowLayout } from "./TreeRowLayout";
 import { TreeRowText } from "./TreeRowText";
+import type { TreeLabels } from "../../model/displaySettings";
 
 /** Captions show when the tree is at least this wide (#283, the design's breakpoint) */
 export const CAPTION_MIN_WIDTH = 340;
@@ -278,6 +280,8 @@ interface TreeViewProps extends TreeAddActions {
 	fetchQuery: FetchNode;
 	/** Fluent Tree size, from the grid and tree density (#228) */
 	size?: "medium" | "small";
+	/** What rows show first, from Settings (#442) */
+	labels?: TreeLabels;
 	/** Tinted or Color node icons, from Settings (#230) */
 	iconStyle?: TreeIconStyle;
 	/** Attribute metadata of the query's entities, for the attribute icons (#230) */
@@ -316,6 +320,7 @@ interface TreeViewProps extends TreeAddActions {
 export function TreeView({
 	fetchQuery,
 	size = "medium",
+	labels = "display",
 	iconStyle = "tinted",
 	attributeMetadata,
 	selectedNodeId,
@@ -370,7 +375,12 @@ export function TreeView({
 	const entities = useMemo(() => nodeEntities(fetchQuery), [fetchQuery]);
 	const metaOf = (entityName: string | undefined, attribute: string | undefined) =>
 		entityName && attribute ? attributeMetadata?.get(entityName)?.get(attribute) : undefined;
-	const optionSets = useConditionOptionSets(fetchQuery, attributeMetadata, entities);
+	// Logical rows show values as written, so their choices' labels aren't loaded (#442)
+	const optionSets = useConditionOptionSets(
+		fetchQuery,
+		labels === "logical" ? undefined : attributeMetadata,
+		entities,
+	);
 	const formatOf = useColumnFormats(fetchQuery, attributeMetadata, entities);
 
 	// Captions show when the tree is at least 340 px wide (#283): the docked pane, the peek and the
@@ -908,7 +918,7 @@ export function TreeView({
 		renderRow({
 			node: fetch,
 			icon: nodeIcon(NODE_ICONS.fetch),
-			label: "Fetch query",
+			...readable({ label: "Fetch query", logical: "fetch" }),
 			badges: badgeList(
 				fetch.options.aggregate === true && { text: "Aggregate", color: "brand" },
 				fetch.options.distinct && { text: "Distinct" },
@@ -927,12 +937,14 @@ export function TreeView({
 		...container.links.map((link) => renderLinkEntityNode(link, container.name)),
 	];
 
-	/** A row's label and caption, and the tooltip of a value the label cut short (#283) */
-	const readable = ({ label, caption, fullValue }: ReadableLabel) => ({
-		label,
-		caption,
-		labelTooltip: fullValue,
-	});
+	/**
+	 * A row's label and caption, and the tooltip of a value the label cut short (#283): display names
+	 * first, or logical ones, by Settings › Tree labels (#442)
+	 */
+	const readable = (text: ReadableLabel) => {
+		const { label, caption, fullValue } = labels === "logical" ? inLogicalNames(text) : text;
+		return { label, caption, labelTooltip: fullValue };
+	};
 
 	// The root entity is the entity picker (#280): its display name with the logical name as caption,
 	// and Change entity… beside More actions. It can't be deleted (New query replaces it).
@@ -954,7 +966,7 @@ export function TreeView({
 		renderRow({
 			node,
 			icon: nodeIcon(NODE_ICONS.allAttributes),
-			label: "All attributes",
+			...readable({ label: "All attributes", logical: "all-attributes" }),
 		});
 
 	/** @param entityName - The entity / link-entity the attribute belongs to */
