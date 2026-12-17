@@ -24,6 +24,7 @@ import {
 	isSamePlace,
 	movedText,
 	movingNoun,
+	opensFor,
 	siblingMove,
 	siblingsAt,
 	validPlaces,
@@ -35,7 +36,7 @@ import { TreeMoveOverlay, type MoveView, type TreeMoveOverlayHandle } from "./Tr
 
 /** Pressing the gripper is a click until the pointer has gone this far */
 const DRAG_THRESHOLD = 5;
-/** Waiting this long over a closed branch opens it */
+/** Waiting this long over a closed filter opens it */
 export const OPEN_AFTER_MS = 600;
 /** Within this of the tree's top or bottom edge, it scrolls */
 const SCROLL_EDGE = 28;
@@ -238,7 +239,7 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 			if (!current?.pointer || move.current !== current) return;
 			show(current, hit(current));
 			const branch = closedBranchAt(current.pointer);
-			const over = branch === id ? null : branch;
+			const over = branch && opensFor(latest.current.ctx.fetch, id, branch) ? branch : null;
 			if (over === waitingOn) return;
 			waitingOn = over;
 			clearTimeout(openTimer);

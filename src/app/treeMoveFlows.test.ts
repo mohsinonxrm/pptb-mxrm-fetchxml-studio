@@ -280,6 +280,12 @@ describe("the gripper (#213)", () => {
 			const app = await launch();
 			await press(rowOf(OR), { key: "ArrowLeft" });
 			await app.waitFor(() => !rowOf(LIKE));
+			// Not for what can't go inside
+			await pickWithMouse("Account Name");
+			await dragTo(yOf(OR));
+			await settle(800);
+			expect(rowOf(LIKE)).toBeUndefined();
+			await release();
 			await pickWithMouse(STATUS);
 			await dragTo(yOf(OR));
 			await settle(300);

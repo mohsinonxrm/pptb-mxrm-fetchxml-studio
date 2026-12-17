@@ -404,6 +404,16 @@ export function siblingsAt(fetch: FetchNode, nodeId: NodeId, place: Place): Node
 
 // ---- Dragging
 
+/** Whether waiting over a closed branch opens it: a filter with places for this node inside */
+export function opensFor(fetch: FetchNode, nodeId: NodeId, branchId: NodeId): boolean {
+	const moving = locate(fetch).get(nodeId);
+	return (
+		!!moving &&
+		movesBetweenFilters(moving) &&
+		filtersOf(moving.owner, nodeId).some((filter) => filter.id === branchId)
+	);
+}
+
 /** The pointer on a row */
 export interface Pointer {
 	/** The row it's on */
