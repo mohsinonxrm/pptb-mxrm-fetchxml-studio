@@ -490,6 +490,34 @@ describe("after an add (#282)", () => {
 	);
 
 	it(
+		"with logical names in the tree, the toolbar's Add and the toasts name nodes that way too (#442)",
+		async () => {
+			const app = await launch();
+			const settingsButton = () =>
+				document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]');
+			await app.waitFor(() => !!settingsButton());
+			await click(settingsButton());
+			const logical = () =>
+				[
+					...document.querySelectorAll<HTMLInputElement>(
+						'[role="dialog"] input[type="radio"]',
+					),
+				].find((r) => r.labels?.[0].textContent?.startsWith("Logical names"));
+			await app.waitFor(() => !!logical());
+			await click(logical());
+			await app.waitFor(() => !!rowOf("account"));
+			await press(active(), { key: "Escape" });
+			await app.waitFor(() => !logical());
+			await openMenu(app, "the toolbar's Add", rowOf("account"));
+			expect(shape()[0]).toBe("[Add to account]");
+			await click(item("Order by"));
+			await app.waitFor(() => toastTitles()[0] === 'Added order to "account"');
+			app.expectClean();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
 		"each kind of add goes to its own first field; All attributes to its row",
 		async () => {
 			const app = await launch();
