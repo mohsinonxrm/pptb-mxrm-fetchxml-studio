@@ -189,6 +189,13 @@ function orderAliasScope(order: OrderNode, scope: Scope, links: LinkEntityNode[]
 	return scope.container.attributes;
 }
 
+/**
+ * What Dataverse is known to reject in the query: Run doesn't send it until it's fixed, from the tree
+ * (#462) as from the editor (getExecutionErrors). Warnings, which it might accept, don't stop a run.
+ */
+export const executionProblems = (fetch: FetchNode): RuleFinding[] =>
+	validateQueryRules(fetch).filter((finding) => finding.severity === "error");
+
 export function validateQueryRules(fetch: FetchNode): RuleFinding[] {
 	const findings: RuleFinding[] = [];
 	const aggregate = fetch.options.aggregate === true;

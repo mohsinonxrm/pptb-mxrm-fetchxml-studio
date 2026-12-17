@@ -19,7 +19,7 @@ import { ResultsCommandBar, type CloseMenuItem } from "./ResultsCommandBar";
 import type { RelatedEntityColumn } from "./AddColumnsPanel";
 import type { PagingNotice } from "../../api/paging";
 import { isAttributeInScope, useAdvancedFindOnly } from "../../state/metadataScope";
-import { NON_RETURNING_LINK_TYPES } from "../../model/fetchxmlRules";
+import { NON_RETURNING_LINK_TYPES, type RuleFinding } from "../../model/fetchxmlRules";
 import type { AttributeMetadata, RelationshipMetadata } from "../../api/pptbClient";
 import type { ConditionNode, FetchNode } from "../../model/nodes";
 import type { NewCondition } from "../../model/columnFilters";
@@ -134,6 +134,8 @@ interface PreviewTabsProps {
 	fetchQuery?: FetchNode | null;
 	/** Error message from a failed query execution (e.g. Dataverse API error) */
 	executeError?: string;
+	/** What kept the query from being sent to Dataverse (#462) */
+	runProblems?: readonly RuleFinding[];
 	/** Callback to dismiss the execute error */
 	onDismissExecuteError?: () => void;
 	/** Column layout configuration for ordering and sizing */
@@ -292,6 +294,7 @@ export function PreviewTabs({
 	onRetryExport,
 	exportDisabledReason,
 	executeError,
+	runProblems,
 	onDismissExecuteError,
 	entityDisplayName,
 	lookupRelationships,
@@ -706,6 +709,9 @@ export function PreviewTabs({
 									</div>
 									<ResultsTabBars
 										executeError={executeError}
+										runProblems={runProblems}
+										onSelectNode={onSelectNode}
+										onViewAdvisories={() => setSelectedTab("advisories")}
 										onRetryRun={run}
 										onDismissExecuteError={onDismissExecuteError}
 										isExporting={isExporting}
