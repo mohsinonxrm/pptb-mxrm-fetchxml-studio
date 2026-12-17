@@ -19,6 +19,7 @@ import {
 	expectDisabledWithReason,
 	flush,
 	installHost,
+	menuItemLabel,
 	removeHost,
 	render,
 } from "../../../shared/testing/ui";
@@ -152,7 +153,7 @@ function LeftPane() {
 			onAddSubfilter: b.addSubfilter,
 			onAddCondition: b.addCondition,
 			onAddLinkEntity: b.addLinkEntity,
-			onRemoveNode: b.removeNode,
+			onRemoveNode: (target) => b.removeNode(target.id),
 			onUpdateAttributes: b.updateAttributes,
 		}),
 		createElement(
@@ -202,7 +203,7 @@ async function contextMenu(nodeId: string): Promise<Map<string, HTMLElement>> {
 	});
 	await flush();
 	const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-	return new Map(items.map((i) => [(i.textContent ?? "").trim(), i]));
+	return new Map(items.map((i) => [menuItemLabel(i), i]));
 }
 
 async function chooseFromContextMenu(nodeId: string, label: string) {
@@ -231,6 +232,8 @@ async function pickRelationship(schemaName: string) {
 }
 
 const selectedId = () => builder!.selectedNodeId!;
+/** The root's filter: adding one selects the condition that comes inside it (#305) */
+const rootFilterId = () => builder!.fetchQuery!.entity.filters[0].id;
 
 // ---------------------------------------------------------------------------------------------
 
@@ -320,7 +323,7 @@ describe("UI: the Add menus of link-entities inside filters", { timeout: 30_000 
 		await startUi("account");
 		const root = builder!.fetchQuery!.entity.id;
 		await chooseFromContextMenu(root, "Filter");
-		const filter = selectedId();
+		const filter = rootFilterId();
 		const filterMenu = await contextMenu(filter);
 		expect([...filterMenu.keys()]).toEqual([
 			"Condition",
@@ -349,23 +352,26 @@ describe("UI: the Add menus of link-entities inside filters", { timeout: 30_000 
 		expect(nestedMenu.get("Blank attribute")?.getAttribute("aria-disabled")).not.toBe("true");
 	});
 
-	it("an entity that has a filter offers no second one, and says why (#279)", async () => {
+	it("an entity that has a filter offers a condition in it instead of a second one (#282)", async () => {
 		await startUi("account");
 		const root = builder!.fetchQuery!.entity.id;
 		await chooseFromContextMenu(root, "Filter");
 		const menu = await contextMenu(root);
-		expectDisabledWithReason(
-			menu.get("Filter"),
-			"This entity already has a filter. Add conditions to it, or add a sub-filter",
-		);
-		expect(menu.get("Order by")?.getAttribute("aria-disabled")).not.toBe("true");
+		expect(menu.has("Filter")).toBe(false);
+		const condition = menu.get("Condition (in the existing filter)");
+		expect(condition?.getAttribute("aria-disabled")).not.toBe("true");
+		await click(condition);
+		// Into the filter that's there, beside the one that came with it (#305)
+		expect(builder!.fetchQuery!.entity.filters).toHaveLength(1);
+		expect(builder!.fetchQuery!.entity.filters[0].conditions).toHaveLength(2);
+		expect(selectedId()).toBe(builder!.fetchQuery!.entity.filters[0].conditions[1].id);
 	});
 
 	it("the link type dropdown of a filter link-entity offers only any / not any / all / not all", async () => {
 		await startUi("account");
 		const root = builder!.fetchQuery!.entity.id;
 		await chooseFromContextMenu(root, "Filter");
-		await chooseFromContextMenu(selectedId(), "Link-entity (any/not any/all)");
+		await chooseFromContextMenu(rootFilterId(), "Link-entity (any/not any/all)");
 		const panel = document.querySelector("[data-properties]")!;
 		const dropdowns = [...panel.querySelectorAll<HTMLElement>('[role="combobox"]')];
 		const linkType = dropdowns.find((d) => d.textContent?.trim() === "Any");

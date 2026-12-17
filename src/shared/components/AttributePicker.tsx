@@ -120,6 +120,8 @@ export function AttributePicker({
 			selectedOptions={selectedOptions}
 			placeholder={loading ? "Loading attributes…" : placeholder}
 			disabled={disabled || loading}
+			// Disabled only until the attributes load: focus on its way here waits for it (#282)
+			aria-busy={loading || undefined}
 			clearable
 		>
 			{filteredChildren}

@@ -416,6 +416,36 @@ export function dropStaleRecordNames(
 	return next;
 }
 
+/**
+ * A new condition (#282): no attribute yet, so the tree, Properties and Advisories ask for one
+ * ("Choose an attribute") instead of the query naming an attribute that doesn't exist
+ */
+const blankCondition = (): ConditionNode => ({
+	id: generateId(),
+	type: "condition",
+	attribute: "",
+	operator: "eq",
+});
+
+/**
+ * A new filter or sub-filter with one blank condition inside (#305): a filter is added to put a
+ * condition in it, so the condition comes with it, selected, as one step
+ */
+function filterWithCondition(): { filter: FilterNode; condition: ConditionNode } {
+	const condition = blankCondition();
+	return {
+		condition,
+		filter: {
+			id: generateId(),
+			type: "filter",
+			conjunction: "and",
+			conditions: [condition],
+			subfilters: [],
+			links: [],
+		},
+	};
+}
+
 export function builderReducer(state: BuilderState, action: BuilderAction): BuilderState {
 	switch (action.type) {
 		case "NEW_QUERY":
@@ -676,6 +706,16 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
+			// Already there: select it, as adding an attribute twice does. Nothing changed, so it's no
+			// undo step (#282)
+			if (parent.allAttributes?.enabled) {
+				return {
+					...state,
+					selectedNodeId: parent.allAttributes.id,
+					selectedNode: parent.allAttributes,
+				};
+			}
+
 			// Create new all-attributes node
 			const newAllAttributes: AllAttributesNode = {
 				id: generateId(),
@@ -802,15 +842,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
-			// Create new filter node
-			const newFilter: FilterNode = {
-				id: generateId(),
-				type: "filter",
-				conjunction: "and",
-				conditions: [],
-				subfilters: [],
-				links: [],
-			};
+			const { filter: newFilter, condition: newCondition } = filterWithCondition();
 
 			// Update the tree immutably
 			const updatedFetch = updateNodeInTree(state.fetchQuery, action.parentId, (node) => {
@@ -824,8 +856,9 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			return {
 				...state,
 				fetchQuery: updatedFetch,
-				selectedNodeId: newFilter.id,
-				selectedNode: newFilter,
+				// The condition inside is what's filled in next (#305)
+				selectedNodeId: newCondition.id,
+				selectedNode: newCondition,
 				loadedView: null, // Clear view info - query modified
 			};
 		}
@@ -839,15 +872,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
-			// Create new nested filter node
-			const newSubfilter: FilterNode = {
-				id: generateId(),
-				type: "filter",
-				conjunction: "and",
-				conditions: [],
-				subfilters: [],
-				links: [],
-			};
+			const { filter: newSubfilter, condition: newCondition } = filterWithCondition();
 
 			// Update the tree immutably
 			const updatedFetch = updateNodeInTree(state.fetchQuery, action.filterId, (node) => {
@@ -861,8 +886,9 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			return {
 				...state,
 				fetchQuery: updatedFetch,
-				selectedNodeId: newSubfilter.id,
-				selectedNode: newSubfilter,
+				// The condition inside is what's filled in next (#305)
+				selectedNodeId: newCondition.id,
+				selectedNode: newCondition,
 				loadedView: null, // Clear view info - query modified
 			};
 		}
@@ -876,13 +902,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
-			// Create new condition node
-			const newCondition: ConditionNode = {
-				id: generateId(),
-				type: "condition",
-				attribute: "new_attribute",
-				operator: "eq",
-			};
+			const newCondition = blankCondition();
 
 			// Update the tree immutably
 			const updatedFetch = updateNodeInTree(state.fetchQuery, action.filterId, (node) => {

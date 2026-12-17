@@ -1,5 +1,5 @@
 /**
- * Undo and Redo for the tree toolbar's buttons and the keys (#192): runs the step, then announces it
+ * Undo and Redo for the tree toolbar's buttons, the keys (#192) and a toast's Undo (#282): runs the step, then announces it
  * politely ("Undone: Delete filter") through the app's announcer (#186), so screen reader users hear
  * what changed.
  *
@@ -19,6 +19,8 @@ export const ANNOUNCE_DELAY_MS = 300;
 export interface UndoRedo {
 	undo: () => void;
 	redo: () => void;
+	/** Undo, only while step `id` is the last one (a toast's Undo, #282) */
+	undoStep: (id: number) => void;
 }
 
 export function useUndoRedo(history: BuilderHistoryApi): UndoRedo {
@@ -52,5 +54,15 @@ export function useUndoRedo(history: BuilderHistoryApi): UndoRedo {
 		if (redoLabel) announce(`Redone: ${redoLabel}`);
 	}, [announce]);
 
-	return { undo, redo };
+	const undoStep = useCallback(
+		(id: number) => {
+			if (latest.current.history.lastEntryId !== id) return;
+			const { undoLabel, undoIfLast } = latest.current.history;
+			undoIfLast(id);
+			if (undoLabel) announce(`Undone: ${undoLabel}`);
+		},
+		[announce],
+	);
+
+	return { undo, redo, undoStep };
 }

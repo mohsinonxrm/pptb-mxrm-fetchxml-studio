@@ -13,6 +13,7 @@ import {
 	type AdvisorRuleId,
 	type RuleFinding,
 } from "./fetchxmlRules";
+import { conditionLogicalText } from "./treeLabels";
 import { adviseQueryMetadata, type AdvisorContext, type AdvisorMetadata } from "./queryAdvisor";
 import { resolveEntityname } from "./treeUtils";
 import type {
@@ -186,8 +187,9 @@ const containerLabel = (c: Container) =>
 	c.type === "link-entity" && c.alias ? `${c.name} (${c.alias})` : c.name;
 const qualified = (entityname: string | undefined, attribute: string | undefined) =>
 	`${entityname ? `${entityname}.` : ""}${attribute ?? ""}`;
-const conditionLabel = (c: ConditionNode) =>
-	`${qualified(c.entityname, c.attribute)} ${c.operator}`;
+/** As the tree's caption says it, without the value: "name eq", "(no attribute) eq" (#282) */
+const conditionLabel = ({ attribute, operator, entityname }: ConditionNode) =>
+	conditionLogicalText({ attribute, operator, entityname });
 const orderLabel = (o: OrderNode) => `order ${qualified(o.entityname, o.attribute ?? o.alias)}`;
 
 /** A location per node: its entity / link-entity path, then the node (consecutive filters shown once). */

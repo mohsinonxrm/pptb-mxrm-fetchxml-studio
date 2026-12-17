@@ -59,8 +59,11 @@ export interface BuilderContextValue extends BuilderState {
 	addAllAttributes: (parentId: NodeId) => void;
 	/** Add an order to an entity or link-entity: on `attribute` when given, else a placeholder to edit */
 	addOrder: (parentId: NodeId, attribute?: string) => void;
+	/** Add a filter with one blank condition inside, which is selected (#305) */
 	addFilter: (parentId: NodeId) => void;
+	/** Add a sub-filter with one blank condition inside, which is selected (#305) */
 	addSubfilter: (filterId: NodeId) => void;
+	/** Add a condition with no attribute yet */
 	addCondition: (filterId: NodeId) => void;
 	addLinkEntity: (parentId: NodeId) => void;
 	/** Add a link-entity with specific configuration, returns the new link-entity's ID */

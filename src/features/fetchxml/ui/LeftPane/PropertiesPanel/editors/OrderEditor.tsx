@@ -181,6 +181,7 @@ export function OrderEditor({
 					<InfoField
 						label="Attribute"
 						required
+						firstField
 						validation={worst(
 							!node.attribute && !node.alias
 								? { state: "error", message: "Choose an attribute to sort by." }
@@ -211,6 +212,7 @@ export function OrderEditor({
 					<InfoField
 						label="Sort by"
 						required
+						firstField
 						validation={worst(
 							!node.alias
 								? {

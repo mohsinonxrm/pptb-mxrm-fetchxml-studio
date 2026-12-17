@@ -345,6 +345,7 @@ export function LinkEntityEditor({
 					<SectionHeading>Relationship</SectionHeading>
 					<InfoField
 						label="Relationship"
+						firstField
 						hint={
 							!parentEntityName ? (
 								PARENT_NOT_SET

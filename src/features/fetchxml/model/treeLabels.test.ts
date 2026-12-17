@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
 	conditionLogicalText,
 	countDescendants,
-	deleteConfirmationText,
+	containerName,
 	deleteTargetOf,
+	deletedText,
 	linkEntityLabel,
 	linkEntityLookup,
 	readableAttribute,
@@ -14,6 +15,7 @@ import {
 	readableOrder,
 	showsNoAttributesHint,
 	type LabelAttribute,
+	type TreeRowNode,
 } from "./treeLabels";
 import { parseFetchXml } from "./fetchxmlParser";
 import { ALL_OPERATORS, operatorValueShape } from "./operators";
@@ -136,13 +138,32 @@ describe("countDescendants (#24)", () => {
 		expect(countDescendants(fetch.entity)).toBe(1 + 1 + 4 + 1 + 4 + 1);
 	});
 
-	it("is 0 for an empty link-entity (deleted without asking)", () => {
+	it("is 0 for an empty link-entity", () => {
 		expect(countDescendants(empty)).toBe(0);
 	});
 
-	it("words the confirmation for one and many items", () => {
-		expect(deleteConfirmationText(1)).toBe("This also deletes the item inside it.");
-		expect(deleteConfirmationText(4)).toBe("This also deletes the 4 items inside it.");
+	it("words the delete toast for a row alone, with one item and with many (#282)", () => {
+		expect(deletedText("Status equals Active", 0)).toBe('Deleted "Status equals Active"');
+		expect(deletedText("Any of these (or)", 1)).toBe(
+			'Deleted "Any of these (or)" and 1 item inside it',
+		);
+		expect(deletedText("All of these (and)", 6)).toBe(
+			'Deleted "All of these (and)" and 6 items inside it',
+		);
+	});
+
+	it("names what holds a node: display name, a telling alias, or the filter's words (#282)", () => {
+		const names = (logical: string) => ({ account: "Account", contact: "Contact" })[logical];
+		const link = { ...fetch.entity.links[0], name: "contact" };
+		expect(containerName(fetch.entity, names)).toBe("Account");
+		expect(containerName(fetch.entity, () => undefined)).toBe("account");
+		expect(containerName({ ...link, alias: "pc" }, names)).toBe("Contact (pc)");
+		expect(containerName({ ...link, alias: "contact" }, names)).toBe("Contact");
+		expect(containerName({ ...link, alias: undefined }, names)).toBe("Contact");
+		expect(containerName({ ...link, name: "", alias: undefined }, names)).toBe("link-entity");
+		const filter = { ...fetch.entity.filters[0] };
+		expect(containerName({ ...filter, conjunction: "and" }, names)).toBe("All of these (and)");
+		expect(containerName({ ...filter, conjunction: "or" }, names)).toBe("Any of these (or)");
 	});
 });
 
@@ -645,26 +666,16 @@ describe("deleteTargetOf (#24, #283)", () => {
 	const [filter] = entity.filters;
 	const [contact] = entity.links;
 
-	it("names what the row's Delete removes, and how many items inside it", () => {
-		expect(deleteTargetOf(entity.attributes[0])).toEqual({
-			id: entity.attributes[0].id,
-			title: "Delete attribute name?",
-			descendants: 0,
-		});
-		expect(deleteTargetOf(entity.orders[0])?.title).toBe("Delete order n (alias)?");
-		expect(deleteTargetOf(filter)).toEqual({
-			id: filter.id,
-			title: "Delete filter (or)?",
-			descendants: 2,
-		});
-		expect(deleteTargetOf(filter.conditions[0])?.title).toBe("Delete condition statecode?");
-		expect(deleteTargetOf(contact)).toEqual({
-			id: contact.id,
-			title: "Delete link-entity pc?",
-			descendants: 2,
-		});
-		expect(deleteTargetOf(contact.allAttributes!)?.title).toBe("Delete all attributes?");
-		expect(deleteTargetOf(contact.orders[0])?.title).toBe("Delete order fullname?");
+	it("says what Delete removes, and how many items inside it", () => {
+		const target = (node: TreeRowNode, descendants: number) =>
+			expect(deleteTargetOf(node)).toEqual({ id: node.id, descendants });
+		target(entity.attributes[0], 0);
+		target(entity.orders[0], 0);
+		target(filter, 2);
+		target(filter.conditions[0], 0);
+		target(contact, 2);
+		target(contact.allAttributes!, 0);
+		target(contact.orders[0], 0);
 	});
 
 	it("has nothing for the query and the root entity, which can't be deleted", () => {

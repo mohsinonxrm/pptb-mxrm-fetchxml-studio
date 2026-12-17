@@ -182,6 +182,15 @@ describe("nodeLocations", () => {
 		expect(locations).toContain("contact › order a.name");
 		expect(locations).toContain("contact › account (a)");
 	});
+
+	it("says a condition has no attribute yet, as the tree does (#282)", () => {
+		const fetch = parse(
+			`<fetch><entity name="account"><filter><condition attribute="" operator="eq" /></filter></entity></fetch>`,
+		);
+		expect([...nodeLocations(fetch).values()]).toContain(
+			"account › filter › (no attribute) eq",
+		);
+	});
 });
 
 describe("issueAttribute", () => {

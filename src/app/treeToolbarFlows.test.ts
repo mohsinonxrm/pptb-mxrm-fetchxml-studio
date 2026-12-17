@@ -1,13 +1,21 @@
 /**
- * The tree toolbar in the tool (#283, owner decisions of 2026-12-14): Add lists what the selected
- * row's "+" lists, Delete deletes as the row's Delete does and can't delete the root, More's Expand
+ * The tree toolbar in the tool (#283, owner decisions of 2026-12-14): Add lists the add part of the
+ * selected row's menu (#282), Delete deletes as the row's Delete does and can't delete the root, More's Expand
  * all and Collapse all open and close every branch, and its Change entity… starts the root row's
  * flow (#280), asking first when the root has content.
  */
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, type AppHarness } from "../shared/testing/app";
-import { button, cleanup, click, flush, removeHost } from "../shared/testing/ui";
+import {
+	button,
+	cleanup,
+	click,
+	flush,
+	menuItemLabel,
+	removeHost,
+	toasts,
+} from "../shared/testing/ui";
 
 vi.mock("@monaco-editor/react", async () => {
 	const React = await import("react");
@@ -71,8 +79,7 @@ const menuItems = () => [
 /** Each item's text, and whether it's off: what a user can tell apart */
 const menuShape = () =>
 	menuItems().map(
-		(i) =>
-			`${i.textContent?.trim()}${i.getAttribute("aria-disabled") === "true" ? " (off)" : ""}`,
+		(i) => `${menuItemLabel(i)}${i.getAttribute("aria-disabled") === "true" ? " (off)" : ""}`,
 	);
 const menuItem = (text: string) => menuItems().find((i) => i.textContent?.trim() === text);
 const describedBy = (element: Element | undefined) =>
@@ -98,10 +105,12 @@ const hover = async (row: HTMLElement | undefined) => {
 	);
 	await flush(3);
 };
-/** The row's "+" menu */
-const openRowAdd = async (row: HTMLElement | undefined) => {
+/** The row's More actions menu */
+const openRowMenu = async (row: HTMLElement | undefined) => {
 	await hover(row);
-	await click(row?.querySelector('button[aria-label="Add…"]'));
+	await click(
+		row?.querySelector(':scope > .fui-TreeItemLayout button[aria-label="More actions"]'),
+	);
 };
 /** A row's label */
 const rowText = (row: Element | undefined) =>
@@ -147,7 +156,7 @@ async function launch(): Promise<AppHarness> {
 
 describe("the tree toolbar (#283)", () => {
 	it(
-		"Add lists what the selected row's + lists, and adds to it",
+		"Add lists what can be added from the selected row's menu, and adds to it",
 		async () => {
 			const app = await launch();
 			// The root is selected after the launch; a click on a branch row also opens or closes it
@@ -160,10 +169,16 @@ describe("the tree toolbar (#283)", () => {
 				const fromToolbar = menuShape();
 				await closeMenus();
 				await app.waitFor(() => menus().length === 0);
-				await openRowAdd(row());
+				await openRowMenu(row());
 				await app.waitFor(() => menuItems().length > 0);
 				expect(fromToolbar.length).toBeGreaterThan(0);
-				expect(menuShape()).toEqual(fromToolbar);
+				// The row's menu starts with the same items; after them come only its own commands
+				expect(menuShape().slice(0, fromToolbar.length)).toEqual(fromToolbar);
+				expect(
+					menuShape()
+						.slice(fromToolbar.length)
+						.filter((i) => !/^(Change entity…|Delete)/.test(i)),
+				).toEqual([]);
 				await closeMenus();
 				await app.waitFor(() => menus().length === 0);
 			}
@@ -176,12 +191,19 @@ describe("the tree toolbar (#283)", () => {
 			await click(menuItem("Condition"));
 			await app.waitFor(() => rows().length === before + 1);
 
-			// A condition has nothing to add
+			// From a condition, into the filter that holds it (#282)
 			await select(rowOf(STATE_EQ));
+			await click(toolbarButton("Add"));
+			await app.waitFor(() => !!menuItem("Add condition"));
+			await click(menuItem("Add condition"));
+			await app.waitFor(() => rows().length === before + 2);
+
+			// The query has nothing to add
+			await select(rows()[0]);
 			const add = toolbarButton("Add");
 			expect(add?.getAttribute("aria-disabled")).toBe("true");
 			expect(describedBy(add)).toBe(
-				"Select an entity, a link-entity or a filter to add to it",
+				"Nothing can be added to the query or to All attributes. Select another item",
 			);
 		},
 		FLOW_TIMEOUT,
@@ -222,15 +244,12 @@ describe("the tree toolbar (#283)", () => {
 				"Redo: Delete condition (Ctrl+Y)",
 			);
 
-			// A filter with items inside asks first, as from its row
+			// A filter with items inside goes at once, as from its row (#282)
 			await select(rowOf("filter"));
 			await click(toolbarButton("Delete"));
-			await app.waitFor(() => !!document.querySelector('[role="dialog"]'));
-			expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-				"Delete filter (and)?",
-			);
-			await click(button("Cancel"));
-			expect(rowOf("filter")).toBeTruthy();
+			await app.waitFor(() => !rowOf("filter"));
+			expect(document.querySelector('[role="dialog"]')).toBeNull();
+			expect(toasts().join()).toContain('Deleted "All of these (and)" and 3 items inside it');
 		},
 		FLOW_TIMEOUT,
 	);
@@ -315,7 +334,6 @@ describe("the tree toolbar (#283)", () => {
 describe("the tree toolbar acts on the node as it is now (#283 review)", () => {
 	const dialog = () =>
 		document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
-	const dialogText = () => (dialog()?.textContent ?? "").replace(/\s+/g, " ");
 	/** A row's checkbox in Select attributes ("Select Status") */
 	const pick = (label: string) =>
 		dialog()?.querySelector<HTMLInputElement>(`input[aria-label="Select ${label}"]`);
@@ -355,7 +373,7 @@ describe("the tree toolbar acts on the node as it is now (#283 review)", () => {
 	);
 
 	it(
-		"Delete on a link-entity that Select attributes… just filled asks first, as its row does",
+		"Delete on a link-entity that Select attributes… just filled counts what's in it now",
 		async () => {
 			const app = await renderApp({
 				launch: {
@@ -378,11 +396,10 @@ describe("the tree toolbar acts on the node as it is now (#283 review)", () => {
 			);
 
 			await click(toolbarButton("Delete"));
-			await app.waitFor(() => !!dialog());
-			expect(dialogText()).toContain("Delete link-entity e?");
-			expect(dialogText()).toContain("This also deletes the item inside it.");
-			await click(button("Cancel"));
-			expect(rowByText("Contact (e) · outer join")).toBeTruthy();
+			await app.waitFor(() => !rowByText("Contact (e) · outer join"));
+			expect(toasts().join()).toContain(
+				'Deleted "Contact (e) · outer join" and 1 item inside it',
+			);
 		},
 		FLOW_TIMEOUT,
 	);
@@ -427,9 +444,10 @@ describe("the tree toolbar acts on the node as it is now (#283 review)", () => {
 			expect(link()?.getAttribute("aria-selected")).toBe("true");
 
 			await click(toolbarButton("Delete"));
-			await app.waitFor(() => !!dialog());
-			expect(dialogText()).toContain("Delete link-entity c?");
-			expect(dialogText()).toContain("This also deletes the item inside it.");
+			await app.waitFor(() => !link());
+			expect(toasts().join()).toContain(
+				'Deleted "Contact (c) · outer join" and 1 item inside it',
+			);
 		},
 		FLOW_TIMEOUT,
 	);

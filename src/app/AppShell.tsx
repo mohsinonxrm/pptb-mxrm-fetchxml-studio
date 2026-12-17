@@ -36,6 +36,9 @@ import { FirstRunPicker } from "../features/fetchxml/ui/LeftPane/FirstRunPicker"
 import { ChangeEntityButton } from "../features/fetchxml/ui/LeftPane/ChangeEntityButton";
 import { ChangeEntityDialog } from "../features/fetchxml/ui/LeftPane/ChangeEntityDialog";
 import { useChangeEntity } from "./hooks/useChangeEntity";
+import { useTreeActions } from "./hooks/useTreeActions";
+import { useUndoToast } from "./hooks/useUndoToast";
+import { FIELD_SELECTOR } from "./focusFirstField";
 import { AppBar } from "../features/fetchxml/ui/AppBar/AppBar";
 import { EditorSyncContext } from "../features/fetchxml/ui/RightPane/editorSync";
 import { useEditorSession } from "./hooks/useEditorSession";
@@ -179,9 +182,7 @@ function focusInside(container: HTMLElement | null) {
 	const target =
 		container.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ??
 		container.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ??
-		container.querySelector<HTMLElement>(
-			'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), [role="combobox"]:not([disabled]):not([aria-disabled="true"])',
-		) ??
+		container.querySelector<HTMLElement>(FIELD_SELECTOR) ??
 		container.querySelector<HTMLElement>('button:not([disabled]), [tabindex="0"]');
 	target?.focus();
 }
@@ -484,11 +485,44 @@ function AppContent({
 	});
 	// Undo and Redo (#192): the tree toolbar and Ctrl+Z / Ctrl+Y outside text fields, announced
 	const undoRedo = useUndoRedo(builder.history);
+	// Focus that an undo left on the page, or in its toast, goes to the selected tree row, else to the
+	// tree toolbar (undoing the first entity pick leaves no tree, but Redo), else to the rail when the
+	// pane is collapsed. A hidden pane takes nothing.
+	const focusTree = () => {
+		const region = treeRegionRef.current;
+		const candidates = [
+			region?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]'),
+			region?.querySelector<HTMLElement>(
+				'[role="toolbar"] button:not([aria-disabled="true"])',
+			),
+			expandRef.current,
+		];
+		for (const el of candidates) {
+			el?.focus();
+			if (el && document.activeElement === el) return;
+		}
+	};
+	// A change with a toast that offers Undo (#282)
+	const changeWithUndo = useUndoToast({
+		lastEntryId: builder.history.lastEntryId,
+		undoStep: undoRedo.undoStep,
+		restoreFocus: focusTree,
+	});
 	// Change entity (#280): the tree's root, its properties and the first-run picker all go through it
 	const changeEntity = useChangeEntity({
 		fetchQuery: builder.fetchQuery,
 		setEntity: builder.setEntity,
-		history: builder.history,
+		changeWithUndo,
+	});
+	// What the tree's menus do (#282): the change, its toast with Undo, and focus on the new node's
+	// first field, opening the drawer or the Properties peek when that's where it is
+	const treeActions = useTreeActions({
+		builder,
+		changeWithUndo,
+		revealProperties: () => {
+			if (layout.propertiesHost === "drawer") layout.setInspectorOpen(true);
+			else if (layout.pane === "peek") layout.openPeek("props");
+		},
 	});
 	// What a run does, for screen readers (#186)
 	useRunAnnouncements(queryExecution);
@@ -547,21 +581,7 @@ function AppContent({
 		previousArea: () => leavingPeek(areas.previous),
 		undo: undoRedo.undo,
 		redo: undoRedo.redo,
-		// Focus the undo left on the page goes to the selected tree row, else to the tree toolbar
-		// (undoing the first entity pick leaves no tree, but Redo). A hidden pane takes nothing.
-		restoreFocus: () => {
-			const region = treeRegionRef.current;
-			const candidates = [
-				region?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]'),
-				region?.querySelector<HTMLElement>(
-					'[role="toolbar"] button:not([aria-disabled="true"])',
-				),
-			];
-			for (const el of candidates) {
-				el?.focus();
-				if (el && document.activeElement === el) return;
-			}
-		},
+		restoreFocus: focusTree,
 	});
 
 	// The view the query is, and whether it has unsaved changes (#278, owner decision Q4): its
@@ -628,21 +648,16 @@ function AppContent({
 								selectedNode: builder.selectedNodeId
 									? findNodeById(builder.fetchQuery, builder.selectedNodeId)
 									: null,
-								addHandlers: {
-									onAddAttribute: builder.addAttribute,
-									onAddAllAttributes: builder.addAllAttributes,
-									onAddOrder: builder.addOrder,
-									onAddFilter: builder.addFilter,
-									onAddSubfilter: builder.addSubfilter,
-									onAddCondition: builder.addCondition,
-									onAddLinkEntity: builder.addLinkEntity,
+								fetchQuery: builder.fetchQuery,
+								actions: {
+									...treeActions.add,
 									onSelectAttributes: (entity) =>
 										treeControl.current?.selectAttributes(entity),
+									onChangeEntity: () => treeControl.current?.openChangeEntity(),
+									onDelete: (target) => treeControl.current?.deleteNode(target),
 								},
-								onDelete: (target) => treeControl.current?.requestDelete(target),
 								onExpandAll: () => treeControl.current?.expandAll(),
 								onCollapseAll: () => treeControl.current?.collapseAll(),
-								onChangeEntity: () => treeControl.current?.openChangeEntity(),
 								treeShown,
 							}
 						: undefined
@@ -663,15 +678,9 @@ function AppContent({
 						selectedNodeId={builder.selectedNodeId}
 						revealSeq={builder.revealSeq}
 						onNodeSelect={builder.selectNode}
-						onAddAttribute={builder.addAttribute}
-						onAddAllAttributes={builder.addAllAttributes}
-						onAddOrder={builder.addOrder}
-						onAddFilter={builder.addFilter}
-						onAddSubfilter={builder.addSubfilter}
-						onAddCondition={builder.addCondition}
-						onAddLinkEntity={builder.addLinkEntity}
-						onRemoveNode={builder.removeNode}
-						onUpdateAttributes={builder.updateAttributes}
+						{...treeActions.add}
+						onRemoveNode={treeActions.removeNode}
+						onUpdateAttributes={treeActions.updateAttributes}
 						renderChangeEntity={(entityName, popover) => (
 							<ChangeEntityButton
 								entityName={entityName}

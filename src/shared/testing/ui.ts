@@ -331,6 +331,11 @@ export function expectDisabledWithReason(
 	else expect(text, "reason").toMatch(reason);
 }
 
+/** A menu item's label, without the key shown after it ("Delete", not "DeleteDel") */
+export function menuItemLabel(item: Element): string {
+	return (item.querySelector(".fui-MenuItem__content")?.textContent ?? "").trim();
+}
+
 /** The first text input in the open dialog */
 export function dialogInput(): HTMLInputElement | undefined {
 	return (

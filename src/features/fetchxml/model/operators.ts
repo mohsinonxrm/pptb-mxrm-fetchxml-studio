@@ -804,6 +804,26 @@ export function getOperatorsForAttribute(
 }
 
 /**
+ * Whether a condition keeps its operator when its attribute changes (#282, owner decision of
+ * 2026-12-15): when the Operator list offers it for the new attribute. With no attribute, or one
+ * whose type isn't known (yet), it stays. The deprecated neq works as ne (verified), so it stays where
+ * ne does.
+ */
+export function keepsOperator(
+	operator: string | undefined,
+	attribute: OperatorAttributeInfo | undefined,
+	isHierarchical?: boolean,
+): boolean {
+	if (!operator || !attribute?.AttributeType) return true;
+	const listed = operator === "neq" ? "ne" : operator;
+	return getOperatorsForAttribute(attribute, isHierarchical).some((op) => op.value === listed);
+}
+
+/** Whether date-only attributes can't use the operator, so their behaviour decides (#282) */
+export const operatorNeedsTime = (operator: string | undefined): boolean =>
+	ALL_OPERATORS.some((op) => op.value === operator && !!op.needsTime);
+
+/**
  * Get operators applicable to an AttributeType (no other metadata).
  * @deprecated Use getOperatorsForAttribute, which also handles multi-select, primary keys and
  * date-only behaviour.

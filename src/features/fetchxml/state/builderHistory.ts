@@ -197,7 +197,7 @@ export function stepFor(action: BuilderAction, before: BuilderState, after: Buil
 	}
 }
 
-/** The tree's word for a node, as its menus and delete confirmations use it */
+/** The word for a node in step names, as the tree's menu uses it ("Delete filter") */
 function nodeNoun(node: SelectedNode): string {
 	switch (node?.type) {
 		case "fetch":

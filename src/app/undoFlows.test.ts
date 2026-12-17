@@ -6,7 +6,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "../shared/testing/app";
-import { cleanup, click, removeHost } from "../shared/testing/ui";
+import { cleanup, click, menuItemLabel, removeHost } from "../shared/testing/ui";
 
 vi.mock("@monaco-editor/react", async () => {
 	const React = await import("react");
@@ -45,10 +45,15 @@ const historyButton = (verb: "Undo" | "Redo") =>
 	[...(treeToolbar()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) =>
 		b.getAttribute("aria-label")?.startsWith(`${verb}`),
 	);
-/** The row's Delete button: Fluent shows a row's actions while it has focus */
+/** More actions › Delete: Fluent shows a row's actions while it has focus */
 const deleteRow = async (text: string) => {
 	await act(async () => treeItem(text)?.focus());
-	await click(treeItem(text)?.querySelector('button[aria-label="Delete"]'));
+	await click(treeItem(text)?.querySelector('button[aria-label="More actions"]'));
+	await click(
+		[...document.querySelectorAll('[role="menuitem"]')].find(
+			(i) => menuItemLabel(i) === "Delete",
+		),
+	);
 };
 /** The app's polite live region, for screen readers */
 const liveRegion = () =>
