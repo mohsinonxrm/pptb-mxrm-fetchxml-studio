@@ -183,7 +183,9 @@ describe("the tree toolbar (#283)", () => {
 				await app.waitFor(() => menus().length === 0);
 			}
 
-			// The filter's Add → Condition adds one to it
+			// The filter's Add → Condition adds one to it. Selecting the filter left it closed (#463)
+			expect(rowOf("filter")?.getAttribute("aria-expanded")).toBe("false");
+			await click(rowOf("filter")?.querySelector(".fui-TreeItemLayout__expandIcon"));
 			const before = rows().length;
 			await select(rowOf("filter"));
 			await click(toolbarButton("Add"));

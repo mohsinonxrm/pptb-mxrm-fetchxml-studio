@@ -196,7 +196,9 @@ describe("the builder pane's layout", () => {
 						?.textContent?.trim()
 						.startsWith("cb"),
 				);
-			if (cbRow()?.getAttribute("aria-expanded") !== "true") await click(treeItem("cb"));
+			// Its chevron: a click on the row only selects it (#463)
+			if (cbRow()?.getAttribute("aria-expanded") !== "true")
+				await click(cbRow()?.querySelector(".fui-TreeItemLayout__expandIcon"));
 			await app.waitFor(() => cbRow()?.getAttribute("aria-expanded") === "true");
 
 			// Collapse sits beside the scope chip; it leaves the rail, with focus on Expand
