@@ -85,7 +85,7 @@ export function builderHistoryReducer(
 				now: message.at,
 			});
 		case "commit":
-			return h.transaction ? commitTransaction(h) : h;
+			return h.transaction ? dropEmptyStep(h, commitTransaction(h)) : h;
 		case "apply": {
 			const before = h.present;
 			const after = builderReducer(before, message.action);
@@ -117,6 +117,32 @@ export function builderHistoryReducer(
 			}
 		}
 	}
+}
+
+/**
+ * Typing that ends where it started, merged into one step, is no step: Undo would do nothing (#457).
+ * The columns come back with the query, as undoing would have done, so they keep their place.
+ */
+function dropEmptyStep(
+	before: BuilderHistoryState,
+	after: BuilderHistoryState,
+): BuilderHistoryState {
+	const top = after.past[after.past.length - 1];
+	if (after.transaction || !top || top !== before.past[before.past.length - 1]) return after;
+	if (!after.openMerge || after.present.fetchQuery === before.transaction?.base.fetchQuery)
+		return after;
+	const { snapshot } = top;
+	if (JSON.stringify(snapshot.fetchQuery) !== JSON.stringify(after.present.fetchQuery))
+		return after;
+	return {
+		...after,
+		past: after.past.slice(0, -1),
+		openMerge: null,
+		present: {
+			...after.present,
+			columnConfig: withPresentWidths(snapshot.columnConfig, after.present.columnConfig),
+		},
+	};
 }
 
 /** What a builder action is to the history */

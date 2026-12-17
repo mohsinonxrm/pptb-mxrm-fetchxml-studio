@@ -327,6 +327,39 @@ describe("transactions", () => {
 		expect(q(h).entity.id).toBe(entityId);
 	});
 
+	it("typing that ends where it began is no step, and the columns keep their place (#457)", () => {
+		let h = loaded(
+			"<fetch><entity name='contact'><link-entity name='account' from='accountid' to='parentcustomerid' alias='acct'><attribute name='name'/></link-entity><attribute name='fullname'/></entity></fetch>",
+		);
+		h = apply(h, { type: "SYNC_LAYOUT_WITH_FETCHXML" });
+		const columns = h.present.columnConfig!.columns;
+		h = apply(h, { type: "UPDATE_COLUMN_WIDTH", columnName: columns[1].name, width: 333 });
+		h = apply(h, { type: "UPDATE_COLUMN_WIDTH", columnName: columns[0].name, width: 222 });
+		const before = h.present.columnConfig;
+		const id = q(h).entity.links[0].id;
+		const type = (alias: string) => {
+			h = begin(h, "Edit link-entity", "alias");
+			h = apply(
+				h,
+				{ type: "UPDATE_NODE", nodeId: id, updates: { alias } },
+				{ at: clock + 1 },
+			);
+			h = commit(h);
+			h = apply(h, { type: "SYNC_LAYOUT_WITH_FETCHXML" }, { at: clock + 1 });
+		};
+		type("contac");
+		expect(undoLabel(h)).toBe("Edit link-entity");
+		expect(h.present.columnConfig).not.toEqual(before);
+		type("acct");
+		expect(canUndo(h)).toBe(false);
+		expect(h.present.columnConfig).toEqual(before);
+		// The next edit is a step of its own
+		type("parent");
+		h = undo(h);
+		expect(q(h).entity.links[0].alias).toBe("acct");
+		expect(canUndo(h)).toBe(false);
+	});
+
 	it("record nothing when nothing changed", () => {
 		let h = loaded();
 		h = commit(begin(h, "Nothing"));
