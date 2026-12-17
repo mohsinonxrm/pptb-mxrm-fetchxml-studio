@@ -14,6 +14,7 @@ import type { TreeAddActions } from "../../features/fetchxml/model/treeMenu";
 import {
 	containerName,
 	deletedText,
+	readableFilter,
 	type DeleteTarget,
 } from "../../features/fetchxml/model/treeLabels";
 import { findNodeById } from "../../features/fetchxml/state/builderReducer";
@@ -24,7 +25,6 @@ import {
 	isDuplicable,
 	orderByAttribute,
 } from "../../features/fetchxml/model/treeCommands";
-import { findNodeContainer } from "../../features/fetchxml/model/treeUtils";
 import { useCopy } from "../../shared/feedback/useCopy";
 import { useNotify } from "../../shared/feedback/useNotify";
 import { firstFieldOf, focusWhenReady, treeRowOf, valueFieldOf } from "../focusFirstField";
@@ -98,18 +98,8 @@ export function useTreeActions({
 			added();
 		};
 
-	/** An add that starts from an attribute, into what holds it */
-	const addFrom = (
-		attributeId: NodeId,
-		what: string,
-		focus: AddFocus,
-		action: (ownerId: NodeId) => void,
-	) => {
-		const owner = findNodeContainer(builder.fetchQuery, attributeId)?.container;
-		if (!owner) return;
-		changeWithUndo(`Added ${what} to "${containerName(owner, entityDisplayNameOf)}"`, () =>
-			action(owner.id),
-		);
+	const addWithFocus = (title: string, focus: AddFocus, action: () => void) => {
+		changeWithUndo(title, action);
 		pendingFocus.current = focus;
 		added();
 	};
@@ -124,15 +114,27 @@ export function useTreeActions({
 			onAddSubfilter: add("sub-filter", builder.addSubfilter),
 			onAddCondition: add("condition", builder.addCondition),
 			onAddLinkEntity: add("link-entity", builder.addLinkEntity),
+			// It goes into an "and" filter, a new one if need be
 			onFilterOnAttribute: (id) =>
-				addFrom(id, "condition", "value", () => builder.filterOnAttribute(id)),
-			onOrderByAttribute: (id) =>
-				addFrom(id, "order", "field", (ownerId) => {
-					const attribute = findNodeById(builder.fetchQuery, id);
-					if (!builder.fetchQuery || attribute?.type !== "attribute") return;
-					const sort = orderByAttribute(builder.fetchQuery, attribute);
-					if (!("reason" in sort)) builder.addOrder(ownerId, sort.attribute, sort.alias);
-				}),
+				addWithFocus(
+					`Added condition to "${readableFilter({ conjunction: "and" }).label}"`,
+					"value",
+					() => builder.filterOnAttribute(id),
+				),
+			onOrderByAttribute: (id) => {
+				const { fetchQuery } = builder;
+				const attribute = findNodeById(fetchQuery, id);
+				if (!fetchQuery || attribute?.type !== "attribute") return;
+				const plan = orderByAttribute(fetchQuery, attribute);
+				if ("reason" in plan) return;
+				const parent = findNodeById(fetchQuery, plan.parentId);
+				if (parent?.type !== "entity" && parent?.type !== "link-entity") return;
+				addWithFocus(
+					`Added order to "${containerName(parent, entityDisplayNameOf)}"`,
+					"field",
+					() => builder.addOrderBy(plan),
+				);
+			},
 		},
 		removeNode: ({ id, descendants }, label) =>
 			changeWithUndo(deletedText(label, descendants), () => builder.removeNode(id)),

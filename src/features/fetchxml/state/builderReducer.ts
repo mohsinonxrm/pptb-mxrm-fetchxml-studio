@@ -131,7 +131,13 @@ export type BuilderAction =
 	| { type: "ADD_ATTRIBUTE_BY_NAME"; parentId: NodeId; attributeName: string }
 	| { type: "UPDATE_ATTRIBUTES"; parentId: NodeId; attributeNames: string[] }
 	| { type: "ADD_ALL_ATTRIBUTES"; parentId: NodeId }
-	| { type: "ADD_ORDER"; parentId: NodeId; attribute?: string; alias?: string }
+	| {
+			type: "ADD_ORDER";
+			parentId: NodeId;
+			attribute?: string;
+			alias?: string;
+			entityname?: string;
+	  }
 	/** A copy right after the original (#282), by duplicateNode */
 	| { type: "DUPLICATE_NODE"; nodeId: NodeId }
 	/** A condition on the attribute in its entity's filter (#282), by filterOnAttribute */
@@ -820,6 +826,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				...(action.alias
 					? { alias: action.alias }
 					: { attribute: action.attribute ?? "new_attribute" }),
+				...(action.entityname && { entityname: action.entityname }),
 				descending: false,
 			};
 
@@ -851,13 +858,19 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				selectedNodeId: result.copy.id,
 				selectedNode: result.copy,
 				loadedView: null, // Clear view info - query modified
+				layoutNeedsSync: true, // A copied link-entity or attribute adds columns
 			};
 		}
 
 		case "FILTER_ON_ATTRIBUTE": {
 			const result =
 				state.fetchQuery &&
-				filterOnAttribute(state.fetchQuery, action.attributeId, generateId);
+				filterOnAttribute(
+					state.fetchQuery,
+					action.attributeId,
+					generateId,
+					state.columnFilterId,
+				);
 			if (!result) return state;
 			return {
 				...state,

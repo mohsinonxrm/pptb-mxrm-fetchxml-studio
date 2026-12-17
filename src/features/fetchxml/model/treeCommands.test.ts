@@ -3,13 +3,13 @@
  * accepts was checked live on 2026-12-16; see treeCommands.ts.
  */
 import { describe, expect, it } from "vitest";
+import { clearColumnFilters } from "./columnFilters";
 import { generateFetchXml, generateNodeFetchXml } from "./fetchxml";
 import { parseFetchXml } from "./fetchxmlParser";
 import { validateQueryRules } from "./fetchxmlRules";
 import type { FetchNode } from "./nodes";
 import {
 	CHOOSE_ATTRIBUTE_REASON,
-	DUPLICATE_NEEDS_ALIAS_REASON,
 	duplicateNode,
 	duplicateReason,
 	filterOnAttribute,
@@ -55,7 +55,7 @@ describe("Duplicate", () => {
 	});
 
 	it("a filter with everything in it, where it is: at the top or inside another", () => {
-		const or = `<filter type="or" hint="union">${COND}<filter type="and">${COND}</filter></filter>`;
+		const or = `<filter type="or">${COND}<filter type="and">${COND}</filter></filter>`;
 		const fetch = parse(
 			`<filter type="and">${or}${COND}</filter>`.replace(or + COND, COND + or),
 		);
@@ -66,6 +66,27 @@ describe("Duplicate", () => {
 		expect(duplicated(fetch, root.id)).toBe(
 			`<filter type="and">${COND}${or}</filter>`.repeat(2),
 		);
+	});
+
+	it("only one filter can have the union hint: the original keeps it", () => {
+		const union = `<filter type="or" hint="union">${COND}${COND}</filter>`;
+		const plain = union.replace(' hint="union"', "");
+		const fetch = parse(`<filter type="and">${union}</filter>`);
+		const inner = fetch.entity.filters[0].subfilters[0];
+		const copied = duplicateNode(fetch, inner.id, newId)!.fetch;
+		expect(xml(copied)).toBe(`<filter type="and">${union}${plain}</filter>`);
+		expect(errors(copied)).toEqual([]);
+		// Also when it's inside the one that's copied
+		expect(duplicated(fetch, fetch.entity.filters[0].id)).toBe(
+			`<filter type="and">${union}</filter><filter type="and">${plain}</filter>`,
+		);
+	});
+
+	it("a copy of a copy gets the next alias, not a longer one", () => {
+		let fetch = parse('<link-entity name="contact" from="a" to="b" alias="c" />');
+		for (let i = 0; i < 3; i++)
+			fetch = duplicateNode(fetch, fetch.entity.links.at(-1)!.id, newId)!.fetch;
+		expect(fetch.entity.links.map((l) => l.alias)).toEqual(["c", "c_a1", "c_b1", "c_c1"]);
 	});
 
 	it("gives every node of the copy an id of its own, and leaves the rest as it was", () => {
@@ -117,15 +138,26 @@ describe("Duplicate", () => {
 		for (const use of uses) {
 			const fetch = parse(`${use}${join}</link-entity>`);
 			const [link] = fetch.entity.links;
-			expect(duplicateReason(fetch, link), use).toBe(DUPLICATE_NEEDS_ALIAS_REASON);
+			expect(duplicateReason(fetch, link), use).toBe(
+				"Give this link-entity an alias first: a filter or a sort uses its name",
+			);
 			expect(duplicateNode(fetch, link.id, newId), use).toBeUndefined();
-			// Nothing to ask for once it has an alias, even inside the one duplicated
+			// Inside the one duplicated: the reason says which one
 			const outer = parse(
 				`${use}<link-entity name="task" from="a" to="b" alias="t">${join}</link-entity></link-entity>`,
 			);
 			expect(duplicateReason(outer, outer.entity.links[0]), use).toBe(
-				DUPLICATE_NEEDS_ALIAS_REASON,
+				"Give the link-entity contact inside it an alias first: a filter or a sort uses its name",
 			);
+			// With an alias, but still named by its entity: that can't stay either
+			const aliased = parse(`${use}${join.replace(">", ' alias="c">')}</link-entity>`);
+			expect(duplicateReason(aliased, aliased.entity.links[0]), use).toBe(
+				"A filter or a sort uses the name of this link-entity. Change it there to the alias, c, first",
+			);
+			const byAlias = parse(
+				`${use.replace("contact", "c")}${join.replace(">", ' alias="c">')}</link-entity>`,
+			);
+			expect(duplicateReason(byAlias, byAlias.entity.links[0]), use).toBeUndefined();
 		}
 	});
 
@@ -208,6 +240,18 @@ describe("Filter on this attribute", () => {
 			expect(filtered(or)).toBe(`<filter type="and">${NEW}${or}</filter>`);
 	});
 
+	it("not among the grid's column filters, which Clear column filters removes", () => {
+		const fetch = parse(`${ATTRIBUTE}<filter type="and">${COND}</filter>`);
+		const group = fetch.entity.filters[0];
+		const result = filterOnAttribute(fetch, fetch.entity.attributes[0].id, newId, group.id)!;
+		expect(xml(result.fetch)).toBe(
+			`${ATTRIBUTE}<filter type="and">${NEW}<filter type="and">${COND}</filter></filter>`,
+		);
+		expect(xml(clearColumnFilters(result.fetch, group.id))).toBe(
+			`${ATTRIBUTE}<filter type="and">${NEW}</filter>`,
+		);
+	});
+
 	it("with several filters: the and one, else the first one is wrapped in place", () => {
 		const or = `<filter type="or">${COND}</filter>`;
 		const and = `<filter type="and">${COND}</filter>`;
@@ -236,18 +280,26 @@ describe("Filter on this attribute", () => {
 });
 
 describe("Order by this attribute", () => {
+	/** The plan, with the name of what the order goes in */
 	const order = (body: string, fetchAttributes = "", typeIssue?: string) => {
 		const fetch = parse(body, fetchAttributes);
 		const container = fetch.entity.attributes.length ? fetch.entity : fetch.entity.links[0];
-		return orderByAttribute(fetch, container.attributes[0], typeIssue);
+		const plan = orderByAttribute(fetch, container.attributes[0], typeIssue);
+		if ("reason" in plan) return plan;
+		const { parentId, ...sort } = plan;
+		const parent = [fetch.entity, ...fetch.entity.links].find((c) => c.id === parentId);
+		return { ...sort, in: parent?.name };
 	};
 	const SORTED = { reason: "The query is already sorted by this attribute" };
 
 	it("by its name; in an aggregate query by its alias, which it needs", () => {
-		expect(order('<attribute name="name" alias="n" />')).toEqual({ attribute: "name" });
+		expect(order('<attribute name="name" alias="n" />')).toEqual({
+			attribute: "name",
+			in: "account",
+		});
 		expect(
 			order('<attribute name="name" alias="n" groupby="true" />', ' aggregate="true"'),
-		).toEqual({ alias: "n" });
+		).toEqual({ alias: "n", in: "account" });
 		expect(order('<attribute name="name" groupby="true" />', ' aggregate="true"')).toEqual({
 			reason: "Give the attribute an alias first: an aggregate query sorts by it",
 		});
@@ -257,11 +309,26 @@ describe("Order by this attribute", () => {
 		expect(order('<attribute name="name" /><order attribute="name" />')).toEqual(SORTED);
 		expect(order('<attribute name="name" /><order attribute="revenue" />')).toEqual({
 			attribute: "name",
+			in: "account",
 		});
 		const link =
 			'<link-entity name="contact" from="a" to="b" alias="c"><attribute name="fullname" /></link-entity>';
 		expect(order(`<order attribute="fullname" entityname="c" />${link}`)).toEqual(SORTED);
-		expect(order(`<order attribute="fullname" />${link}`)).toEqual({ attribute: "fullname" });
+		expect(order(`<order attribute="fullname" />${link}`)).toEqual({
+			attribute: "fullname",
+			in: "contact",
+		});
+	});
+
+	it("from the root for a matchfirstrowusingcrossapply link-entity, which can't hold sorts", () => {
+		const link = (alias: string) =>
+			`<link-entity name="contact" from="a" to="b"${alias} link-type="matchfirstrowusingcrossapply"><attribute name="fullname" /></link-entity>`;
+		const sort = { attribute: "fullname", in: "account" };
+		expect(order(link(' alias="c"'))).toEqual({ ...sort, entityname: "c" });
+		expect(order(link(""))).toEqual({ ...sort, entityname: "contact" });
+		expect(order(link("") + link(""))).toEqual({
+			reason: "Give this link-entity an alias first: a sort has to name it",
+		});
 	});
 
 	it("says why a type can't be sorted by, and asks for an attribute first", () => {

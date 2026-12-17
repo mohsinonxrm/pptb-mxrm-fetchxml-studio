@@ -3,6 +3,7 @@
  * Manages FetchXML query structure and tree operations
  */
 
+import type { OrderByPlan } from "../model/treeCommands";
 import { useMemo, useReducer, type ReactNode } from "react";
 import {
 	BuilderContext,
@@ -64,8 +65,10 @@ export function BuilderProvider({ children }: { children: ReactNode }) {
 				dispatch({ type: "UPDATE_ATTRIBUTES", parentId, attributeNames }),
 			addAllAttributes: (parentId: NodeId) =>
 				dispatch({ type: "ADD_ALL_ATTRIBUTES", parentId }),
-			addOrder: (parentId: NodeId, attribute?: string, alias?: string) =>
-				dispatch({ type: "ADD_ORDER", parentId, attribute, alias }),
+			addOrder: (parentId: NodeId, attribute?: string) =>
+				dispatch({ type: "ADD_ORDER", parentId, attribute }),
+			addOrderBy: ({ parentId, ...sort }: OrderByPlan) =>
+				dispatch({ type: "ADD_ORDER", parentId, ...sort }),
 			duplicateNode: (nodeId: NodeId) => dispatch({ type: "DUPLICATE_NODE", nodeId }),
 			filterOnAttribute: (attributeId: NodeId) =>
 				dispatch({ type: "FILTER_ON_ATTRIBUTE", attributeId }),

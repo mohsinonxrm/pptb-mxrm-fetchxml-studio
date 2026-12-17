@@ -15,7 +15,7 @@ import type {
 	NodeId,
 	OrderNode,
 } from "./nodes";
-import { collectQueryColumns, sortedColumns } from "./queryColumns";
+import { collectQueryColumns, planSortByColumn, sortedColumns } from "./queryColumns";
 import {
 	collectAllFilters,
 	collectAllLinkEntities,
@@ -25,14 +25,6 @@ import {
 } from "./treeUtils";
 
 export type DuplicableNode = AttributeNode | ConditionNode | FilterNode | LinkEntityNode;
-
-/**
- * A join's name names it only while it's the only join to that entity: with a second one, Dataverse
- * rejects whatever uses the name, even when the second has an alias (0x80041108, verified live
- * 2026-12-16).
- */
-export const DUPLICATE_NEEDS_ALIAS_REASON =
-	"Give this link-entity an alias to duplicate it: a filter or a sort uses its name";
 
 /** An attribute that hasn't been chosen yet */
 const isChosen = (attribute: string | undefined): attribute is string =>
@@ -75,11 +67,15 @@ const allOrders = (fetch: FetchNode): OrderNode[] => [
 	...collectAllLinkEntities(fetch).flatMap((link) => link.orders),
 ];
 
-/** Why a node can't be duplicated, if it can't */
+/**
+ * Why a node can't be duplicated, if it can't. A filter or a sort can name a join by its entity's name
+ * while it's the only join to that entity: with a second one, Dataverse rejects it, whatever aliases
+ * the two have (0x80041108, verified live 2026-12-16).
+ */
 export function duplicateReason(fetch: FetchNode, node: DuplicableNode): string | undefined {
 	const joins = joinedLinkEntities(fetch);
-	const unnamed = linksIn(node).filter((link) => !link.alias && joins.includes(link));
-	if (!unnamed.length) return undefined;
+	const copied = linksIn(node).filter((link) => link.alias !== link.name && joins.includes(link));
+	if (!copied.length) return undefined;
 	const used = new Set<string>();
 	for (const { conditions } of collectAllFilters(fetch))
 		for (const { entityname, valueof } of conditions) {
@@ -87,11 +83,14 @@ export function duplicateReason(fetch: FetchNode, node: DuplicableNode): string 
 			if (valueof?.includes(".")) used.add(valueof.slice(0, valueof.indexOf(".")));
 		}
 	for (const { entityname } of allOrders(fetch)) if (entityname) used.add(entityname);
-	return unnamed.some(
-		(link) => used.has(link.name) && resolveEntityname(fetch, joins, link.name) === link,
-	)
-		? DUPLICATE_NEEDS_ALIAS_REASON
-		: undefined;
+	const named = copied.find(
+		(link) => used.has(link.name) && resolveEntityname(fetch, joins, link.name, true) === link,
+	);
+	if (!named) return undefined;
+	const which = named === node ? "this link-entity" : `the link-entity ${named.name} inside it`;
+	return named.alias
+		? `A filter or a sort uses the name of ${which}. Change it there to the alias, ${named.alias}, first`
+		: `Give ${which} an alias first: a filter or a sort uses its name`;
 }
 
 /** The attribute aliases a new one can't have: they're unique across the query, whatever their case */
@@ -118,7 +117,8 @@ function copyOf<T extends DuplicableNode>(
 	const taken = collectTakenAliases(fetch);
 	const takenAttributes = takenAttributeAliases(fetch);
 	const nextAlias = (base: string, used: Set<string>) => {
-		const alias = generateUniqueAlias(base, used);
+		// A copy of a copy: c_a1 gives c_b1, not c_a1_a1
+		const alias = generateUniqueAlias(base.replace(/(?<=.)_[a-z]\d+$/, ""), used);
 		used.add(alias);
 		return alias;
 	};
@@ -128,7 +128,9 @@ function copyOf<T extends DuplicableNode>(
 		const alias =
 			link.alias || joins.has(link) ? nextAlias(link.alias || link.name, taken) : undefined;
 		ownAlias.set(link, alias);
-		if (link.alias && alias) linkAliases.set(link.alias, alias);
+		// The root entity's name always means the root entity, also when a link-entity has it as its alias
+		if (link.alias && alias && link.alias !== fetch.entity.name)
+			linkAliases.set(link.alias, alias);
 	}
 	const entityname = (name: string | undefined) =>
 		name === undefined ? {} : { entityname: linkAliases.get(name) ?? name };
@@ -150,7 +152,8 @@ function copyOf<T extends DuplicableNode>(
 		...entityname(c.entityname),
 		...valueof(c.valueof),
 	});
-	const filter = (f: FilterNode): FilterNode => ({
+	const filter = ({ hint: _hint, ...f }: FilterNode): FilterNode => ({
+		// Only one filter in a query can have the union hint (0x80041122): the original keeps it
 		...f,
 		id: generateId(),
 		conditions: f.conditions.map(condition),
@@ -243,12 +246,15 @@ export function filterForConditions(entity: EntityNode | LinkEntityNode): Filter
 /**
  * Filters on an attribute: a condition on it in its entity's "and" filter. With only an "or" filter (or
  * quick find's), that one and the condition go into a new "and" filter, so the results narrow (owner
- * decision, 2026-12-15); the filter keeps its own settings. With no filter, a new one.
+ * decision, 2026-12-15); the filter keeps its own settings. With no filter, a new one. The same for the
+ * results grid's column filters (`columnFilterId`): a condition in their filter would be one of them,
+ * and go with them when they're cleared.
  */
 export function filterOnAttribute(
 	fetch: FetchNode,
 	attributeId: NodeId,
 	generateId: () => NodeId,
+	columnFilterId: NodeId | null = null,
 ): { fetch: FetchNode; condition: ConditionNode } | undefined {
 	const owner = findNodeContainer(fetch, attributeId)?.container;
 	const attribute = owner?.attributes.find((a) => a.id === attributeId);
@@ -260,7 +266,10 @@ export function filterOnAttribute(
 		operator: "eq",
 	};
 	const existing = filterForConditions(owner);
-	const narrows = existing?.conjunction === "and" && !existing.isQuickFindFields;
+	const narrows =
+		existing?.conjunction === "and" &&
+		!existing.isQuickFindFields &&
+		existing.id !== columnFilterId;
 	const wrapper = (subfilters: FilterNode[]): FilterNode => ({
 		id: generateId(),
 		type: "filter",
@@ -296,17 +305,25 @@ export const filterOnReason = (attribute: AttributeNode): string | undefined =>
 
 // ---- Order by this attribute
 
+/** The order to add, and the entity or link-entity it goes in */
+export type OrderByPlan = Pick<OrderNode, "attribute" | "alias" | "entityname"> & {
+	parentId: NodeId;
+};
+
 /**
- * The sort Order by this attribute adds, or why it can't. An aggregate query sorts by an attribute's
- * alias (0x80041131 otherwise). A second sort by the same attribute changes nothing, or fails in an
- * aggregate query. `typeIssue` says why the column's type can't be sorted by, once it's known.
+ * The sort Order by this attribute adds, or why it can't. It goes where the attribute is, by its name,
+ * or in an aggregate query by its alias (0x80041131 otherwise). A matchfirstrowusingcrossapply
+ * link-entity can't hold sorts (0x80041121): those go in the root entity, naming the link-entity. A
+ * second sort by the same attribute changes nothing, or fails in an aggregate query. `typeIssue` says
+ * why the column's type can't be sorted by, once it's known.
  */
 export function orderByAttribute(
 	fetch: FetchNode,
 	attribute: AttributeNode,
 	typeIssue?: string,
-): Pick<OrderNode, "attribute" | "alias"> | { reason: string } {
-	if (!isChosen(attribute.name)) return { reason: CHOOSE_ATTRIBUTE_REASON };
+): OrderByPlan | { reason: string } {
+	const owner = findNodeContainer(fetch, attribute.id)?.container;
+	if (!owner || !isChosen(attribute.name)) return { reason: CHOOSE_ATTRIBUTE_REASON };
 	if (typeIssue) return { reason: typeIssue };
 	const aggregate = fetch.options.aggregate === true;
 	if (aggregate && !attribute.alias)
@@ -314,5 +331,19 @@ export function orderByAttribute(
 	const column = collectQueryColumns(fetch).find((c) => c.attribute.id === attribute.id);
 	if (column && sortedColumns(fetch).has(column.key))
 		return { reason: "The query is already sorted by this attribute" };
-	return aggregate ? { alias: attribute.alias } : { attribute: attribute.name };
+	if (
+		column &&
+		owner.type === "link-entity" &&
+		owner.linkType === "matchfirstrowusingcrossapply"
+	) {
+		const plan = planSortByColumn(fetch, column.key);
+		if ("reason" in plan) return plan;
+		return plan.insideLink
+			? { reason: "Give this link-entity an alias first: a sort has to name it" }
+			: { ...plan.spec, parentId: fetch.entity.id };
+	}
+	return {
+		...(aggregate ? { alias: attribute.alias } : { attribute: attribute.name }),
+		parentId: owner.id,
+	};
 }

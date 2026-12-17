@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, type AppHarness } from "../shared/testing/app";
 import { clearMetadataCache } from "../features/fetchxml/api/dataverseMetadata";
 import { metadataCache } from "../features/fetchxml/state/cache";
+import { sampleTables } from "../shared/testing/fakeDataverse";
 import {
 	button,
 	cleanup,
@@ -918,17 +919,67 @@ describe("from what's there (#282 part 2, owner decisions of 2026-12-16)", () =>
 		"Filter on this attribute: in the and filter, with the cursor in Value, as one undo step",
 		async () => {
 			const app = await launch();
-			const before = rows().length;
 			await choose(app, "More actions", rowOf("Account Name"), "Filter on this attribute");
 			await app.waitFor(() => focusedField() === "Value");
 			const added = rowOf("Account Name equals");
 			expect(added?.getAttribute("aria-selected")).toBe("true");
 			expect(added?.parentElement?.closest('[role="treeitem"]')).toBe(rowOf(AND));
-			expect(toastTitles()).toEqual(['Added condition to "Account"']);
+			expect(toastTitles()).toEqual([`Added condition to "${AND}"`]);
 			expect(undoStep()).toMatch(/^Undo: Filter on attribute/);
 			await click(toastUndo());
 			await app.waitFor(() => !rowOf("Account Name equals"));
-			expect(rows().length).toBeGreaterThanOrEqual(before);
+			expect(rowOf("Status equals Active")).toBeTruthy();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"waits for a number or date attribute's own field, which replaces the plain one (review)",
+		async () => {
+			const tables = sampleTables();
+			const own = {
+				numberofemployees: { type: "Integer", label: "Employees" },
+				createdon: { type: "DateTime", label: "Created On" },
+			};
+			for (const [name, rest] of Object.entries(own))
+				tables[0].attributes.push({ name, ...rest });
+			const app = await renderApp({
+				tables,
+				launch: {
+					fetchXml:
+						"<fetch><entity name='account'><attribute name='numberofemployees'/><attribute name='createdon'/></entity></fetch>",
+				},
+			});
+			await app.waitFor(() => !!rowOf("Employees") && !!rowOf("Created On"));
+			const gotIt = button("Got it", document);
+			if (gotIt) await click(gotIt);
+			await settle();
+
+			// The type's own request, held until the test says so
+			const api = (
+				window as unknown as { dataverseAPI: { queryData: (q: string) => unknown } }
+			).dataverseAPI;
+			const answer = api.queryData;
+			let release = () => {};
+			api.queryData = async (query: string) => {
+				if (!/Attributes\(LogicalName='\w+'\)\/Microsoft/.test(query)) return answer(query);
+				await new Promise<void>((resolve) => (release = resolve));
+				return { SchemaName: "x", MaxValue: 100, MinValue: 0, Format: "None" };
+			};
+			for (const [label, placeholder] of [
+				["Employees", "Enter a number"],
+				["Created On", "Select date"],
+			]) {
+				await choose(app, "More actions", rowOf(label), "Filter on this attribute");
+				await app.waitFor(() => !!document.querySelector("[data-value-field]"));
+				await settle(600);
+				// The plain field is there, but it's about to go
+				expect(focusedField(), label).toBe("");
+				await act(async () => release());
+				await app.waitFor(() => focusedField() === "Value");
+				await settle();
+				expect((active() as HTMLInputElement).placeholder, label).toBe(placeholder);
+			}
 		},
 		FLOW_TIMEOUT,
 	);
@@ -1009,7 +1060,7 @@ describe("from what's there (#282 part 2, owner decisions of 2026-12-16)", () =>
 			await ctrl(join, "d");
 			await app.waitFor(() => toasts().length > 0);
 			expect(toasts()[0]).toContain(
-				"Give this link-entity an alias to duplicate it: a filter or a sort uses its name",
+				"Give this link-entity an alias first: a filter or a sort uses its name",
 			);
 			expect(rows()).toHaveLength(before);
 		},

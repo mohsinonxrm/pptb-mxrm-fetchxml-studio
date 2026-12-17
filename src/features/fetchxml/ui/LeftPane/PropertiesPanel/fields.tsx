@@ -81,6 +81,7 @@ export function InfoField({
 	validation,
 	firstField,
 	valueField,
+	busy,
 	children,
 }: {
 	label: Content;
@@ -90,6 +91,8 @@ export function InfoField({
 	validation?: Validation;
 	firstField?: boolean;
 	valueField?: boolean;
+	/** What it holds may still be swapped for another control, once the attribute's type has loaded */
+	busy?: boolean;
 	children: ReactElement;
 }) {
 	return (
@@ -101,6 +104,7 @@ export function InfoField({
 			validationMessage={validation?.message}
 			{...(firstField && { "data-first-field": "" })}
 			{...(valueField && { "data-value-field": "" })}
+			{...(busy && { "aria-busy": true })}
 		>
 			{children}
 		</Field>

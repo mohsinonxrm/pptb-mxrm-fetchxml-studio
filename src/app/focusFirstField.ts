@@ -45,8 +45,12 @@ export function valueFieldOf(nodeId: string, doc: Document = document): FocusTar
 	const editor = doc.querySelector(`[data-properties-of="${CSS.escape(nodeId)}"]`);
 	if (!editor) return null;
 	const field = editor.querySelector("[data-value-field]");
-	if (field?.querySelector('[aria-busy="true"], [role="progressbar"]')) return "loading";
-	// Until the attribute's type has loaded, there's no value field yet
+	// A plain text field until the attribute's type has loaded, then the type's own (a number, a date)
+	if (
+		field?.getAttribute("aria-busy") === "true" ||
+		field?.querySelector('[aria-busy="true"], [role="progressbar"]')
+	)
+		return "loading";
 	return field?.querySelector<HTMLElement>(FIELD_SELECTOR) ?? "loading";
 }
 
