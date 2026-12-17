@@ -41,6 +41,14 @@ export function treeSizeFor(density: GridDensity): "medium" | "small" {
 	return density === "medium" ? "medium" : "small";
 }
 
+/** What a row in the query tree shows first (#442): "Status equals Active" or "statecode eq = 0" */
+export type TreeLabels = "display" | "logical";
+
+/** A saved value that isn't known falls back to display names */
+export function normalizeTreeLabels(value: unknown): TreeLabels {
+	return value === "logical" ? value : "display";
+}
+
 export interface DisplaySettings {
 	/** Show logical names in column headers instead of display names */
 	useLogicalNames: boolean;
@@ -58,6 +66,8 @@ export interface DisplaySettings {
 	advancedFindOnly: boolean;
 	/** Density of the results grid and the query tree (#228) */
 	gridDensity: GridDensity;
+	/** What the query tree's rows show first: display names or logical names (#442) */
+	treeLabels: TreeLabels;
 	/** Query tree icons: one-colour tinted icons, or Fluent's multicolour Color icons (#230) */
 	treeIconStyle: TreeIconStyle;
 }
@@ -69,5 +79,6 @@ export const defaultDisplaySettings: DisplaySettings = {
 	entityScopeMode: "publisher-solution",
 	advancedFindOnly: true,
 	gridDensity: "medium",
+	treeLabels: "display",
 	treeIconStyle: "tinted",
 };

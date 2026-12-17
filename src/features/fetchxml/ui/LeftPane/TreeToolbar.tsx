@@ -36,6 +36,7 @@ import { formatKeys, getEntry } from "../../../../app/shortcuts/registry";
 import type { FetchNode } from "../../model/nodes";
 import type { TreeRowNode } from "../../model/treeLabels";
 import { treeMenuFor, type TreeMenuActions, type TreeMenuSection } from "../../model/treeMenu";
+import type { TreeLabels } from "../../model/displaySettings";
 import { entityDisplayNameOf, sortIssueOf } from "../../state/cache";
 import { withReason } from "../../../../shared/components/WithReason";
 import { TreeMenu } from "./TreeMenu";
@@ -59,6 +60,8 @@ const TREE_TOOLBAR_REASONS = {
 /** What the toolbar asks of the tree, once there's a query */
 export interface TreeToolbarTree {
 	fetchQuery: FetchNode;
+	/** What the tree's rows show first: Add's header names what it adds to the same way (#442) */
+	labels?: TreeLabels;
 	/** The selected node, which Add and Delete act on */
 	selectedNode: TreeRowNode | null;
 	/** What the node's menu does, as from its row (#282); More's Change entity… too */
@@ -108,7 +111,14 @@ export function TreeToolbar({
 	const notShown = tree && !tree.treeShown ? TREE_TOOLBAR_REASONS.treeNotShown : undefined;
 	// The selected node's menu, as its row shows it (#282)
 	const menu =
-		tree && node ? treeMenuFor(tree.fetchQuery, node, entityDisplayNameOf, sortIssueOf) : [];
+		tree && node
+			? treeMenuFor(
+					tree.fetchQuery,
+					node,
+					tree.labels === "logical" ? undefined : entityDisplayNameOf,
+					sortIssueOf,
+				)
+			: [];
 	const addSections = menu
 		.filter((section) => section.key === "add")
 		.map((section): TreeMenuSection => ({

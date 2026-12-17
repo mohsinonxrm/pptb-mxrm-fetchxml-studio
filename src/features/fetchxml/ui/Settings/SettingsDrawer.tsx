@@ -20,7 +20,7 @@ import {
 	RadioGroup,
 } from "@fluentui/react-components";
 import { Dismiss24Regular, Settings20Regular } from "@fluentui/react-icons";
-import type { DisplaySettings, ValueDisplayMode } from "../../model/displaySettings";
+import type { DisplaySettings, ValueDisplayMode, TreeLabels } from "../../model/displaySettings";
 import type { TreeIconStyle } from "../../model/treeIcons";
 
 const useStyles = makeStyles({
@@ -83,6 +83,10 @@ export function SettingsDrawer({ open, settings, onClose, onSettingsChange }: Se
 	const logicalNamesHintId = useId();
 	const valueModeLabelId = useId();
 	const valueModeHintId = useId();
+	const treeLabelsLabelId = useId();
+	const treeLabelsHintId = useId();
+	const treeIconsLabelId = useId();
+	const treeIconsHintId = useId();
 
 	const handleLogicalNamesChange = useCallback(
 		(checked: boolean) => {
@@ -94,6 +98,13 @@ export function SettingsDrawer({ open, settings, onClose, onSettingsChange }: Se
 	const handleValueDisplayModeChange = useCallback(
 		(mode: ValueDisplayMode) => {
 			onSettingsChange({ ...settings, valueDisplayMode: mode });
+		},
+		[settings, onSettingsChange],
+	);
+
+	const handleTreeLabelsChange = useCallback(
+		(treeLabels: TreeLabels) => {
+			onSettingsChange({ ...settings, treeLabels });
 		},
 		[settings, onSettingsChange],
 	);
@@ -141,7 +152,7 @@ export function SettingsDrawer({ open, settings, onClose, onSettingsChange }: Se
 						<div className={styles.settingRow}>
 							<div>
 								<Text id={logicalNamesLabelId} className={styles.settingLabel}>
-									Use logical names
+									Logical names in column headers
 								</Text>
 								<Text
 									id={logicalNamesHintId}
@@ -191,10 +202,33 @@ export function SettingsDrawer({ open, settings, onClose, onSettingsChange }: Se
 						</Dropdown>
 					</div>
 
+					{/* Tree labels (#442) */}
+					<div className={styles.settingItem}>
+						<Text id={treeLabelsLabelId} className={styles.settingLabel}>
+							Tree labels
+						</Text>
+						<Text id={treeLabelsHintId} className={styles.settingDescription} block>
+							What each row in the query tree shows first
+						</Text>
+						<RadioGroup
+							value={settings.treeLabels}
+							onChange={(_e, data) =>
+								handleTreeLabelsChange(data.value as TreeLabels)
+							}
+							aria-labelledby={treeLabelsLabelId}
+							aria-describedby={treeLabelsHintId}
+						>
+							<Radio value="display" label="Display names: Status equals Active" />
+							<Radio value="logical" label="Logical names: statecode eq = 0" />
+						</RadioGroup>
+					</div>
+
 					{/* Tree icons (#230) */}
 					<div className={styles.settingItem}>
-						<Text className={styles.settingLabel}>Tree icons</Text>
-						<Text className={styles.settingDescription} block>
+						<Text id={treeIconsLabelId} className={styles.settingLabel}>
+							Tree icons
+						</Text>
+						<Text id={treeIconsHintId} className={styles.settingDescription} block>
 							Each node type has its own icon and color, by what it does: entities,
 							attributes, criteria and sort
 						</Text>
@@ -203,7 +237,8 @@ export function SettingsDrawer({ open, settings, onClose, onSettingsChange }: Se
 							onChange={(_e, data) =>
 								handleTreeIconStyleChange(data.value as TreeIconStyle)
 							}
-							aria-label="Tree icons"
+							aria-labelledby={treeIconsLabelId}
+							aria-describedby={treeIconsHintId}
 						>
 							<Radio value="tinted" label="Tinted icons" />
 							<Radio value="color" label="Color icons (multicolor where available)" />

@@ -10,11 +10,12 @@
 import { useEffect, useReducer, useRef } from "react";
 import type { BuilderContextValue } from "../../features/fetchxml/state/builderContext";
 import type { NodeId } from "../../features/fetchxml/model/nodes";
+import type { TreeLabels } from "../../features/fetchxml/model/displaySettings";
 import type { TreeAddActions } from "../../features/fetchxml/model/treeMenu";
 import {
 	containerName,
 	deletedText,
-	readableFilter,
+	filterName,
 	type DeleteTarget,
 } from "../../features/fetchxml/model/treeLabels";
 import { findNodeById } from "../../features/fetchxml/state/builderReducer";
@@ -51,12 +52,17 @@ export function useTreeActions({
 	builder,
 	changeWithUndo,
 	revealProperties,
+	labels,
 }: {
 	builder: BuilderContextValue;
 	changeWithUndo: ChangeWithUndo;
 	/** Shows Properties where they live, when they aren't on screen */
 	revealProperties: () => void;
+	/** What the tree's rows show first: the toasts name nodes the same way (#442) */
+	labels: TreeLabels;
 }): TreeActions {
+	const nameOf = (container: Parameters<typeof containerName>[0]) =>
+		containerName(container, entityDisplayNameOf, labels);
 	const copy = useCopy();
 	const { notify } = useNotify();
 	const pendingFocus = useRef<AddFocus | null>(null);
@@ -91,9 +97,7 @@ export function useTreeActions({
 				parent?.type !== "filter"
 			)
 				return;
-			changeWithUndo(`Added ${what} to "${containerName(parent, entityDisplayNameOf)}"`, () =>
-				action(parentId),
-			);
+			changeWithUndo(`Added ${what} to "${nameOf(parent)}"`, () => action(parentId));
 			pendingFocus.current = focus;
 			added();
 		};
@@ -117,7 +121,7 @@ export function useTreeActions({
 			// It goes into an "and" filter, a new one if need be
 			onFilterOnAttribute: (id) =>
 				addWithFocus(
-					`Added condition to "${readableFilter({ conjunction: "and" }).label}"`,
+					`Added condition to "${filterName({ conjunction: "and" }, labels)}"`,
 					"value",
 					() => builder.filterOnAttribute(id),
 				),
@@ -129,10 +133,8 @@ export function useTreeActions({
 				if ("reason" in plan) return;
 				const parent = findNodeById(fetchQuery, plan.parentId);
 				if (parent?.type !== "entity" && parent?.type !== "link-entity") return;
-				addWithFocus(
-					`Added order to "${containerName(parent, entityDisplayNameOf)}"`,
-					"field",
-					() => builder.addOrderBy(plan),
+				addWithFocus(`Added order to "${nameOf(parent)}"`, "field", () =>
+					builder.addOrderBy(plan),
 				);
 			},
 		},
@@ -168,9 +170,8 @@ export function useTreeActions({
 			// Applied with nothing changed: no undo step and nothing to say. Either way focus goes back
 			// to what opened the dialog (#186).
 			if (same) return;
-			changeWithUndo(
-				`Changed the attributes of "${containerName(parent, entityDisplayNameOf)}"`,
-				() => builder.updateAttributes(parentId, attributeNames),
+			changeWithUndo(`Changed the attributes of "${nameOf(parent)}"`, () =>
+				builder.updateAttributes(parentId, attributeNames),
 			);
 		},
 	};
