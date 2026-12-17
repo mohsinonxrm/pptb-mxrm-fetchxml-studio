@@ -24,7 +24,6 @@ import {
 	Menu,
 	MenuPopover,
 	MenuList,
-	Tooltip,
 	tokens,
 	type PositioningVirtualElement,
 	type TreeOpenChangeData,
@@ -84,6 +83,7 @@ import { hasOpenPopup } from "../../../../app/hooks/useShortcuts";
 import { matches } from "../../../../app/shortcuts/registry";
 import { TreeMenu } from "./TreeMenu";
 import { TreeRowLayout } from "./TreeRowLayout";
+import { TreeRowText } from "./TreeRowText";
 
 /** Captions show when the tree is at least this wide (#283, the design's breakpoint) */
 export const CAPTION_MIN_WIDTH = 340;
@@ -156,18 +156,6 @@ const useStyles = makeStyles({
 		display: "flex",
 		gap: tokens.spacingHorizontalXXS,
 		alignItems: "center",
-	},
-	// "(no attributes)" after a link-entity (#24)
-	hint: {
-		color: tokens.colorNeutralForeground4,
-		marginLeft: "6px",
-		fontStyle: "italic",
-	},
-	// The logical name after the label (#280, #283): quieter, on the same line
-	caption: {
-		marginLeft: tokens.spacingHorizontalXS,
-		color: tokens.colorNeutralForeground3,
-		fontSize: tokens.fontSizeBase200,
 	},
 	// The row's text on one line (#283, owner decision B): it takes the room left and ends in "…",
 	// so a row keeps its height as display names and choice labels arrive. The caption is at its
@@ -895,20 +883,13 @@ export function TreeView({
 							: undefined
 					}
 				>
-					{row.labelTooltip ? (
-						// The description already has the full value
-						<Tooltip content={row.labelTooltip} relationship="inaccessible">
-							<span>{row.label}</span>
-						</Tooltip>
-					) : (
-						row.label
-					)}
-					{showCaptions && row.caption && (
-						<span className={styles.caption} aria-hidden="true">
-							{row.caption}
-						</span>
-					)}
-					{row.hint && <span className={styles.hint}>{row.hint}</span>}
+					<TreeRowText
+						label={row.label}
+						caption={row.caption}
+						showCaption={showCaptions}
+						hint={row.hint}
+						fullValue={row.labelTooltip}
+					/>
 				</TreeRowLayout>
 
 				{hasChildren && <Tree>{children}</Tree>}

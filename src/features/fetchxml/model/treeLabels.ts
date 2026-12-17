@@ -19,6 +19,9 @@ import type { AttributeMetadata } from "../api/pptbClient";
 import { NON_RETURNING_LINK_TYPES } from "./fetchxmlRules";
 import { ALL_OPERATORS } from "./operators";
 
+/** A link-entity whose entity hasn't been chosen yet (#455), as "(no attribute)" in a condition */
+const NO_ENTITY = "(no entity)";
+
 /**
  * The lookup a link-entity joins on (#25): the parent's `to` attribute for many-to-one, the related
  * entity's `from` attribute for one-to-many. Without a relationship type, a `to` that is the
@@ -46,9 +49,8 @@ export function linkEntityLabel(
 ): string {
 	if (link.alias) return `${link.alias} (${link.linkType})`;
 	const lookup = linkEntityLookup(link, parentPrimaryId);
-	return lookup
-		? `${link.name} via ${lookup} (${link.linkType})`
-		: `${link.name} (${link.linkType})`;
+	const name = link.name || NO_ENTITY;
+	return lookup ? `${name} via ${lookup} (${link.linkType})` : `${name} (${link.linkType})`;
 }
 
 /**
@@ -178,7 +180,8 @@ export function readableAttribute(
 ): ReadableLabel {
 	const as = attr.alias ? ` (as ${attr.alias})` : "";
 	const display = attr.name ? displayNameOf(meta) : undefined;
-	if (!display || display === attr.name) return { label: `${attr.name}${as}` };
+	if (!display || display === attr.name)
+		return { label: `${attr.name || "(no attribute)"}${as}` };
 	return { label: `${display}${as}`, caption: attr.name };
 }
 
@@ -225,9 +228,10 @@ export function readableLink(
 	parentPrimaryId?: string,
 ): ReadableLabel {
 	const logical = linkEntityLabel(link, parentPrimaryId);
-	if (!displayName) return { label: logical };
 	const alias = link.alias ? ` (${link.alias})` : "";
 	const join = JOIN_WORDS[link.linkType] ?? link.linkType;
+	if (!link.name) return { label: `${NO_ENTITY}${alias} · ${join}` };
+	if (!displayName) return { label: logical };
 	return { label: `${displayName}${alias} · ${join}`, caption: logical };
 }
 

@@ -176,7 +176,7 @@ export function LinkEntityEditor({
 	const [loadIssue, setLoadIssue] = useState<RelationshipLoadIssue | undefined>(undefined);
 
 	// Offer the relationship picker until the link-entity has been set up
-	const shouldShowPicker = node.name === "new_entity" || (!node.name && !node.from && !node.to);
+	const shouldShowPicker = !node.name;
 	const [useRelationshipPicker, setUseRelationshipPicker] = useState(shouldShowPicker);
 	useEffect(() => setUseRelationshipPicker(shouldShowPicker), [node.id, shouldShowPicker]);
 
@@ -316,23 +316,10 @@ export function LinkEntityEditor({
 				updates.to = relationship.referencedAttribute;
 			}
 		}
-		// A new link-entity's placeholder alias ("new_entity…") becomes one for the related entity
-		if (
-			node.alias?.startsWith("new_entity") &&
-			typeof updates.name === "string" &&
-			updates.name &&
-			fetchQuery
-		) {
-			const otherAliases = collectTakenAliases(fetchQuery);
-			otherAliases.delete(node.alias);
-			updates.alias = generateUniqueAlias(updates.name, otherAliases);
-		}
-		const references =
-			typeof updates.alias === "string" && node.alias
-				? findLinkAliasReferences(fetchQuery, node.id, node.alias)
-				: [];
+		// A new link-entity gets an alias for the related entity; one that has an alias keeps it
+		if (!node.alias && typeof updates.name === "string" && updates.name && fetchQuery)
+			updates.alias = generateUniqueAlias(updates.name, collectTakenAliases(fetchQuery));
 		onUpdate(updates);
-		renameAliasReferences(references, updates.alias as string | undefined);
 		setUseRelationshipPicker(false);
 	};
 
@@ -346,8 +333,9 @@ export function LinkEntityEditor({
 		</Option>
 	);
 
-	const fromToAdvice: Validation =
-		!node.from && !node.to
+	const fromToAdvice: Validation = !node.name
+		? undefined // The entity first (#455)
+		: !node.from && !node.to
 			? {
 					state: "warning",
 					message:

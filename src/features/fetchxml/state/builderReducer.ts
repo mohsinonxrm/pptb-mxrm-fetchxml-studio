@@ -634,7 +634,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			const newAttribute: AttributeNode = {
 				id: generateId(),
 				type: "attribute",
-				name: "new_attribute",
+				name: "", // Chosen next: the tree, Properties and Advisories ask for it (#455)
 			};
 
 			// Update the tree immutably
@@ -823,9 +823,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				id: generateId(),
 				type: "order",
 				// An aggregate query sorts by an attribute's alias (#282)
-				...(action.alias
-					? { alias: action.alias }
-					: { attribute: action.attribute ?? "new_attribute" }),
+				...(action.alias ? { alias: action.alias } : { attribute: action.attribute }),
 				...(action.entityname && { entityname: action.entityname }),
 				descending: false,
 			};
@@ -984,19 +982,15 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
-			// Collect existing aliases to ensure uniqueness
-			const existingAliases = collectTakenAliases(state.fetchQuery);
-			const uniqueAlias = generateUniqueAlias("new_entity", existingAliases);
-
-			// Create new link-entity node
+			// Create new link-entity node: no entity yet (#455). Choosing its relationship fills in the
+			// entity, the attributes to match and an alias.
 			// For filter parents, use "any" link type by default (common use case)
 			const newLinkEntity: LinkEntityNode = {
 				id: generateId(),
 				type: "link-entity",
-				name: "new_entity",
-				alias: uniqueAlias,
-				from: "id_field",
-				to: "parent_id_field",
+				name: "",
+				from: "",
+				to: "",
 				linkType: parent.type === "filter" ? "any" : "inner",
 				attributes: [],
 				orders: [],

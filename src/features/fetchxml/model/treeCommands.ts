@@ -26,10 +26,6 @@ import {
 
 export type DuplicableNode = AttributeNode | ConditionNode | FilterNode | LinkEntityNode;
 
-/** An attribute that hasn't been chosen yet */
-const isChosen = (attribute: string | undefined): attribute is string =>
-	!!attribute && attribute !== "new_attribute";
-
 export const CHOOSE_ATTRIBUTE_REASON = "Choose the attribute first";
 
 // ---- Duplicate
@@ -258,7 +254,7 @@ export function filterOnAttribute(
 ): { fetch: FetchNode; condition: ConditionNode } | undefined {
 	const owner = findNodeContainer(fetch, attributeId)?.container;
 	const attribute = owner?.attributes.find((a) => a.id === attributeId);
-	if (!owner || !attribute || !isChosen(attribute.name)) return undefined;
+	if (!owner || !attribute?.name) return undefined;
 	const condition: ConditionNode = {
 		id: generateId(),
 		type: "condition",
@@ -301,7 +297,7 @@ export function filterOnAttribute(
 
 /** Why a query can't be filtered on an attribute, if it can't */
 export const filterOnReason = (attribute: AttributeNode): string | undefined =>
-	isChosen(attribute.name) ? undefined : CHOOSE_ATTRIBUTE_REASON;
+	attribute.name ? undefined : CHOOSE_ATTRIBUTE_REASON;
 
 // ---- Order by this attribute
 
@@ -323,7 +319,7 @@ export function orderByAttribute(
 	typeIssue?: string,
 ): OrderByPlan | { reason: string } {
 	const owner = findNodeContainer(fetch, attribute.id)?.container;
-	if (!owner || !isChosen(attribute.name)) return { reason: CHOOSE_ATTRIBUTE_REASON };
+	if (!owner || !attribute.name) return { reason: CHOOSE_ATTRIBUTE_REASON };
 	if (typeIssue) return { reason: typeIssue };
 	const aggregate = fetch.options.aggregate === true;
 	if (aggregate && !attribute.alias)

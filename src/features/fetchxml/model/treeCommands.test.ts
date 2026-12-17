@@ -271,7 +271,7 @@ describe("Filter on this attribute", () => {
 	});
 
 	it("not before the attribute is chosen", () => {
-		const fetch = parse('<attribute name="new_attribute" />');
+		const fetch = parse('<attribute name="" />');
 		expect(filterOnAttribute(fetch, fetch.entity.attributes[0].id, newId)).toBeUndefined();
 	});
 });
@@ -332,7 +332,7 @@ describe("Order by this attribute", () => {
 		expect(order('<attribute name="logo" />', "", "No sorting")).toEqual({
 			reason: "No sorting",
 		});
-		expect(order('<attribute name="new_attribute" />')).toEqual({
+		expect(order('<attribute name="" />')).toEqual({
 			reason: CHOOSE_ATTRIBUTE_REASON,
 		});
 	});

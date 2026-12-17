@@ -677,8 +677,7 @@ function parseEntity(entityElement: Element, issues: ParseIssue[]): EntityNode {
 				break;
 			case "order":
 				{
-					const order = parseOrder(child, issues);
-					if (order) entity.orders.push(order);
+					entity.orders.push(parseOrder(child, issues));
 				}
 				break;
 			case "filter":
@@ -827,20 +826,11 @@ function parseAttribute(attrElement: Element, issues: ParseIssue[]): AttributeNo
 /**
  * Parse order element
  */
-function parseOrder(orderElement: Element, issues: ParseIssue[]): OrderNode | null {
+function parseOrder(orderElement: Element, issues: ParseIssue[]): OrderNode {
 	const attribute = orderElement.getAttribute("attribute") || undefined;
 	const alias = orderElement.getAttribute("alias") || undefined;
 
-	if (!attribute && !alias) {
-		issues.push({
-			message:
-				"Order element has neither 'attribute' nor 'alias' (Dataverse rejects it); Parse to tree drops it.",
-			element: "order",
-			severity: "error",
-			kind: "dropped",
-		});
-		return null;
-	}
+	// With neither: validateQueryRules says so, and the sort is kept to fill in (#455)
 
 	const extraAttributes = collectElementAttributes(orderElement, "order", issues);
 	const order: OrderNode = {
@@ -1167,8 +1157,7 @@ function parseLinkEntity(linkElement: Element, issues: ParseIssue[]): LinkEntity
 				break;
 			case "order":
 				{
-					const order = parseOrder(child, issues);
-					if (order) link.orders.push(order);
+					link.orders.push(parseOrder(child, issues));
 				}
 				break;
 			case "filter":

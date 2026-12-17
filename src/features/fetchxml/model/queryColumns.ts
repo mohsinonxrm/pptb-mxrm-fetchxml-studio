@@ -54,7 +54,9 @@ export function joinedLinkAliases(fetch: FetchNode): Map<string, string> {
 /** Every attribute the query returns, with its result column key, in document order. */
 export function collectQueryColumns(fetch: FetchNode): QueryColumn[] {
 	const aliases = joinedLinkAliases(fetch);
-	const columns: QueryColumn[] = fetch.entity.attributes.map((attribute) => ({
+	// An attribute that isn't chosen yet returns nothing (#455)
+	const named = ({ attributes }: EntityNode | LinkEntityNode) => attributes.filter((a) => a.name);
+	const columns: QueryColumn[] = named(fetch.entity).map((attribute) => ({
 		key: attribute.alias || attribute.name,
 		attribute,
 		container: fetch.entity,
@@ -63,7 +65,7 @@ export function collectQueryColumns(fetch: FetchNode): QueryColumn[] {
 	const visit = (container: EntityNode | LinkEntityNode) =>
 		container.links.forEach((link) => {
 			const linkAlias = aliases.get(link.id)!;
-			for (const attribute of link.attributes) {
+			for (const attribute of named(link)) {
 				columns.push({
 					key: attribute.alias || `${linkAlias}.${attribute.name}`,
 					attribute,

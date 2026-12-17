@@ -222,7 +222,7 @@ function generateOrder(order: OrderNode, indent: number): string[] {
 	if (order.entityname) attrs.push(`entityname="${escapeXmlAttr(order.entityname)}"`);
 	attrs.push(...extraAttrs(order.extraAttributes));
 
-	return [`${spaces}<order ${attrs.join(" ")} />`];
+	return [`${spaces}<order${attrs.map((attr) => ` ${attr}`).join("")} />`];
 }
 
 /**

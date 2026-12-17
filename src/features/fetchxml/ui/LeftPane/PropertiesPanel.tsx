@@ -21,7 +21,6 @@ import { validateQueryRules } from "../../model/fetchxmlRules";
 import {
 	collectAllFilters,
 	findLinkEntityParent,
-	isPlaceholderLinkEntity,
 	findNodeContainer,
 	findParentEntityForNode,
 } from "../../model/treeUtils";
@@ -69,13 +68,12 @@ interface PropertiesPanelProps {
 
 /**
  * The entity a link-entity joins from, for its relationship and To pickers. Empty while that parent
- * is a link-entity still at its Add placeholder, so the pickers wait instead of asking Dataverse
- * about a `new_entity` table (#345).
+ * is a link-entity without an entity yet, so the pickers wait (#345).
  */
 function linkParentEntityName(fetchQuery: FetchNode, linkId: NodeId): string {
 	const parent = findLinkEntityParent(fetchQuery, linkId);
 	if (!parent) return fetchQuery.entity.name;
-	return parent.type === "link-entity" && isPlaceholderLinkEntity(parent) ? "" : parent.name;
+	return parent.name;
 }
 
 export function PropertiesPanel({ selectedNode, fetchQuery, onNodeUpdate }: PropertiesPanelProps) {

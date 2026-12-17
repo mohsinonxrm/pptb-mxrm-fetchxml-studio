@@ -65,7 +65,7 @@ export function AttributePicker({
 
 	// The value shows even when it isn't in the list (e.g. an attribute Advanced Find hides while
 	// "Advanced Find only" is on, #85, #57)
-	const picked = value && value !== "new_attribute" ? value : "";
+	const picked = value ?? "";
 	const pickedAttribute = attributes.find((a) => a.LogicalName === picked);
 	const shown = pickedAttribute
 		? `${pickedAttribute.DisplayName?.UserLocalizedLabel?.Label || pickedAttribute.SchemaName} (${picked})`
