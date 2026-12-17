@@ -113,7 +113,11 @@ function noAttributesReason(owner: EntityNode | LinkEntityNode): string | undefi
 const noSortsReason = (owner: EntityNode | LinkEntityNode): string | undefined =>
 	noAttributesReason(owner) ??
 	(owner.type === "link-entity" && owner.linkType === "matchfirstrowusingcrossapply"
-		? `This "Match first row" link can't have sorts. Use Order by this attribute on one of its attributes`
+		? `This "Match first row" link can't have sorts. ${
+				owner.attributes.length
+					? "Use Order by this attribute on one of its attributes"
+					: "Add an attribute to it, then use Order by this attribute"
+			}`
 		: undefined);
 
 /** What can be added to an entity or link-entity, in the order of #24 */

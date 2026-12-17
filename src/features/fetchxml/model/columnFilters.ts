@@ -315,7 +315,7 @@ export function relocateColumnFilterWrapper(
 
 /**
  * The group's ID after the query was loaded again (editor sync gives every node a new ID): the
- * filter at the same place, when it has the same conditions.
+ * filter at the same place, when it's still an "and" with the same conditions.
  */
 export function relocateColumnFilterGroup(
 	before: FetchNode | null,
@@ -327,5 +327,7 @@ export function relocateColumnFilterGroup(
 	if (!path) return null;
 	const previous = filterAt(before.entity.filters, path);
 	const candidate = filterAt(after.entity.filters, path);
-	return candidate && conditionsKey(candidate) === conditionsKey(previous) ? candidate.id : null;
+	return candidate?.conjunction === "and" && conditionsKey(candidate) === conditionsKey(previous)
+		? candidate.id
+		: null;
 }

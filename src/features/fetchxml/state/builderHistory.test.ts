@@ -193,6 +193,36 @@ describe("undo steps", () => {
 		expect(rootFilter(h).subfilters).toEqual([]);
 	});
 
+	it("so does a copy of a column filter's condition, and Redo brings it back there (#469)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;
+		h = apply(h, { type: "ADD_COLUMN_FILTER", condition });
+		h = apply(h, { type: "DUPLICATE_NODE", nodeId: rootFilter(h).conditions[0].id });
+		const copy = h.present.selectedNodeId;
+		expect(undoLabel(h)).toBe("Duplicate condition");
+		h = redo(undo(h));
+		expect(rootFilter(h).conditions.map((c) => [c.id, c.value])).toEqual([[copy, "x"]]);
+		expect(rootFilter(h).subfilters[0].conditions).toHaveLength(1);
+		h = apply(h, { type: "CLEAR_COLUMN_FILTERS" });
+		expect(rootFilter(h).conditions.map((c) => c.id)).toEqual([copy]);
+	});
+
+	it("the column filters' filter changed to or is an ordinary filter, until Undo (#469)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;
+		h = apply(h, { type: "ADD_COLUMN_FILTER", condition });
+		const filterId = rootFilter(h).id;
+		h = apply(h, { type: "UPDATE_NODE", nodeId: filterId, updates: { conjunction: "or" } });
+		expect(h.present.columnFilterId).toBeNull();
+		expect(undo(h).present.columnFilterId).toBe(filterId);
+		// A condition added to it is an alternative, as it says
+		h = apply(h, { type: "ADD_CONDITION", filterId });
+		expect(rootFilter(h).conjunction).toBe("or");
+		expect(rootFilter(h).conditions).toHaveLength(2);
+		h = apply(h, { type: "CLEAR_COLUMN_FILTERS" });
+		expect(rootFilter(h).conditions).toHaveLength(2);
+	});
+
 	it("Filter on this attribute leaves the grid's column filters alone when they're cleared (#282)", () => {
 		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
 		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;

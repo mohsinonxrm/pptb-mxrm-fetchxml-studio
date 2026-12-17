@@ -554,7 +554,11 @@ export function useQueryExecution({
 		loadMore: handleLoadMore,
 		stopRetrieveAll: handleStopRetrieveAll,
 		retryPaging: handleRetryPaging,
-		dismissExecuteError: () => setExecuteError(undefined),
+		dismissExecuteError: () => {
+			// A run that failed found nothing out: what's left isn't "no records" (#464)
+			if (executeError) setQueryResult(null);
+			setExecuteError(undefined);
+		},
 		dismissPagingNotice: () => setPagingNotice(null),
 	};
 }

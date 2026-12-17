@@ -271,6 +271,9 @@ describe("link types that return no attributes", () => {
 		expect(item(link, "order", fetch).disabledReason).toBe(reason);
 		expect(item(link.orders[0], "order", fetch).disabledReason).toBe(reason);
 		expect(item(link, "attribute", fetch).disabledReason).toBeUndefined();
+		expect(item({ ...link, attributes: [] }, "order", fetch).disabledReason).toBe(
+			'This "Match first row" link can\'t have sorts. Add an attribute to it, then use Order by this attribute',
+		);
 		// What it points to can be used
 		link.orders = [];
 		expect(item(link.attributes[0], "order-by", fetch).disabledReason).toBeUndefined();
