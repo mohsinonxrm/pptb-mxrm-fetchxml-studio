@@ -763,22 +763,24 @@ export function TreeView({
 			onStepNode?.(id, place);
 		},
 	});
-	// The row moved in the page, which drops its focus: it's back before the next key, or once the
-	// menu that moved it has closed
+	// The row moved in the page, which drops its focus: it's back before the next key. Once the menu
+	// that moved it, or the tree, has settled, it's given again if it went elsewhere: the menu goes with
+	// the row it was on, and hands its focus on after this.
 	useLayoutEffect(() => {
 		const id = focusAfterMove.current;
 		if (!id) return;
 		focusAfterMove.current = null;
-		let settled = 0;
-		let frame = 0;
-		const focusRow = () => rowElement(id)?.focus();
+		const focusRow = () => {
+			const row = rowElement(id);
+			if (row && document.activeElement !== row) row.focus();
+		};
 		if (!hasOpenPopup()) focusRow();
-		else
-			frame = requestAnimationFrame(function tick() {
-				settled = hasOpenPopup() ? 0 : settled + 1;
-				if (settled < 3) frame = requestAnimationFrame(tick);
-				else focusRow();
-			});
+		let settled = 0;
+		let frame = requestAnimationFrame(function tick() {
+			settled = hasOpenPopup() ? 0 : settled + 1;
+			if (settled < 3) frame = requestAnimationFrame(tick);
+			else focusRow();
+		});
 		return () => cancelAnimationFrame(frame);
 		// The tree changing (the move landing) is what starts it
 	}, [fetchQuery]);
