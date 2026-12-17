@@ -189,6 +189,9 @@ const useStyles = makeStyles({
 		// Inside the focus ring, which the row has too
 		outlineOffset: "-5px",
 		borderRadius: tokens.borderRadiusMedium,
+		"@media (forced-colors: active)": { outlineColor: "Highlight" },
+	},
+	pickedUpSelected: {
 		"@media (forced-colors: active)": { outlineColor: "HighlightText" },
 	},
 	// The error or warning icon at the row's end (#283), after the badges, or the row's commands
@@ -733,10 +736,13 @@ export function TreeView({
 		},
 	};
 	const focusAfterMove = useRef<NodeId | null>(null);
-	/** The branch it goes into opens, so its row is there to show and take focus */
+	/** The branches it goes into open, so its row is there to show and take focus */
 	const moved = (id: NodeId, { parentId }: Place) => {
 		focusAfterMove.current = id;
-		openBranch(parentId);
+		const open = [...findPathToNode(parentId), parentId];
+		setOpenItems((prev) =>
+			open.every((branch) => prev.has(branch)) ? prev : new Set([...prev, ...open]),
+		);
 	};
 	const openBranch = (id: NodeId) =>
 		setOpenItems((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
@@ -892,6 +898,9 @@ export function TreeView({
 				aria-selected={id === selectedNodeId}
 				// The caption is visual: screen readers hear the logical form once, as the description
 				aria-description={row.caption}
+				onKeyDownCapture={(e: React.KeyboardEvent<HTMLDivElement>) =>
+					treeMove.onGripperKeyDown(id, e)
+				}
 				onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
 					// Only the focused row, not the rows it contains (keyboard events bubble up the tree)
 					if (e.target !== e.currentTarget) return;
@@ -951,6 +960,7 @@ export function TreeView({
 						id === selectedNodeId && styles.selected,
 						moving === "pointer" && styles.dragged,
 						moving === "keyboard" && styles.pickedUp,
+						moving === "keyboard" && id === selectedNodeId && styles.pickedUpSelected,
 					)}
 					main={{ className: styles.main }}
 					iconBefore={row.icon}

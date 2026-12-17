@@ -126,7 +126,8 @@ export function builderHistoryReducer(
 }
 
 /**
- * Typing, or Alt+arrow moves, that end where they started, merged into one step, is no step: Undo would do nothing (#457).
+ * One merged step that ends where it started isn't one, as Undo would do nothing: typing (#457), or
+ * Alt+Down and Alt+Up (#213).
  * The columns come back with the query, as undoing would have done, so they keep their place.
  */
 function dropEmptyStep(

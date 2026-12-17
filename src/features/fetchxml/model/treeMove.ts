@@ -7,7 +7,8 @@
  * guessed. The tree lists a node's children by kind, as FetchXML is written, so a place is an index
  * among the nodes of one kind.
  */
-import { validateQueryRules } from "./fetchxmlRules";
+import { valueofScopes } from "./fetchxmlRules";
+import { collectAllFilters, collectAllLinkEntities } from "./treeUtils";
 import type {
 	AttributeNode,
 	ConditionNode,
@@ -115,29 +116,54 @@ function filtersOf(owner: Container, except: NodeId): FilterNode[] {
 /** Why a condition or sub-filter can't go into this filter of its own entity, if it can't */
 function intoReason(ctx: MoveContext, moving: Location, filter: FilterNode): string | undefined {
 	if (filter.id === moving.parent.id) return undefined;
-	if (filter.id === ctx.columnFilterId)
+	const { fetch, columnFilterId } = ctx;
+	if (!columnFilterId) return undefined;
+	if (filter.id === columnFilterId)
 		return "This filter holds the grid's column filters, and only those";
-	return brokenBy(ctx, moving, { parentId: filter.id, index: 0 });
+	// Column filters narrow the results: under an "or" they'd widen them (columnFilters.ts)
+	const { node } = moving;
+	if (
+		node.type === "filter" &&
+		[node, ...node.subfilters.flatMap(allInside)].some((f) => f.id === columnFilterId) &&
+		isUnderOr(fetch, filter) &&
+		!isUnderOr(fetch, moving.parent)
+	)
+		return "The grid's column filters have to narrow the results, so they can't go into an or filter";
+	return undefined;
+}
+
+const allInside = (filter: FilterNode): FilterNode[] => [
+	filter,
+	...filter.subfilters.flatMap(allInside),
+];
+
+/** Whether a filter, or one around it, is an "or" */
+function isUnderOr(fetch: FetchNode, filter: MoveParent): boolean {
+	const nodes = locate(fetch);
+	let around: MoveParent | undefined = filter;
+	while (around?.type === "filter") {
+		if (around.conjunction === "or") return true;
+		around = nodes.get(around.id)?.parent;
+	}
+	return false;
 }
 
 /**
- * What a move would break, if anything: an error the query doesn't have now. A condition in a
- * link-entity can only compare with link-entities joined before it, so their order matters.
+ * What moving a link-entity would break, if anything. A condition in a link-entity can only compare
+ * with link-entities joined before its own (valueofScopes), so their order matters.
  */
 function brokenBy(ctx: MoveContext, moving: Location, place: Place): string | undefined {
-	const errors = (fetch: FetchNode) =>
-		validateQueryRules(fetch).filter(({ severity }) => severity === "error");
-	const next = applyMove(ctx.fetch, moving, place);
-	const key = (f: { nodeId: string; message: string }) => `${f.nodeId}:${f.message}`;
-	const after = errors(next);
-	if (!after.length) return undefined;
-	const before = new Set(errors(ctx.fetch).map(key));
-	const broken = after.find((f) => !before.has(key(f)));
-	if (!broken) return undefined;
-	const name = ctx.names.row(broken.nodeId);
-	return moving.key === "links"
-		? `"${name}" compares with a link-entity that has to come before its own`
-		: `"${name}" wouldn't work in that filter`;
+	const before = valueofScopes(ctx.fetch);
+	const after = valueofScopes(applyMove(ctx.fetch, moving, place));
+	for (const { conditions } of collectAllFilters(ctx.fetch))
+		for (const { id, valueof } of conditions) {
+			const dot = valueof?.indexOf(".") ?? -1;
+			if (dot < 1) continue;
+			const alias = valueof!.slice(0, dot);
+			if (before.get(id)?.aliases.includes(alias) && !after.get(id)?.aliases.includes(alias))
+				return `"${ctx.names.row(id)}" compares with a link-entity that has to come before its own`;
+		}
+	return undefined;
 }
 
 const isNoop = (moving: Location, { parentId, index }: Place) =>
@@ -443,7 +469,15 @@ export function dropPlace(ctx: MoveContext, nodeId: NodeId, pointer: Pointer): P
 	if (targetId === parent.id && parent.type !== "filter")
 		return check({ parentId: parent.id, index: 0 });
 
-	const target = nodes.get(targetId);
+	// All attributes' row isn't in a list: it's above the first attribute
+	const all = [ctx.fetch.entity, ...collectAllLinkEntities(ctx.fetch)].find(
+		(container) => container.allAttributes?.id === targetId,
+	);
+	if (all?.id === parent.id)
+		return key === "attributes"
+			? check({ parentId: parent.id, index: 0 })
+			: { reason: `${PLURAL[key]} move only among ${PLURAL[key].toLowerCase()}` };
+	const target = nodes.get(all?.id ?? targetId);
 	if (!target) return refuse(ctx, moving, undefined);
 
 	// On a row inside a sibling (a link-entity's attribute): before or after the sibling around it.

@@ -41,11 +41,15 @@ export const OPEN_AFTER_MS = 600;
 /** Within this of the tree's top or bottom edge, it scrolls */
 const SCROLL_EDGE = 28;
 const SCROLL_STEP = 8;
+/** At most this far from a row is still on it */
+const ROW_GAP = 4;
 
 const LAYOUT = ".fui-TreeItemLayout";
 
 interface Move {
 	id: NodeId;
+	/** Its row as it read when it started: a change to the query can take the node away */
+	label: string;
 	mode: "pointer" | "keyboard";
 	/** The query it started in */
 	fetch: FetchNode;
@@ -81,6 +85,8 @@ export interface TreeMove {
 	wasDragged: () => boolean;
 	/** The focused row's keys; true when the key was one of these */
 	onKeyDown: (id: NodeId, event: React.KeyboardEvent<HTMLElement>) => boolean;
+	/** Alt+Up / Alt+Down with focus on the row's gripper, whose menu lists them */
+	onGripperKeyDown: (id: NodeId, event: React.KeyboardEvent<HTMLElement>) => void;
 	overlay: ReactNode;
 }
 
@@ -96,6 +102,8 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 	const move = useRef<Move | null>(null);
 	const overlay = useRef<TreeMoveOverlayHandle>(null);
 	const dragged = useRef(false);
+	/** Stops listening for a press that isn't a drag yet */
+	const released = useRef(() => {});
 
 	const rowOf = (id: NodeId) =>
 		latest.current.treeRef.current?.querySelector<HTMLElement>(
@@ -161,15 +169,29 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 	};
 	const cancel = () => {
 		const current = end();
-		if (current)
-			say(`Move cancelled. "${latest.current.ctx.names.row(current.id)}" is where it was.`);
+		if (!current) return;
+		say(`Move cancelled. "${current.label}" is where it was.`);
+		keepFocus(current);
+	};
+	/** The gripper that had focus goes with the pointer: its row takes it, so it isn't lost */
+	const keepFocus = ({ id, mode }: Move) => {
+		if (mode !== "pointer") return;
+		requestAnimationFrame(() => {
+			const { activeElement } = document;
+			if (!activeElement || activeElement === document.body) rowOf(id)?.focus();
+		});
 	};
 	const drop = () => {
 		const current = end();
-		if (!current?.place) return;
+		if (!current) return;
+		if (!current.place) {
+			keepFocus(current);
+			return;
+		}
 		const { ctx, onMove } = latest.current;
 		if (isSamePlace(ctx.fetch, current.id, current.place)) {
 			if (current.mode === "keyboard") say("Dropped where it was.");
+			keepFocus(current);
 			return;
 		}
 		onMove(current.id, current.place, movedText(ctx, current.id, current.place));
@@ -181,7 +203,13 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 	useEffect(() => {
 		if (move.current && move.current.fetch !== fetch) latestCancel.current();
 	}, [fetch]);
-	useEffect(() => () => move.current?.stop(), []);
+	useEffect(
+		() => () => {
+			move.current?.stop();
+			released.current();
+		},
+		[],
+	);
 
 	// ---- dragging
 
@@ -193,22 +221,28 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 		const { x, y } = current.pointer;
 		const area = tree.getBoundingClientRect();
 		if (x < area.left || x > area.right || y < area.top || y > area.bottom) return undefined;
+		// The nearest row: there's a gap between rows, which is where the line is drawn
+		let nearest: { id: NodeId; at: number; away: number } | undefined;
 		for (const layout of tree.querySelectorAll<HTMLElement>(LAYOUT)) {
 			const r = layout.getBoundingClientRect();
-			if (y < r.top || y >= r.bottom) continue;
 			const id = layout.parentElement?.getAttribute("data-fui-tree-item-value");
-			if (!id) return undefined;
-			return dropPlace(ctx, current.id, {
-				targetId: id,
-				at: (y - r.top) / r.height,
+			const away = Math.max(r.top - y, y - r.bottom, 0);
+			if (!id || away > ROW_GAP || (nearest && nearest.away <= away)) continue;
+			nearest = { id, at: Math.min(1, Math.max(0, (y - r.top) / r.height)), away };
+			if (!away) break;
+		}
+		return (
+			nearest &&
+			dropPlace(ctx, current.id, {
+				targetId: nearest.id,
+				at: nearest.at,
 				inUpperHalf: (other) => {
 					const whole = rowOf(other)?.getBoundingClientRect();
 					return !!whole && y < (whole.top + whole.bottom) / 2;
 				},
 				isOpen: (other) => openItems.has(other),
-			});
-		}
-		return undefined;
+			})
+		);
 	};
 	/** The closed branch under the pointer, if it is on one */
 	const closedBranchAt = ({ x, y }: { x: number; y: number }): NodeId | null => {
@@ -226,7 +260,10 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 
 	const startDrag = (id: NodeId, event: React.PointerEvent<HTMLElement>) => {
 		dragged.current = false;
-		if (event.button !== 0 || !event.isPrimary || move.current) return;
+		if (event.button !== 0 || !event.isPrimary) return;
+		// One that's picked up is let go
+		if (move.current) cancel();
+		released.current();
 		const start = { x: event.clientX, y: event.clientY };
 		const { pointerId } = event;
 		let current: Move | null = null;
@@ -268,11 +305,25 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 		};
 		const onMove = (e: PointerEvent) => {
 			if (e.pointerId !== pointerId) return;
+			// Let go where the page didn't hear it: the next click isn't the drop
+			if (e.buttons === 0) {
+				dragged.current = false;
+				onCancel();
+				return;
+			}
 			if (!current) {
 				if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < DRAG_THRESHOLD) return;
 				dragged.current = true;
+				// Only the click that comes with letting go isn't one: the next opens the menu, and so
+				// do Enter and Space
+				window.addEventListener(
+					"pointerup",
+					() => setTimeout(() => (dragged.current = false), 0),
+					{ once: true },
+				);
 				current = {
 					id,
+					label: latest.current.ctx.names.row(id),
 					mode: "pointer",
 					fetch: latest.current.ctx.fetch,
 					stop: stopListening,
@@ -292,6 +343,9 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 			else stopListening();
 		};
 		const onCancel = () => (current ? cancel() : stopListening());
+		const onPointerCancel = (e: PointerEvent) => {
+			if (e.pointerId === pointerId) onCancel();
+		};
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape" || !current) return;
 			e.preventDefault();
@@ -303,7 +357,7 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 		function stopListening() {
 			window.removeEventListener("pointermove", onMove);
 			window.removeEventListener("pointerup", onUp);
-			window.removeEventListener("pointercancel", onCancel);
+			window.removeEventListener("pointercancel", onPointerCancel);
 			window.removeEventListener("keydown", onKey, true);
 			window.removeEventListener("blur", onCancel);
 			tree?.removeEventListener("scroll", onScroll);
@@ -312,10 +366,11 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 		}
 		window.addEventListener("pointermove", onMove);
 		window.addEventListener("pointerup", onUp);
-		window.addEventListener("pointercancel", onCancel);
+		window.addEventListener("pointercancel", onPointerCancel);
 		window.addEventListener("keydown", onKey, true);
 		window.addEventListener("blur", onCancel);
 		tree?.addEventListener("scroll", onScroll);
+		released.current = stopListening;
 	};
 
 	// A branch opened under the pointer, or the rows moved: what's under it is different now
@@ -383,6 +438,7 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 		const onLeave = () => cancel();
 		const current: Move = {
 			id,
+			label: name,
 			mode: "keyboard",
 			fetch: ctx.fetch,
 			places,
@@ -430,6 +486,19 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 		return true;
 	};
 
+	const onGripperKeyDown: TreeMove["onGripperKeyDown"] = (id, event) => {
+		const on = event.target as HTMLElement;
+		if (
+			!on.matches?.("[data-gripper]") ||
+			on.closest('[role="treeitem"]') !== event.currentTarget
+		)
+			return;
+		if (!matches(event, "moveUp") && !matches(event, "moveDown")) return;
+		// Before the menu button and the tree take the arrows
+		event.stopPropagation();
+		onKeyDown(id, event);
+	};
+
 	const onWheel = useCallback((deltaY: number) => {
 		const tree = latest.current.treeRef.current;
 		if (tree) tree.scrollTop += deltaY;
@@ -440,6 +509,7 @@ export function useTreeMove(options: TreeMoveOptions): TreeMove {
 		startDrag,
 		wasDragged: () => dragged.current,
 		onKeyDown,
+		onGripperKeyDown,
 		overlay: <TreeMoveOverlay handle={overlay} onWheel={onWheel} />,
 	};
 }

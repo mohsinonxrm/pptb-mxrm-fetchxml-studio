@@ -173,6 +173,46 @@ describe("planMove (#213)", () => {
 		expect(places.map((p) => s.name(p.parentId))).not.toContain("f2");
 	});
 
+	it("doesn't move the column filters' filter under an or, where they'd widen the results", () => {
+		const why =
+			"The grid's column filters have to narrow the results, so they can't go into an or filter";
+		// f2 is the "or", with f3 in it: neither for the group (f4), nor for a filter that holds it
+		const s = setup(QUERY, "f4");
+		expect(reason(planMove(s.ctx, s.id("f4"), at(s, "f2", 0)))).toBe(why);
+		expect(reason(planMove(s.ctx, s.id("f4"), at(s, "f3", 0)))).toBe(why);
+		expect(filterTargets(s.ctx, s.id("f4"))).toEqual({ reason: why });
+		expect(siblingMove(s.ctx, s.id("f4"), "up")).toEqual(at(s, "f1", 0));
+		const held = setup(
+			`<fetch><entity name="account"><filter type="and">
+				<filter type="or"><condition attribute="c1" operator="null" /></filter>
+				<filter type="and"><filter type="and"><condition attribute="c2" operator="null" /></filter></filter>
+			</filter></entity></fetch>`,
+			"f4",
+		);
+		expect(reason(planMove(held.ctx, held.id("f3"), at(held, "f2", 0)))).toBe(why);
+		// Any other filter may
+		expect(planMove(setup().ctx, "x", at(s, "f2", 0))).toHaveProperty("reason");
+		const free = setup();
+		expect(planMove(free.ctx, free.id("f4"), at(free, "f2", 0))).toHaveProperty("fetch");
+	});
+
+	it("doesn't blame a move for errors the query already has", () => {
+		const twice = setup(`<fetch><entity name="account">
+			<filter type="and">
+				<condition attribute="c1" operator="null" />
+				<filter type="or" hint="union"><condition attribute="c2" operator="null" /></filter>
+				<filter type="or" hint="union"><condition attribute="c3" operator="null" /></filter>
+			</filter>
+			<link-entity name="contact" from="contactid" to="primarycontactid"><attribute name="fullname" alias="x" /></link-entity>
+			<link-entity name="systemuser" from="systemuserid" to="owninguser"><attribute name="fullname" alias="x" /></link-entity>
+		</entity></fetch>`);
+		expect(siblingMove(twice.ctx, twice.fetch.entity.links[1].id, "up")).toHaveProperty(
+			"parentId",
+		);
+		expect(siblingMove(twice.ctx, twice.id("f3"), "up")).toHaveProperty("parentId");
+		expect(planMove(twice.ctx, twice.id("f3"), at(twice, "f2", 0))).toHaveProperty("fetch");
+	});
+
 	it("doesn't move a link-entity past one whose alias it compares with", () => {
 		const s = setup(`<fetch><entity name="account">
 			<link-entity name="contact" from="contactid" to="primarycontactid" alias="pc" />
@@ -330,6 +370,24 @@ describe("dropping on a row (#213)", () => {
 	it("its entity's own row is the top of its list", () => {
 		expect(drop("a3", "account", 0.5)).toBe("account:0");
 		expect(drop("c1", "account", 0.5)).toBe("Conditions move only into a filter");
+	});
+
+	it("All attributes' row is the top of the attributes", () => {
+		const s = setup(
+			QUERY.replace('<attribute name="a1" />', '<all-attributes /><attribute name="a1" />'),
+		);
+		const targetId = s.fetch.entity.allAttributes!.id;
+		const over = (node: string) =>
+			dropPlace(s.ctx, s.id(node), {
+				targetId,
+				at: 0.5,
+				inUpperHalf: () => false,
+				isOpen: () => true,
+			});
+		expect(over("a3")).toEqual(at(s, "account", 0));
+		expect(reason(over("o1"))).toBe("Sorts move only among sorts");
+		expect(reason(over("p1"))).toBe("Attributes stay in pc");
+		expect(reason(over("c1"))).toBe("Conditions move only into a filter");
 	});
 
 	it("goes into a filter from its middle, to its start from an open one's lower edge", () => {

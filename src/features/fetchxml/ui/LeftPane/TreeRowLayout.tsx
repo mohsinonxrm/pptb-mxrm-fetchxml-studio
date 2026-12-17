@@ -149,6 +149,7 @@ export function TreeRowLayout({
 														size="small"
 														icon={<ReOrderDotsVertical16Regular />}
 														aria-label="Move"
+														data-gripper=""
 														onPointerDown={gripper.onPointerDown}
 													/>
 												</Tooltip>

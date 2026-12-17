@@ -80,7 +80,7 @@ const undo = () =>
 		),
 	);
 
-// ---- rows 30 px high from y = 100, in a 300 px wide tree (no captions)
+// ---- rows 28 px high, 30 px apart, from y = 100, in a 300 px wide tree (no captions)
 
 const ROW = 30;
 const TOP = 100;
@@ -103,7 +103,7 @@ beforeEach(() => {
 		const last = all.indexOf(inside[inside.length - 1]);
 		// Room below the last row, clear of the edge where a drag scrolls
 		const below = this.matches(".fui-TreeItemLayout, [role='treeitem']") ? 0 : 100;
-		return new DOMRect(0, TOP + first * ROW, 300, (last - first + 1) * ROW + below);
+		return new DOMRect(0, TOP + first * ROW, 300, (last - first + 1) * ROW - 2 + below);
 	});
 });
 afterEach(() => {
@@ -119,6 +119,7 @@ const pointerEvent = (type: string, y: number, init: MouseEventInit = {}) =>
 			cancelable: true,
 			clientX: 200,
 			clientY: y,
+			buttons: 1,
 			...init,
 		}),
 		{ pointerId: 1, isPrimary: true },
@@ -142,8 +143,8 @@ const release = (y = 0) =>
 	});
 
 /** The query with its filters open, and the first-run tip gone */
-async function launch(): Promise<AppHarness> {
-	const app = await renderApp({ launch: { fetchXml: QUERY } });
+async function launch(fetchXml = QUERY, shown = 7): Promise<AppHarness> {
+	const app = await renderApp({ launch: { fetchXml } });
 	await app.waitFor(() => !!rowOf("Account Name") && !!rowOf(AND));
 	const gotIt = button("Got it", document);
 	if (gotIt) await click(gotIt);
@@ -152,7 +153,7 @@ async function launch(): Promise<AppHarness> {
 		if (rowOf(filter)?.getAttribute("aria-expanded") === "false")
 			await press(rowOf(filter), { key: "ArrowRight" });
 	}
-	await app.waitFor(() => !!rowOf(STATUS) && !!rowOf(HAS_NAME) && order().length === 7);
+	await app.waitFor(() => !!rowOf(STATUS) && !!rowOf(HAS_NAME) && order().length === shown);
 	await settle();
 	return app;
 }
@@ -235,10 +236,23 @@ describe("the gripper (#213)", () => {
 			await dragTo(yOf("Account Name"));
 			expect(dragLabel()).toBe(`${STATUS}Conditions move only into a filter`);
 			expect(document.querySelector("[data-move-line], [data-move-into]")).toBeNull();
+			// In the gap between two rows, where the line is, it's the place beside it
+			for (const y of [-0.5, 0.2]) {
+				await dragTo(yOf(LIKE, 0) + y);
+				expect(dragLabel()).toBe(`${STATUS}Before ${LIKE}, in ${OR}`);
+			}
+			await dragTo(yOf("Account Name"));
 			// Let go there: nothing moves. Nor outside the tree, nor after Escape.
 			await release();
 			expect(dragLabel()).toBe("");
 			expect(order()).toEqual(before);
+			// The gripper's menu opens from the keyboard after a drag (Enter is a click)
+			await settle(50);
+			await focus(rowOf(STATUS));
+			await click(gripper(STATUS));
+			await app.waitFor(() => !!item("Move down"));
+			await press(item("Move down"), { key: "Escape" });
+			await app.waitFor(() => !item("Move down"));
 			await pickWithMouse(STATUS);
 			await dragTo(yOf(LIKE));
 			await dragTo(yOf(LIKE), { clientX: 900 });
@@ -252,6 +266,13 @@ describe("the gripper (#213)", () => {
 			expect(order()).toEqual(before);
 			await app.waitFor(() => said().includes("Move cancelled"));
 			expect(toastTitles()).toEqual([]);
+			// Let go where the page didn't hear it: the drag is off, and the next click isn't a drop
+			await pickWithMouse(STATUS);
+			await dragTo(yOf(LIKE));
+			await dragTo(yOf(OR), { buttons: 0 });
+			expect(dragLabel()).toBe("");
+			await release(yOf(OR));
+			expect(order()).toEqual(before);
 
 			// Near the edge the tree scrolls, as long as the pointer is there
 			const tree = document.querySelector('[role="tree"]')!.parentElement!;
@@ -361,7 +382,36 @@ describe("moving with the keyboard (#213)", () => {
 	);
 
 	it(
-		"Alt+Up and Alt+Down move it one place without a toast; quick steps undo together",
+		"into a filter inside a closed one opens both, and the row has focus",
+		async () => {
+			const nested = QUERY.replace(
+				"<filter type='or'>",
+				"<filter type='or'><filter type='and'/>",
+			);
+			const app = await launch(nested, 8);
+			const INNER = 7;
+			expect(order()[INNER]).toBe(AND);
+			// Selected first, so selecting it again after the move changes nothing
+			await click(layoutOf(rowOf(STATUS)));
+			await press(rowOf(OR), { key: "ArrowLeft" });
+			await app.waitFor(() => !rowOf(LIKE));
+			await point(STATUS);
+			await click(gripper(STATUS));
+			await app.waitFor(() => !!item("Move to filter"));
+			await click(item("Move to filter"));
+			await app.waitFor(() => menuItems().length === 7);
+			expect(menuItems().at(-1)!.textContent).toContain("Empty");
+			await click(menuItems().at(-1));
+			await app.waitFor(() => !menuItems().length && !!rowOf(STATUS));
+			expect(order()).toEqual([...ATTRIBUTES, AND, HAS_NAME, OR, LIKE, AND, STATUS]);
+			await app.waitFor(() => active() === rowOf(STATUS));
+			app.expectClean();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"Alt+Up and Alt+Down move it one place without a toast, also from its gripper",
 		async () => {
 			const app = await launch();
 			const before = order();
@@ -375,6 +425,14 @@ describe("moving with the keyboard (#213)", () => {
 			expect(toastTitles()).toEqual([]);
 			await undo();
 			await app.waitFor(() => order().join() === before.join());
+
+			await settle();
+			await focus(rowOf("Account Name"));
+			await act(async () => gripper("Account Name")?.focus());
+			await press(gripper("Account Name"), { key: "ArrowDown", altKey: true });
+			expect(order().slice(0, 2)).toEqual(["accountnumber", "Account Name"]);
+			expect(menuItems()).toEqual([]);
+			await app.waitFor(() => active() === rowOf("Account Name"));
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,
