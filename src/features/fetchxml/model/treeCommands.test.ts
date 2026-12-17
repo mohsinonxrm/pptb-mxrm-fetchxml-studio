@@ -168,7 +168,7 @@ describe("Duplicate", () => {
 	});
 
 	it("one without an entity yet has none to make an alias from (#455)", () => {
-		const blank = '<link-entity name=""></link-entity>';
+		const blank = '<link-entity name=""><link-entity name=""></link-entity></link-entity>';
 		const fetch = parse(blank);
 		expect(duplicated(fetch, fetch.entity.links[0].id)).toBe(blank + blank);
 	});
