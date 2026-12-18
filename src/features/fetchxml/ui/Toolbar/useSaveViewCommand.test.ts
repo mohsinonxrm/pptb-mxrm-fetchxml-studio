@@ -181,6 +181,34 @@ describe("a save waiting for the synced tree (#373)", () => {
 		expect(dialogOpen()).toBe(false);
 	});
 
+	it("drops a waiting save when a newer one opens at once (#373)", async () => {
+		// The editor's FetchXML went to the tree; the tree hasn't reached it yet
+		await show(base());
+		await press();
+		expect(dialogOpen()).toBe(false);
+		// Save again with the tree as it is, its details loaded: it opens at once
+		syncResult = { status: "unchanged" };
+		await press();
+		expect(dialogOpen()).toBe(true);
+		await act(async () => {
+			document
+				.querySelector<HTMLElement>('[role="dialog"]')
+				?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		});
+		await flush(5);
+		expect(dialogOpen()).toBe(false);
+		// The first save's FetchXML and details arrive later: it was replaced, so nothing opens
+		await show(
+			base({
+				fetchXml: SYNCED,
+				entityLogicalName: "nosuchentity",
+				objectTypeCode: 5,
+				primaryIdAttribute: "nosuchentityid",
+			}),
+		);
+		expect(dialogOpen()).toBe(false);
+	});
+
 	it("never opens without the entity's details when the editor matches the tree (#407)", async () => {
 		const onCancel = vi.fn();
 		syncResult = { status: "unchanged" };

@@ -133,6 +133,8 @@ export function useSaveViewCommand({
 					openDialog(mode, publish);
 					return;
 				}
+				// The tree already shows this FetchXML: any other FetchXML from here on drops the save
+				pendingReached.current = true;
 				setPendingOpen({ entity: entityLogicalName, xml: fetchXml, mode, publish });
 				return;
 			}

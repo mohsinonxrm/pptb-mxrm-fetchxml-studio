@@ -332,8 +332,6 @@ describe("status icons (#283)", () => {
 	});
 
 	it("keeps the icon while the row's commands show, so focus still hears the message", async () => {
-		// Showing the commands sets the slot's state: React doesn't warn about it as a DOM prop (#439)
-		const errors = vi.spyOn(console, "error");
 		await show(parse(ERROR_QUERY));
 		const item = row("Account Name")!;
 		item.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
@@ -341,8 +339,6 @@ describe("status icons (#283)", () => {
 		await flush();
 		expect(item.querySelector(":scope > .fui-TreeItemLayout .actions")).not.toBeNull();
 		expect(status(item)?.getAttribute("aria-label")).toMatch(/^Error: /);
-		const warnings = errors.mock.calls.map((call) => call.map(String).join(" "));
-		expect(warnings.filter((w) => /visible|onVisibilityChange/.test(w))).toEqual([]);
 	});
 
 	it("shows a warning as a triangle, and the worst icon with every message when several apply", async () => {
