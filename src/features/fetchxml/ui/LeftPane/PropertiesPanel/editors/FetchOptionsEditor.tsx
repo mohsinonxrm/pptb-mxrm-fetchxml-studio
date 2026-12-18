@@ -1,33 +1,29 @@
 /**
  * Property editor for the <fetch> element: every attribute in the FetchXML reference (#90b).
  * https://learn.microsoft.com/power-apps/developer/data-platform/fetchxml/reference/fetch
+ *
+ * The options are a table (#285): a search finds any of them, and advanced ones show with
+ * "Show advanced", or when they're set.
  */
 
-import { useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
-	Accordion,
-	AccordionHeader,
-	AccordionItem,
-	AccordionPanel,
-	Badge,
+	Button,
 	Caption1,
 	Checkbox,
 	Dropdown,
-	InfoLabel,
+	Field,
 	Input,
 	MessageBar,
 	MessageBarBody,
 	Option,
+	SearchBox,
 	Switch,
 	Tag,
 	TagGroup,
-	TeachingPopover,
-	TeachingPopoverBody,
-	TeachingPopoverFooter,
-	TeachingPopoverSurface,
-	TeachingPopoverTitle,
-	TeachingPopoverTrigger,
-	type LabelProps,
+	Text,
+	makeStyles,
+	tokens,
 } from "@fluentui/react-components";
 import type { FetchNode } from "../../../../model/nodes";
 import type { RuleFinding } from "../../../../model/fetchxmlRules";
@@ -44,11 +40,10 @@ import { Info, InfoCheckbox, InfoField, NumberField, SectionHeading } from "../f
 import { findingFor, worst } from "../ruleFindings";
 import { useEntityInfo } from "../useEditorMetadata";
 import { MetadataLoadWarning } from "../MetadataLoadWarning";
+import { filterQueryOptions, type QueryOptionEntry } from "../queryOptionsFilter";
+import { useAnnouncer } from "../../../../../../shared/feedback/useAnnouncer";
 import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { AggregateOffDialog } from "./AggregateOffDialog";
-
-// Track if the teaching popover has been shown this session
-let hasShownRetrieveAllPopover = false;
 
 /** Documented query hint names (fetch reference › options) and the SQL Server hint each applies. */
 const DOCUMENTED_HINTS: readonly { name: string; sql: string }[] = [
@@ -65,35 +60,66 @@ const DOCUMENTED_HINTS: readonly { name: string; sql: string }[] = [
 	},
 ];
 
+const useStyles = makeStyles({
+	// Stays in view while the options scroll under it
+	tools: {
+		position: "sticky",
+		top: 0,
+		zIndex: 1,
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		gap: tokens.spacingHorizontalS,
+		paddingBlock: tokens.spacingVerticalXS,
+		backgroundColor: tokens.colorNeutralBackground1,
+	},
+	search: { flex: "1 1 160px", minWidth: 0 },
+	empty: {
+		display: "flex",
+		flexDirection: "column",
+		alignItems: "flex-start",
+		gap: tokens.spacingVerticalS,
+	},
+	// An advanced option shown because it's set, with the note that says so as its description
+	setGroup: { display: "flex", flexDirection: "column", gap: tokens.spacingVerticalXXS },
+});
+
+/** How long the search waits for typing to pause before saying how many options it shows */
+export const SEARCH_SETTLE_MS = 700;
+
+interface QueryOption extends QueryOptionEntry {
+	render: () => ReactNode;
+}
+
 interface FetchOptionsEditorProps {
 	node: FetchNode;
 	/** Query-rule findings for this node (fetchxmlRules.ts) */
 	findings: readonly RuleFinding[];
 	onUpdate: (updates: Record<string, unknown>) => void;
+	/** Kept by the Properties panel, so it lasts while another node is selected (#285) */
+	showAdvanced: boolean;
+	onShowAdvancedChange: (show: boolean) => void;
 }
 
-export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEditorProps) {
+export function FetchOptionsEditor({
+	node,
+	findings,
+	onUpdate,
+	showAdvanced,
+	onShowAdvancedChange,
+}: FetchOptionsEditorProps) {
 	const styles = useEditorStyles();
+	const own = useStyles();
 	const { options } = node;
 	const { retrieveAllRecords, setRetrieveAllRecords, updateNode, removeNode, history } =
 		useBuilder();
 	const entityInfo = useEntityInfo(node.entity.name);
-	const [showTeachingPopover, setShowTeachingPopover] = useState(false);
 	const [aggregateOffPlan, setAggregateOffPlan] = useState<AggregateOffPlan | null>(null);
-	// The fetch node whose UTC offset has been shown: clearing the field keeps it until another query (#98)
-	const [utcOffsetShownFor, setUtcOffsetShownFor] = useState<string | null>(null);
-	if (options.utcOffset !== undefined && utcOffsetShownFor !== node.id)
-		setUtcOffsetShownFor(node.id);
-	const showUtcOffset = options.utcOffset !== undefined || utcOffsetShownFor === node.id;
-
-	const handleRetrieveAllChange = (_: unknown, data: { checked: boolean }) => {
-		// Show the teaching popover the first time this is turned on in a session
-		if (data.checked && !hasShownRetrieveAllPopover) {
-			setShowTeachingPopover(true);
-			hasShownRetrieveAllPopover = true;
-		}
-		setRetrieveAllRecords(data.checked);
-	};
+	const [search, setSearch] = useState("");
+	const searchRef = useRef<HTMLInputElement>(null);
+	// Advanced options that have been set while this editor was open: clearing one keeps its field
+	// until another node is selected, so it doesn't vanish mid-edit (#98)
+	const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
 
 	const flag = (field: keyof FetchNode["options"]) => (checked: boolean) =>
 		onUpdate({ [field]: checked ? true : undefined });
@@ -140,9 +166,6 @@ export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEdi
 			: hints.filter((h) => h.toLowerCase() !== name.toLowerCase());
 		onUpdate({ queryHints: next.length > 0 ? next : undefined });
 	};
-	const performanceSet = [options.latematerialize, hints.length > 0, options.noLock].filter(
-		Boolean,
-	).length;
 
 	const retentionEnabled = entityInfo.metadata?.IsRetentionEnabled;
 	const dataSourceIssue = getDataSourceIssue(options.dataSource, {
@@ -155,105 +178,15 @@ export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEdi
 			: options.dataSource === "bin"
 				? "bin (undocumented)"
 				: (options.dataSource ?? "Active data (default)");
+	const isAggregate = options.aggregate === true;
 
-	return (
-		<div className={styles.container}>
-			{/* Metadata that couldn't load, with Retry (#201) */}
-			<MetadataLoadWarning entityName={node.entity.name} />
-			<div className={styles.section}>
-				<SectionHeading>Run options</SectionHeading>
-				<TeachingPopover
-					open={showTeachingPopover}
-					onOpenChange={(_, data) => setShowTeachingPopover(data.open)}
-				>
-					<TeachingPopoverTrigger>
-						<Switch
-							checked={retrieveAllRecords}
-							onChange={handleRetrieveAllChange}
-							label={{
-								children: (_: unknown, props: LabelProps) => (
-									<InfoLabel
-										{...props}
-										info="Fetches every page, one after another. Use with care on large entities."
-									>
-										Retrieve all records
-									</InfoLabel>
-								),
-							}}
-						/>
-					</TeachingPopoverTrigger>
-					<TeachingPopoverSurface>
-						<TeachingPopoverBody>
-							<TeachingPopoverTitle>Retrieve all records</TeachingPopoverTitle>
-							<div>
-								Fetches all pages progressively. Use with caution on large datasets.
-							</div>
-						</TeachingPopoverBody>
-						<TeachingPopoverFooter
-							primary={{
-								children: "Got it",
-								onClick: () => setShowTeachingPopover(false),
-							}}
-						/>
-					</TeachingPopoverSurface>
-				</TeachingPopover>
-			</div>
-
-			<div className={styles.section}>
-				<SectionHeading>Query</SectionHeading>
-				<InfoCheckbox
-					label="Aggregate query"
-					checked={options.aggregate === true}
-					onChange={handleAggregateChange}
-					validation={findingFor(findings, "aggregate")}
-					info={
-						<Info
-							text="Groups records and calculates values (count, sum, average, minimum, maximum). Every attribute then needs Group by or an aggregate function, and an alias."
-							href={DOCS.aggregate}
-						/>
-					}
-				/>
-				<InfoCheckbox
-					label="Distinct rows"
-					checked={options.distinct === true}
-					onChange={flag("distinct")}
-					validation={findingFor(findings, "distinct")}
-					info={
-						<Info
-							text="Leaves out duplicate rows from the results."
-							href={DOCS.distinctResults}
-						/>
-					}
-				/>
-				<InfoCheckbox
-					label="Return total record count"
-					checked={options.returnTotalRecordCount === true}
-					onChange={flag("returnTotalRecordCount")}
-					disabled={hasTop && !options.returnTotalRecordCount}
-					hint={hasTop && !options.returnTotalRecordCount ? notWithTop : undefined}
-					validation={options.returnTotalRecordCount ? topConflict : undefined}
-					info={
-						<Info
-							text="Returns how many records match the query, up to 5,000 (500 for elastic entities), shown with the results. When more match, the count shows as 5,000+."
-							href={DOCS.countRows}
-						/>
-					}
-				/>
-				<InfoCheckbox
-					label="Sort option sets by value"
-					checked={options.useRawOrderBy === true}
-					onChange={flag("useRawOrderBy")}
-					info={
-						<Info
-							text="Sorts option set (choice) attributes by their integer value instead of their label, for every option set attribute the query sorts by."
-							href={DOCS.orderRows}
-						/>
-					}
-				/>
-			</div>
-
-			<div className={styles.section}>
-				<SectionHeading>Paging and limits</SectionHeading>
+	const all: QueryOption[] = [
+		{
+			key: "top",
+			section: "Results",
+			label: "Maximum rows (top)",
+			terms: "limit",
+			render: () => (
 				<NumberField
 					label="Maximum rows (top)"
 					value={options.top}
@@ -272,6 +205,119 @@ export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEdi
 						/>
 					}
 				/>
+			),
+		},
+		{
+			key: "distinct",
+			section: "Results",
+			label: "Distinct rows",
+			terms: "duplicates",
+			render: () => (
+				<InfoCheckbox
+					label="Distinct rows"
+					checked={options.distinct === true}
+					onChange={flag("distinct")}
+					validation={findingFor(findings, "distinct")}
+					info={
+						<Info
+							text="Leaves out duplicate rows from the results."
+							href={DOCS.distinctResults}
+						/>
+					}
+				/>
+			),
+		},
+		{
+			key: "aggregate",
+			section: "Results",
+			label: "Aggregate query",
+			terms: "group by count sum average minimum maximum",
+			render: () => (
+				<InfoCheckbox
+					label="Aggregate query"
+					checked={isAggregate}
+					onChange={handleAggregateChange}
+					validation={findingFor(findings, "aggregate")}
+					info={
+						<Info
+							text="Groups records and calculates values (count, sum, average, minimum, maximum). Every attribute then needs Group by or an aggregate function, and an alias."
+							href={DOCS.aggregate}
+						/>
+					}
+				/>
+			),
+		},
+		{
+			key: "total",
+			section: "Results",
+			label: "Return total record count",
+			terms: "returntotalrecordcount",
+			render: () => (
+				<InfoCheckbox
+					label="Return total record count"
+					checked={options.returnTotalRecordCount === true}
+					onChange={flag("returnTotalRecordCount")}
+					disabled={hasTop && !options.returnTotalRecordCount}
+					hint={hasTop && !options.returnTotalRecordCount ? notWithTop : undefined}
+					validation={options.returnTotalRecordCount ? topConflict : undefined}
+					info={
+						<Info
+							text="Returns how many records match the query, up to 5,000 (500 for elastic entities), shown with the results. When more match, the count shows as 5,000+."
+							href={DOCS.countRows}
+						/>
+					}
+				/>
+			),
+		},
+		{
+			key: "raw",
+			section: "Results",
+			label: "Sort option sets by value",
+			terms: "useraworderby choices order",
+			advanced: true,
+			set: options.useRawOrderBy === true,
+			render: () => (
+				<InfoCheckbox
+					label="Sort option sets by value"
+					checked={options.useRawOrderBy === true}
+					onChange={flag("useRawOrderBy")}
+					info={
+						<Info
+							text="Sorts option set (choice) attributes by their integer value instead of their label, for every option set attribute the query sorts by."
+							href={DOCS.orderRows}
+						/>
+					}
+				/>
+			),
+		},
+		{
+			key: "retrieveAll",
+			section: "Paging",
+			label: "Retrieve all records",
+			terms: "every page",
+			render: () => (
+				// The stored value is kept while top is set, so clearing top turns it back on (#285)
+				<Field
+					hint={
+						hasTop
+							? notWithTop
+							: "Run loads every page, which can take a while on large entities. The Results tab shows progress and Stop."
+					}
+				>
+					<Switch
+						label="Retrieve all records"
+						checked={retrieveAllRecords && !hasTop}
+						disabled={hasTop}
+						onChange={(_, data) => setRetrieveAllRecords(data.checked)}
+					/>
+				</Field>
+			),
+		},
+		{
+			key: "count",
+			section: "Paging",
+			label: "Page size (count)",
+			render: () => (
 				<NumberField
 					label="Page size (count)"
 					value={options.count}
@@ -294,6 +340,15 @@ export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEdi
 						/>
 					}
 				/>
+			),
+		},
+		{
+			key: "page",
+			section: "Paging",
+			label: "Page number",
+			advanced: true,
+			set: options.page !== undefined,
+			render: () => (
 				<NumberField
 					label="Page number"
 					value={options.page}
@@ -311,6 +366,16 @@ export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEdi
 						<Info text="Which page to return, starting at 1." href={DOCS.pageResults} />
 					}
 				/>
+			),
+		},
+		{
+			key: "cookie",
+			section: "Paging",
+			label: "Paging cookie",
+			terms: "paging-cookie",
+			advanced: true,
+			set: options.pagingCookie !== undefined,
+			render: () => (
 				<InfoField
 					label="Paging cookie"
 					hint="Copy it from the previous page's results."
@@ -328,33 +393,16 @@ export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEdi
 						onChange={(_, data) => onUpdate({ pagingCookie: data.value || undefined })}
 					/>
 				</InfoField>
-			</div>
-
-			{(options.aggregate === true || options.aggregateLimit !== undefined) && (
-				<div className={styles.section}>
-					<SectionHeading>Aggregation</SectionHeading>
-					<NumberField
-						label="Aggregate row limit"
-						value={options.aggregateLimit}
-						min={1}
-						max={50000}
-						placeholder="50,000"
-						hint="Leave empty for the 50,000-row default."
-						validation={findingFor(findings, "aggregatelimit")}
-						onChange={(value) => onUpdate({ aggregateLimit: value })}
-						info={
-							<Info
-								text="Aggregates over at most this many records, below the 50,000-record default. When the limit is reached there's no error: the result covers at most limit + 1 arbitrary records."
-								href={DOCS.aggregateLimit}
-							/>
-						}
-					/>
-				</div>
-			)}
-
-			<div className={styles.section}>
+			),
+		},
+		{
+			key: "dataSource",
+			section: "Data source",
+			label: "Read from",
+			terms: "datasource retained long-term retention",
+			render: () => (
 				<InfoField
-					label="Data source"
+					label="Read from"
 					validation={
 						dataSourceIssue
 							? { state: "error", message: dataSourceIssue }
@@ -400,132 +448,277 @@ export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEdi
 						)}
 					</Dropdown>
 				</InfoField>
-			</div>
-
-			<Accordion collapsible>
-				<AccordionItem value="performance">
-					<AccordionHeader>
-						<span className={styles.accordionHeader}>
-							Performance
-							{performanceSet > 0 && (
-								<Badge appearance="tint" size="small" color="informative">
-									{performanceSet} set
-								</Badge>
-							)}
-						</span>
-					</AccordionHeader>
-					<AccordionPanel>
-						<div className={styles.accordionPanel}>
-							<InfoCheckbox
-								label="Late materialize"
-								checked={options.latematerialize === true}
-								onChange={flag("latematerialize")}
-								info={
-									<Info
-										text="Breaks the query into smaller parts and reassembles the results. Can help queries with many joins or many lookup and calculated attributes; can make simple queries slower."
-										href={DOCS.lateMaterialize}
-									/>
-								}
-							/>
-							<InfoField
-								label="Query hints (options)"
-								info={
-									<Info
-										text="SQL Server query hints, passed through the options attribute."
-										href={DOCS.fetchOptions}
-									/>
-								}
-							>
-								<div className={styles.checkboxGroup}>
-									<MessageBar intent="warning" layout="multiline">
-										<MessageBarBody>
-											Use query hints only when Microsoft support recommends
-											them. Incorrect use can damage query performance.
-										</MessageBarBody>
-									</MessageBar>
-									{DOCUMENTED_HINTS.map((hint) => (
-										<Checkbox
-											key={hint.name}
-											checked={hasHint(hint.name)}
-											onChange={(_, data) =>
-												toggleHint(hint.name, data.checked === true)
-											}
-											label={
-												<span className={styles.optionText}>
-													<span className={styles.mono}>{hint.name}</span>
-													<Caption1 className={styles.secondary}>
-														{hint.sql}
-													</Caption1>
-												</span>
-											}
-										/>
-									))}
-								</div>
-							</InfoField>
-							{otherHints.length > 0 && (
-								<InfoField
-									label="Other hints (kept as written)"
-									info="Not documented option names. Dataverse accepts them, but Microsoft doesn't document what they do."
-								>
-									<TagGroup
-										onDismiss={(_, data) =>
-											toggleHint(String(data.value), false)
-										}
-										aria-label="Other query hints"
-									>
-										{otherHints.map((hint) => (
-											<Tag
-												key={hint}
-												value={hint}
-												dismissible
-												dismissIcon={{ "aria-label": `Remove ${hint}` }}
-												appearance="outline"
-											>
-												{hint}
-											</Tag>
-										))}
-									</TagGroup>
-								</InfoField>
-							)}
-							{options.noLock && (
-								<InfoCheckbox
-									label="No lock (legacy)"
-									checked
-									onChange={flag("noLock")}
-									info={
-										<Info
-											text="Legacy setting, no longer necessary: Dataverse doesn't need it to avoid shared locks. Shown because the query sets it."
-											href={DOCS.noLock}
-										/>
-									}
-								/>
-							)}
-						</div>
-					</AccordionPanel>
-				</AccordionItem>
-			</Accordion>
-
-			{/* utc-offset isn't in the fetch element reference: shown only when the query sets it (#98),
-			    and kept while it's being edited (cleared) so the field doesn't vanish mid-edit */}
-			{showUtcOffset && (
-				<div className={styles.section}>
-					<SectionHeading>Advanced</SectionHeading>
-					<NumberField
-						label="UTC offset (undocumented)"
-						value={options.utcOffset}
-						min={-720}
-						max={720}
-						rangeSeverity="warning"
-						placeholder="Not set"
-						onChange={(value) => onUpdate({ utcOffset: value })}
+			),
+		},
+		{
+			key: "late",
+			section: "Performance",
+			label: "Late materialize",
+			terms: "latematerialize",
+			advanced: true,
+			set: options.latematerialize === true,
+			render: () => (
+				<InfoCheckbox
+					label="Late materialize"
+					checked={options.latematerialize === true}
+					onChange={flag("latematerialize")}
+					info={
+						<Info
+							text="Breaks the query into smaller parts and reassembles the results. Can help queries with many joins or many lookup and calculated attributes; can make simple queries slower."
+							href={DOCS.lateMaterialize}
+						/>
+					}
+				/>
+			),
+		},
+		{
+			key: "hints",
+			section: "Performance",
+			label: "Query hints (options)",
+			terms: `sql ${[...DOCUMENTED_HINTS.map((h) => h.name), ...otherHints].join(" ")}`,
+			advanced: true,
+			set: hints.length > 0,
+			render: () => (
+				<>
+					<InfoField
+						label="Query hints (options)"
 						info={
 							<Info
-								text="Not in the fetch element reference; kept as written. Time zone offset in minutes for date and time filters, from −720 to 720. Clear it to remove it from the query."
-								href={DOCS.fetch}
+								text="SQL Server query hints, passed through the options attribute."
+								href={DOCS.fetchOptions}
+							/>
+						}
+					>
+						<div className={styles.checkboxGroup}>
+							<MessageBar intent="warning" layout="multiline">
+								<MessageBarBody>
+									Use query hints only when Microsoft support recommends them.
+									Incorrect use can damage query performance.
+								</MessageBarBody>
+							</MessageBar>
+							{DOCUMENTED_HINTS.map((hint) => (
+								<Checkbox
+									key={hint.name}
+									checked={hasHint(hint.name)}
+									onChange={(_, data) =>
+										toggleHint(hint.name, data.checked === true)
+									}
+									label={
+										<span className={styles.optionText}>
+											<span className={styles.mono}>{hint.name}</span>
+											<Caption1 className={styles.secondary}>
+												{hint.sql}
+											</Caption1>
+										</span>
+									}
+								/>
+							))}
+						</div>
+					</InfoField>
+					{otherHints.length > 0 && (
+						<InfoField
+							label="Other hints (kept as written)"
+							info="Not documented option names. Dataverse accepts them, but Microsoft doesn't document what they do."
+						>
+							<TagGroup
+								onDismiss={(_, data) => toggleHint(String(data.value), false)}
+								aria-label="Other query hints"
+							>
+								{otherHints.map((hint) => (
+									<Tag
+										key={hint}
+										value={hint}
+										dismissible
+										dismissIcon={{ "aria-label": `Remove ${hint}` }}
+										appearance="outline"
+									>
+										{hint}
+									</Tag>
+								))}
+							</TagGroup>
+						</InfoField>
+					)}
+				</>
+			),
+		},
+		{
+			key: "aggregateLimit",
+			section: "Performance",
+			label: "Aggregate row limit",
+			terms: "aggregatelimit",
+			advanced: true,
+			set: options.aggregateLimit !== undefined,
+			render: () => {
+				const off = !isAggregate && options.aggregateLimit === undefined;
+				return (
+					<NumberField
+						label="Aggregate row limit"
+						value={options.aggregateLimit}
+						min={1}
+						max={50000}
+						placeholder="50,000"
+						disabled={off}
+						hint={
+							off
+								? "Only for aggregate queries."
+								: "Leave empty for the 50,000-row default."
+						}
+						validation={findingFor(findings, "aggregatelimit")}
+						onChange={(value) => onUpdate({ aggregateLimit: value })}
+						info={
+							<Info
+								text="Aggregates over at most this many records, below the 50,000-record default. When the limit is reached there's no error: the result covers at most limit + 1 arbitrary records."
+								href={DOCS.aggregateLimit}
 							/>
 						}
 					/>
+				);
+			},
+		},
+		{
+			key: "noLock",
+			section: "Performance",
+			label: "No lock (legacy)",
+			terms: "no-lock nolock",
+			advanced: true,
+			set: options.noLock === true,
+			render: () => (
+				<InfoCheckbox
+					label="No lock (legacy)"
+					checked={options.noLock === true}
+					onChange={flag("noLock")}
+					info={
+						<Info
+							text="Legacy setting, no longer necessary: Dataverse doesn't need it to avoid shared locks."
+							href={DOCS.noLock}
+						/>
+					}
+				/>
+			),
+		},
+		{
+			// Not in the fetch element reference: kept as written (#98)
+			key: "utcOffset",
+			section: "Time zone",
+			label: "UTC offset (undocumented)",
+			terms: "utc-offset",
+			advanced: true,
+			set: options.utcOffset !== undefined,
+			render: () => (
+				<NumberField
+					label="UTC offset (undocumented)"
+					value={options.utcOffset}
+					min={-720}
+					max={720}
+					rangeSeverity="warning"
+					placeholder="Not set"
+					onChange={(value) => onUpdate({ utcOffset: value })}
+					info={
+						<Info
+							text="Not in the fetch element reference; kept as written. Time zone offset in minutes for date and time filters, from −720 to 720. Clear it to remove it from the query."
+							href={DOCS.fetch}
+						/>
+					}
+				/>
+			),
+		},
+	];
+
+	const newlySet = all.filter((o) => o.set && !kept.has(o.key));
+	if (newlySet.length > 0) setKept(new Set([...kept, ...newlySet.map((o) => o.key)]));
+	const entries = all.map((o) => ({ ...o, kept: kept.has(o.key) }));
+	const view = filterQueryOptions(entries, search, showAdvanced);
+	const query = search.trim();
+
+	// Say how many options a search shows once typing pauses, not on every key (#285)
+	const announce = useAnnouncer();
+	const announceRef = useRef(announce);
+	announceRef.current = announce;
+	const shownCount = view.shown.length;
+	useEffect(() => {
+		if (!query) return;
+		const timer = setTimeout(
+			() =>
+				announceRef.current(
+					shownCount > 0
+						? `${shownCount} ${shownCount === 1 ? "option" : "options"} shown`
+						: `No options match "${query}"`,
+					{ batchId: "query-options-search" },
+				),
+			SEARCH_SETTLE_MS,
+		);
+		return () => clearTimeout(timer);
+	}, [query, shownCount]);
+	const noteId = useId();
+
+	return (
+		<div className={styles.container}>
+			{/* Metadata that couldn't load, with Retry (#201) */}
+			<MetadataLoadWarning entityName={node.entity.name} />
+			<div className={own.tools}>
+				<SearchBox
+					ref={searchRef}
+					className={own.search}
+					placeholder="Find an option"
+					aria-label="Find an option"
+					value={search}
+					onChange={(_, data) => setSearch(data.value)}
+				/>
+				<Switch
+					label="Show advanced"
+					checked={showAdvanced}
+					onChange={(_, data) => onShowAdvancedChange(data.checked)}
+				/>
+			</div>
+			{view.sections.length === 0 ? (
+				<div className={own.empty}>
+					<Text weight="semibold">No options match "{query}"</Text>
+					<Text>Try another word. The search includes advanced options.</Text>
+					<Button
+						onClick={() => {
+							setSearch("");
+							searchRef.current?.focus();
+						}}
+					>
+						Clear search
+					</Button>
 				</div>
+			) : (
+				view.sections.map((section) => (
+					<section key={section} className={styles.section}>
+						<SectionHeading>{section}</SectionHeading>
+						{view.shown
+							.filter((o) => o.section === section)
+							.map((o) =>
+								o.advanced && o.set && !showAdvanced ? (
+									<div
+										key={o.key}
+										role="group"
+										aria-label={o.label}
+										aria-describedby={`${noteId}-${o.key}`}
+										className={own.setGroup}
+									>
+										{o.render()}
+										<Caption1
+											id={`${noteId}-${o.key}`}
+											className={styles.secondary}
+										>
+											Advanced option, shown because it's set.
+										</Caption1>
+									</div>
+								) : (
+									<Fragment key={o.key}>{o.render()}</Fragment>
+								),
+							)}
+					</section>
+				))
+			)}
+			{view.hiddenAdvanced > 0 && (
+				<Caption1 className={styles.secondary}>
+					{view.hiddenAdvanced === 1
+						? "1 advanced option hidden. Turn on Show advanced to see it."
+						: `${view.hiddenAdvanced} advanced options hidden. Turn on Show advanced to see them.`}
+				</Caption1>
 			)}
 
 			<AggregateOffDialog
