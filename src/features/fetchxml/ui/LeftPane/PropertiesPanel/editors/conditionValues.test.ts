@@ -136,10 +136,10 @@ describe("where a choice's or lookup's label text is (#284, owner decision 1)", 
 
 	it("says nothing for text, or where there's no …name attribute", async () => {
 		await show('<condition attribute="name" operator="eq" value="a" />');
-		expect(fieldOf("Operator").hint).toBeUndefined();
+		expect(fieldOf("Operator").hint ?? "").not.toContain("label text");
 		cleanup();
 		await show('<condition attribute="primarycontactid" operator="null" />');
-		expect(fieldOf("Operator").hint).toBeUndefined();
+		expect(fieldOf("Operator").hint ?? "").not.toContain("label text");
 	});
 });
 

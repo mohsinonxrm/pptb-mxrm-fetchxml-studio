@@ -110,7 +110,7 @@ export function WildcardValueField({ operator, value, advice, onChange }: Wildca
 				>
 					<RadioGroup
 						className={styles.matches}
-						layout="horizontal"
+						layout="vertical"
 						value={state.match}
 						onChange={(_, data) => changeMatch(data.value as LikeMatch)}
 					>

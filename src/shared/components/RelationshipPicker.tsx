@@ -12,7 +12,6 @@ import {
 	Option,
 	OptionGroup,
 	makeStyles,
-	useId,
 	Spinner,
 	tokens,
 } from "@fluentui/react-components";
@@ -86,7 +85,6 @@ export function RelationshipPicker({
 	onLoadIssue,
 }: RelationshipPickerProps) {
 	const styles = useStyles();
-	const comboId = useId("relationship-combobox");
 	const [relationships, setRelationships] = useState<RelationshipOption[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -222,7 +220,6 @@ export function RelationshipPicker({
 		// panel crashed instead of showing the error (found testing #201)
 		return (
 			<Combobox
-				aria-labelledby={comboId}
 				value=""
 				selectedOptions={[]}
 				placeholder="Couldn't load relationships"
@@ -233,7 +230,6 @@ export function RelationshipPicker({
 
 	return (
 		<Combobox
-			aria-labelledby={comboId}
 			listbox={LISTBOX_PROPS}
 			{...pickerProps}
 			selectedOptions={selectedId ? [selectedId] : []}

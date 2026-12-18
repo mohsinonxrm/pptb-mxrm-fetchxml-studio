@@ -719,7 +719,7 @@ export function ConditionEditor({
 							}
 						>
 							<RadioGroup
-								layout="horizontal"
+								layout="vertical"
 								value={comparesToAttribute ? "attribute" : "value"}
 								onChange={(_, data) =>
 									onUpdate(

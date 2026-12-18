@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect } from "react";
-import { Combobox, useComboboxFilter, useId } from "@fluentui/react-components";
+import { Combobox, useComboboxFilter } from "@fluentui/react-components";
 import { loadEntityAttributes } from "../../features/fetchxml/api/dataverseMetadata";
 import { useAdvancedFindOnly } from "../../features/fetchxml/state/metadataScope";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
@@ -28,7 +28,6 @@ export function AttributePicker({
 	disabled = false,
 	filterByTypes,
 }: AttributePickerProps) {
-	const comboId = useId("attribute-combobox");
 	const [attributes, setAttributes] = useState<AttributeMetadata[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -86,6 +85,8 @@ export function AttributePicker({
 		return {
 			children: label,
 			value: attr.LogicalName,
+			primary: displayName,
+			secondary: attr.LogicalName,
 		};
 	});
 
@@ -103,7 +104,6 @@ export function AttributePicker({
 		// (and crashes the app) if the prop disappears.
 		return (
 			<Combobox
-				aria-labelledby={comboId}
 				selectedOptions={selectedOptions}
 				value={picked}
 				onChange={(ev) => onChange(ev.target.value)}
@@ -115,7 +115,6 @@ export function AttributePicker({
 
 	return (
 		<Combobox
-			aria-labelledby={comboId}
 			{...pickerProps}
 			selectedOptions={selectedOptions}
 			placeholder={

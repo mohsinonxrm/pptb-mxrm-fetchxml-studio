@@ -6,7 +6,7 @@
  *   added for a hint or validation message.
  * - SpinButton for bounded integers; empty means "not set".
  */
-import type { ReactElement, ReactNode } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import {
 	Button,
 	Checkbox,
@@ -31,7 +31,7 @@ export function Info({ text, href }: { text: ReactNode; href?: string }) {
 			{text}
 			{href && (
 				<>
-					{" "}
+					{text ? " " : null}
 					<Link href={href} target="_blank" rel="noreferrer" inline>
 						Learn more
 					</Link>
@@ -55,6 +55,22 @@ const useHeadingStyles = makeStyles({
 export function SectionHeading({ children }: { children: ReactNode }) {
 	const styles = useHeadingStyles();
 	return <h3 className={styles.sectionHeading}>{children}</h3>;
+}
+
+/** At most this long, one sentence: a hint under the field rather than a popover (#284) */
+const SHORT_HELP = 100;
+
+/**
+ * Short help as a hint under the field (#284, owner decision of 2026-12-17): one sentence, without
+ * the field's own hint. Its ⓘ stays only for a Learn more link.
+ */
+function splitHelp(info: Content | undefined, hint: Content | undefined) {
+	if (hint !== undefined || !isValidElement(info) || info.type !== Info) return { info, hint };
+	const { text, href } = info.props as { text: ReactNode; href?: string };
+	const short =
+		typeof text === "string" && text.length <= SHORT_HELP && !/[.!?]\s+\S/.test(text.trim());
+	if (!short) return { info, hint };
+	return { hint: text, info: href ? <Info text="" href={href} /> : undefined };
 }
 
 const infoLabel = (label: Content, info?: Content) =>
@@ -95,10 +111,11 @@ export function InfoField({
 	busy?: boolean;
 	children: ReactElement;
 }) {
+	const help = splitHelp(info, hint);
 	return (
 		<Field
-			label={infoLabel(label, info)}
-			hint={validation?.message ? undefined : hint}
+			label={infoLabel(label, help.info)}
+			hint={help.hint}
 			required={required}
 			validationState={validation?.state}
 			validationMessage={validation?.message}
