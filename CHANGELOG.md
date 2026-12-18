@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0-beta.2] - 2026-12-17
+
 ### ✨ Added
 
 - **Move nodes in the query tree (#213).** A gripper on the row: drag it, or click it for **Move up**, **Move down**, **Move to top**, **Move to bottom** and **Move to filter**. From the keyboard, **Alt+Up** and **Alt+Down** move the focused row one place, and **Space** picks it up to move with the arrow keys, **Enter** to drop, **Escape** to cancel. Nodes change places among their own kind; conditions and sub-filters also move to another filter of the same entity, from "and" to "or" too. While you drag, a line or an outline shows where the node lands, with the place in words, and where it can't go you see why. Each move is one undo step, with **Undo** in a toast. The grid's column order doesn't change with the attributes': that's **Edit columns** (owner decisions, 2026-12-16).
