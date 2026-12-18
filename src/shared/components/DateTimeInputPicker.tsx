@@ -29,6 +29,7 @@ import {
 	type WallClock,
 } from "../../features/fetchxml/model/dateTimeValues";
 import { useDataverseTimeZone } from "../hooks/useDataverseTimeZone";
+import { LIST_POSITIONING } from "./listPositioning";
 
 const useStyles = makeStyles({
 	root: {
@@ -168,6 +169,7 @@ export function DateTimeInputPicker({
 					className={styles.datePicker}
 				/>
 				<TimePicker
+					positioning={LIST_POSITIONING}
 					// Without a date it can't be used: its placeholder says why (#279)
 					placeholder={selectedDate ? "Select time" : "Pick a date first"}
 					freeform

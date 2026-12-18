@@ -220,7 +220,7 @@ export function HierarchyValueField({
 			<InfoField label="Record" info={info} hint={hint}>
 				<Combobox
 					positioning={LIST_POSITIONING}
-					// Logical names aren't words (#453)
+					// What's typed is searched, not written (#453)
 					spellCheck={false}
 					freeform
 					placeholder="Search by name (begins with)"
