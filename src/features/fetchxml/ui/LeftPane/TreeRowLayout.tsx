@@ -7,7 +7,7 @@
  * here, from the first render (Fluent decides controlled or not once), and held while one is open.
  * Each row keeps its own state, so pointing across the tree doesn't render the whole tree.
  */
-import { useState, type ReactNode } from "react";
+import { useState, type ElementType, type ReactNode } from "react";
 import {
 	Button,
 	Menu,
@@ -126,73 +126,86 @@ export function TreeRowLayout({
 							className: styles.actionsSlot,
 							visible: commandsShown,
 							onVisibilityChange: (_, data) => setVisible(data.visible),
+							// Fluent spreads the slot's props onto its <div>, the state ones too: visible and
+							// onVisibilityChange are left out of what reaches the DOM (#439)
 							children: (
-								<div className={`actions ${styles.actions}`} onClick={stop}>
-									{gripper && (
-										<Menu
-											open={moveMenuOpen}
-											onOpenChange={(_, data) =>
-												setMoveMenuOpen(data.open && !gripper.wasDragged())
-											}
-										>
-											<MenuTrigger disableButtonEnhancement>
-												<Tooltip
-													content="Drag to move, or click for options"
-													relationship="description"
-												>
-													<Button
-														className={mergeClasses(
-															styles.gripper,
-															styles.gripperButton,
-														)}
-														appearance="transparent"
-														size="small"
-														icon={<ReOrderDotsVertical16Regular />}
-														aria-label="Move"
-														data-gripper=""
-														onPointerDown={gripper.onPointerDown}
-													/>
-												</Tooltip>
-											</MenuTrigger>
-											<MenuPopover onContextMenu={stopContextMenu}>
-												<MenuList>
-													{moveMenuOpen && gripper.menu()}
-												</MenuList>
-											</MenuPopover>
-										</Menu>
-									)}
-									{extraAction}
-									{menu && (
-										<Menu
-											open={openMenu !== null}
-											onOpenChange={(_, data) =>
-												setOpenMenu(data.open ? menu() : null)
-											}
-										>
-											<MenuTrigger disableButtonEnhancement>
-												<Tooltip
-													content="More actions"
-													relationship="label"
-												>
-													<Button
-														appearance="subtle"
-														size="small"
-														icon={<MoreHorizontal20Regular />}
-														aria-label="More actions"
-													/>
-												</Tooltip>
-											</MenuTrigger>
-											<MenuPopover onContextMenu={stopContextMenu}>
-												<MenuList>
-													<TreeMenu
-														sections={openMenu ?? []}
-														actions={menuActions}
-													/>
-												</MenuList>
-											</MenuPopover>
-										</Menu>
-									)}
-								</div>
+								Slot: ElementType,
+								{
+									visible: _visible,
+									onVisibilityChange: _onChange,
+									...slot
+								}: Record<string, unknown>,
+							) => (
+								<Slot {...slot}>
+									<div className={`actions ${styles.actions}`} onClick={stop}>
+										{gripper && (
+											<Menu
+												open={moveMenuOpen}
+												onOpenChange={(_, data) =>
+													setMoveMenuOpen(
+														data.open && !gripper.wasDragged(),
+													)
+												}
+											>
+												<MenuTrigger disableButtonEnhancement>
+													<Tooltip
+														content="Drag to move, or click for options"
+														relationship="description"
+													>
+														<Button
+															className={mergeClasses(
+																styles.gripper,
+																styles.gripperButton,
+															)}
+															appearance="transparent"
+															size="small"
+															icon={<ReOrderDotsVertical16Regular />}
+															aria-label="Move"
+															data-gripper=""
+															onPointerDown={gripper.onPointerDown}
+														/>
+													</Tooltip>
+												</MenuTrigger>
+												<MenuPopover onContextMenu={stopContextMenu}>
+													<MenuList>
+														{moveMenuOpen && gripper.menu()}
+													</MenuList>
+												</MenuPopover>
+											</Menu>
+										)}
+										{extraAction}
+										{menu && (
+											<Menu
+												open={openMenu !== null}
+												onOpenChange={(_, data) =>
+													setOpenMenu(data.open ? menu() : null)
+												}
+											>
+												<MenuTrigger disableButtonEnhancement>
+													<Tooltip
+														content="More actions"
+														relationship="label"
+													>
+														<Button
+															appearance="subtle"
+															size="small"
+															icon={<MoreHorizontal20Regular />}
+															aria-label="More actions"
+														/>
+													</Tooltip>
+												</MenuTrigger>
+												<MenuPopover onContextMenu={stopContextMenu}>
+													<MenuList>
+														<TreeMenu
+															sections={openMenu ?? []}
+															actions={menuActions}
+														/>
+													</MenuList>
+												</MenuPopover>
+											</Menu>
+										)}
+									</div>
+								</Slot>
 							),
 						}
 					: undefined
