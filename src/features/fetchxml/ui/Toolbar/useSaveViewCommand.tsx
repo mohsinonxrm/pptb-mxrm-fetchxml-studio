@@ -30,6 +30,7 @@ import type { BarCommand } from "../../../../shared/components/commandBar";
 import type { SaveAction } from "../../model/saveTarget";
 import { formatKeys, getEntry } from "../../../../app/shortcuts/registry";
 import { useSaveOptions } from "./useSaveOptions";
+import { useNotify } from "../../../../shared/feedback/useNotify";
 
 const SaveIcon = bundleIcon(Save20Filled, Save20Regular);
 const SaveAsIcon = bundleIcon(SaveArrowRight20Filled, SaveArrowRight20Regular);
@@ -109,6 +110,7 @@ export function useSaveViewCommand({
 	const pendingReached = useRef(false);
 	// What Save offers for the view, with its checks (owner decision Q3)
 	const options = useSaveOptions(targetView);
+	const { notify } = useNotify();
 
 	const openDialog = useCallback((mode: SaveViewDialogMode, publish: boolean) => {
 		setShouldPublish(publish);
@@ -128,16 +130,15 @@ export function useSaveViewCommand({
 				onCancel?.();
 				return;
 			}
-			// The tree as it is: open now, or once its entity's details have loaded, as after a sync
-			// (#407): the view is never built without them
+			// The tree as it is. Without its entity's details the view can't be built (#407): Save is
+			// disabled then, so this is a press just before that showed (the editor's text settling).
+			// Say why, as a disabled Save does, rather than wait.
 			if (synced.status === "unchanged") {
-				if (objectTypeCode > 0 && primaryIdAttribute !== "") {
-					openDialog(mode, publish);
-					return;
+				if (objectTypeCode > 0 && primaryIdAttribute !== "") openDialog(mode, publish);
+				else {
+					onCancel?.();
+					notify.warning({ title: "Can't save yet", body: NO_DETAILS_REASON });
 				}
-				// The tree already shows this FetchXML: any other FetchXML from here on drops the save
-				pendingReached.current = true;
-				setPendingOpen({ entity: entityLogicalName, xml: fetchXml, mode, publish });
 				return;
 			}
 			// The editor's FetchXML replaced the tree: open once the new tree has reached these props
@@ -148,16 +149,7 @@ export function useSaveViewCommand({
 				publish,
 			});
 		},
-		[
-			sync,
-			openDialog,
-			onCancel,
-			onSaveStart,
-			objectTypeCode,
-			primaryIdAttribute,
-			entityLogicalName,
-			fetchXml,
-		],
+		[sync, openDialog, onCancel, onSaveStart, objectTypeCode, primaryIdAttribute, notify],
 	);
 
 	useEffect(() => {

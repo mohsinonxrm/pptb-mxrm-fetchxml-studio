@@ -156,36 +156,30 @@ describe("a save waiting for the synced tree (#373)", () => {
 		expect(dialogOpen()).toBe(true);
 	});
 
-	it("gives way to a newer save, which waits for the entity's details too (#407)", async () => {
+	it("gives way to a newer save, which says why it can't open without the details (#407)", async () => {
 		const onSaveStart = vi.fn();
-		await show(base({ onSaveStart }));
+		const onCancel = vi.fn();
+		await show(base({ onSaveStart, onCancel }));
 		await press();
 		const waiting = base({
 			onSaveStart,
+			onCancel,
 			fetchXml: SYNCED,
 			entityLogicalName: "nosuchentity",
 			objectTypeCode: 0,
 			primaryIdAttribute: "",
 		});
 		await show(waiting);
-		// A later Save of the tree as it is: it waits as well, as the details still haven't come
+		// A later Save of the tree as it is, pressed before Save showed disabled: it stops and says why
 		syncResult = { status: "unchanged" };
 		await press();
 		expect(onSaveStart).toHaveBeenCalledTimes(2);
+		expect(onCancel).toHaveBeenCalledOnce();
+		expect(document.body.textContent).toContain("Can't save yet");
+		expect(document.body.textContent).toContain(NO_DETAILS_REASON);
 		expect(dialogOpen()).toBe(false);
-		// They arrive: the dialog opens, once
-		const loaded = { ...waiting, objectTypeCode: 5, primaryIdAttribute: "nosuchentityid" };
-		await show(loaded);
-		expect(dialogOpen()).toBe(true);
-		await act(async () => {
-			document
-				.querySelector<HTMLElement>('[role="dialog"]')
-				?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-		});
-		await flush(5);
-		expect(dialogOpen()).toBe(false);
-		// The replaced save doesn't open it again
-		await show({ ...loaded, layoutXml: "<grid />" });
+		// The details arrive: the replaced save doesn't open the dialog
+		await show({ ...waiting, objectTypeCode: 5, primaryIdAttribute: "nosuchentityid" });
 		expect(dialogOpen()).toBe(false);
 	});
 
@@ -223,6 +217,8 @@ describe("a save waiting for the synced tree (#373)", () => {
 		await show(base({ onCancel, objectTypeCode: 0, primaryIdAttribute: "" }));
 		await press();
 		expect(dialogOpen()).toBe(false);
+		// Ended at once, as a cancel, so nothing waits for details that may never come
+		expect(onCancel).toHaveBeenCalledOnce();
 		// The tree moves on before they come: dropped, as a cancel
 		await show(
 			base({

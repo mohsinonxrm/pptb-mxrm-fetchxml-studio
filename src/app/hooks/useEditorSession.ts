@@ -247,8 +247,11 @@ export function useEditorSession({
 	// disabled, with its reason, while the entity's details are missing (#407). Read from the debounced text.
 	const editorMatchesTree = useMemo(() => {
 		if (!isEditorModeActive) return true;
-		// Just typed or pasted: not known yet, so Save stays available and syncs first (#102)
-		if (!editorTextSettled || !xml || !editorText.trim()) return false;
+		if (!xml) return false;
+		// Just changed: the tree's own text (Reset, the editor following the tree, turning editor mode on)
+		// matches at once; anything else isn't known yet, so Save stays available and syncs first (#102)
+		if (!editorTextSettled) return editorXmlRef.current === xml;
+		if (!editorText.trim()) return false;
 		const parsed = parseFetchXml(editorText);
 		return !!parsed.success && !!parsed.fetchNode && generateFetchXml(parsed.fetchNode) === xml;
 	}, [isEditorModeActive, editorTextSettled, editorText, xml]);
