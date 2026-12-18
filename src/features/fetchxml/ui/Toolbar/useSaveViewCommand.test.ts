@@ -148,26 +148,27 @@ describe("a save waiting for the synced tree (#373)", () => {
 		expect(dialogOpen()).toBe(true);
 	});
 
-	it("gives way to a newer save", async () => {
+	it("gives way to a newer save, which waits for the entity's details too (#407)", async () => {
 		const onSaveStart = vi.fn();
 		await show(base({ onSaveStart }));
 		await press();
-		await show(
-			base({
-				onSaveStart,
-				fetchXml: SYNCED,
-				entityLogicalName: "nosuchentity",
-				objectTypeCode: 0,
-				primaryIdAttribute: "",
-			}),
-		);
-		// A later Save of the tree as it is: it opens at once
+		const waiting = base({
+			onSaveStart,
+			fetchXml: SYNCED,
+			entityLogicalName: "nosuchentity",
+			objectTypeCode: 0,
+			primaryIdAttribute: "",
+		});
+		await show(waiting);
+		// A later Save of the tree as it is: it waits as well, as the details still haven't come
 		syncResult = { status: "unchanged" };
 		await press();
 		expect(onSaveStart).toHaveBeenCalledTimes(2);
+		expect(dialogOpen()).toBe(false);
+		// They arrive: the dialog opens, once
+		const loaded = { ...waiting, objectTypeCode: 5, primaryIdAttribute: "nosuchentityid" };
+		await show(loaded);
 		expect(dialogOpen()).toBe(true);
-		// Closed without saving; then the entity's details arrive late: the earlier, replaced save
-		// doesn't open the dialog again
 		await act(async () => {
 			document
 				.querySelector<HTMLElement>('[role="dialog"]')
@@ -175,15 +176,28 @@ describe("a save waiting for the synced tree (#373)", () => {
 		});
 		await flush(5);
 		expect(dialogOpen()).toBe(false);
+		// The replaced save doesn't open it again
+		await show({ ...loaded, layoutXml: "<grid />" });
+		expect(dialogOpen()).toBe(false);
+	});
+
+	it("never opens without the entity's details when the editor matches the tree (#407)", async () => {
+		const onCancel = vi.fn();
+		syncResult = { status: "unchanged" };
+		await show(base({ onCancel, objectTypeCode: 0, primaryIdAttribute: "" }));
+		await press();
+		expect(dialogOpen()).toBe(false);
+		// The tree moves on before they come: dropped, as a cancel
 		await show(
 			base({
-				onSaveStart,
+				onCancel,
 				fetchXml: SYNCED,
 				entityLogicalName: "nosuchentity",
-				objectTypeCode: 5,
-				primaryIdAttribute: "nosuchentityid",
+				objectTypeCode: 0,
+				primaryIdAttribute: "",
 			}),
 		);
+		expect(onCancel).toHaveBeenCalledOnce();
 		expect(dialogOpen()).toBe(false);
 	});
 });

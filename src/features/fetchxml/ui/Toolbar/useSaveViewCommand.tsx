@@ -126,8 +126,14 @@ export function useSaveViewCommand({
 				onCancel?.();
 				return;
 			}
+			// The tree as it is: open now, or once its entity's details have loaded, as after a sync
+			// (#407): the view is never built without them
 			if (synced.status === "unchanged") {
-				openDialog(mode, publish);
+				if (objectTypeCode > 0 && primaryIdAttribute !== "") {
+					openDialog(mode, publish);
+					return;
+				}
+				setPendingOpen({ entity: entityLogicalName, xml: fetchXml, mode, publish });
 				return;
 			}
 			// The editor's FetchXML replaced the tree: open once the new tree has reached these props
@@ -138,7 +144,16 @@ export function useSaveViewCommand({
 				publish,
 			});
 		},
-		[sync, openDialog, onCancel, onSaveStart],
+		[
+			sync,
+			openDialog,
+			onCancel,
+			onSaveStart,
+			objectTypeCode,
+			primaryIdAttribute,
+			entityLogicalName,
+			fetchXml,
+		],
 	);
 
 	useEffect(() => {

@@ -20,8 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔧 Fixed
 
+- **Save waits for the entity's details (#407).** In editor mode, when the editor's FetchXML already matched the tree, Save opened its dialog even while the root entity's details hadn't loaded, so a view could be built without its entity type code. It now waits for them, as it already did when the editor's FetchXML was new; if the query changes first, the save is dropped, as before.
+- **No React warning from the tree's rows (#439).** Showing a row's commands logged "Received `true` for a non-boolean attribute `visible`" in development builds and tests. Nothing changes for users.
 - **Lists open below their field (#453).** In Properties and **Filter by…**, a long list that fitted neither above nor below its field opened beside it, covering what was next to it: the Relationship and Operator lists, the time list of a date value, and the values of In on a choice, for example. These lists now open below their field, or above it when there's more room there, as tall as the room. The entity picker's long logical names wrap instead of scrolling the list sideways, and logical names typed into the searchable fields no longer get a spelling underline.
 - **Decimals keep their digits in the tree and in number fields (#284).** A value such as `12345678901.23` read as `12,345,678,901.2299995422` in the tree and its tooltip, and the same in a Decimal or Float value field; the FetchXML was always right. They now read as written.
+
+### 🏗️ Technical
+
+- **`TreeRowLayout` (#439)** renders Fluent's actions slot through its render function, so the slot's `visible` and `onVisibilityChange` state props don't reach the DOM (Fluent 9.16.8 spreads them onto the `div`).
 
 ## [1.8.0-beta.2] - 2026-12-17
 
