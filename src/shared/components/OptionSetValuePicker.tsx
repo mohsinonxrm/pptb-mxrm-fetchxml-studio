@@ -8,6 +8,7 @@ import { useState, useEffect } from "react";
 import { Combobox, useComboboxFilter } from "@fluentui/react-components";
 import { loadAttributeWithOptionSet } from "../../features/fetchxml/api/dataverseMetadata";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
+import { LIST_POSITIONING } from "./listPositioning";
 import { PICKER_FILTER, matchPickerOptions, usePickerText } from "./usePickerText";
 
 interface OptionSetOption {
@@ -105,6 +106,9 @@ export function OptionSetValuePicker({
 
 	return (
 		<Combobox
+			positioning={LIST_POSITIONING}
+			// Logical names aren't words (#453)
+			spellCheck={false}
 			placeholder={placeholder}
 			{...pickerProps}
 			selectedOptions={hasValue ? [String(picked)] : []}

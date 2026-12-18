@@ -31,6 +31,7 @@ import {
 	filterRelationshipOptions,
 	type RelationshipOption,
 } from "../../features/fetchxml/model/relationshipOptions";
+import { LIST_POSITIONING } from "./listPositioning";
 import { usePickerText } from "./usePickerText";
 
 export type { RelationshipOption } from "../../features/fetchxml/model/relationshipOptions";
@@ -220,6 +221,9 @@ export function RelationshipPicker({
 		// panel crashed instead of showing the error (found testing #201)
 		return (
 			<Combobox
+				positioning={LIST_POSITIONING}
+				// Logical names aren't words (#453)
+				spellCheck={false}
 				value=""
 				selectedOptions={[]}
 				placeholder="Couldn't load relationships"
@@ -230,6 +234,9 @@ export function RelationshipPicker({
 
 	return (
 		<Combobox
+			positioning={LIST_POSITIONING}
+			// Logical names aren't words (#453)
+			spellCheck={false}
 			listbox={LISTBOX_PROPS}
 			{...pickerProps}
 			selectedOptions={selectedId ? [selectedId] : []}

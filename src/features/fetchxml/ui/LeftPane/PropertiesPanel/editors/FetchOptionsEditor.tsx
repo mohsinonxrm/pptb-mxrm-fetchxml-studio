@@ -44,6 +44,7 @@ import { Info, InfoCheckbox, InfoField, NumberField, SectionHeading } from "../f
 import { findingFor, worst } from "../ruleFindings";
 import { useEntityInfo } from "../useEditorMetadata";
 import { MetadataLoadWarning } from "../MetadataLoadWarning";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { AggregateOffDialog } from "./AggregateOffDialog";
 
 // Track if the teaching popover has been shown this session
@@ -367,6 +368,7 @@ export function FetchOptionsEditor({ node, findings, onUpdate }: FetchOptionsEdi
 					}
 				>
 					<Dropdown
+						positioning={LIST_POSITIONING}
 						value={dataSourceLabel}
 						selectedOptions={[options.dataSource ?? "active"]}
 						onOptionSelect={(_, data) =>

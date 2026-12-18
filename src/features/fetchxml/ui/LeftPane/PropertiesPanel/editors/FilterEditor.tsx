@@ -9,6 +9,7 @@ import type { RuleFinding } from "../../../../model/fetchxmlRules";
 import { DOCS } from "../docLinks";
 import { useEditorStyles } from "../editorStyles";
 import { Info, InfoCheckbox, InfoField, SectionHeading } from "../fields";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { findingFor } from "../ruleFindings";
 
 interface FilterEditorProps {
@@ -51,6 +52,7 @@ export function FilterEditor({ node, unionElsewhere, findings, onUpdate }: Filte
 					}
 				>
 					<Dropdown
+						positioning={LIST_POSITIONING}
 						value={isOr ? "Any condition (or)" : "All conditions (and)"}
 						selectedOptions={[node.conjunction]}
 						onOptionSelect={(_, data) => onUpdate({ conjunction: data.optionValue })}
