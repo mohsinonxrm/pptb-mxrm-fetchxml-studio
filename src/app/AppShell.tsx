@@ -16,7 +16,10 @@ import { BuilderRail, CollapseButton, PinButton } from "./layout/BuilderRail";
 import { PaneSplitter } from "../shared/components/PaneSplitter";
 import { INSPECTOR_HOST_ID, InspectorDrawer } from "./layout/InspectorDrawer";
 import { SelectionBar } from "./layout/SelectionBar";
-import { selectionLabel } from "./layout/selectionLabel";
+import { PropertiesHeader } from "./layout/PropertiesHeader";
+import { headerNames, propertiesTitle } from "./layout/propertiesTitle";
+import type { TreeRowNode } from "../features/fetchxml/model/treeLabels";
+import type { TreeMenuActions } from "../features/fetchxml/model/treeMenu";
 import { useResultsExport } from "./hooks/useResultsExport";
 import { useRootEntityMetadata } from "./hooks/useRootEntityMetadata";
 import { useRecordActionAvailability, useRecordActions } from "./hooks/useRecordActions";
@@ -631,6 +634,31 @@ function AppContent({
 		</PaneErrorBoundary>
 	);
 	const { canUndo, canRedo, undoLabel, redoLabel } = builder.history;
+	// What a node's menu does, wherever it opens: the tree toolbar and the Properties header (#283, #284)
+	const nodeMenuActions: TreeMenuActions = {
+		...treeActions.add,
+		onSelectAttributes: (entity) => treeControl.current?.selectAttributes(entity),
+		onChangeEntity: () => treeControl.current?.openChangeEntity(),
+		onDuplicate: (id) => treeControl.current?.duplicateNode(id),
+		onCopyFetchXml: (id) => treeControl.current?.copyNode(id),
+		onDelete: (target) => treeControl.current?.deleteNode(target),
+	};
+	// The Properties header (#284): the node's name, path, errors and menu
+	const selectedRow = builder.selectedNode as TreeRowNode | null;
+	const headerProps = {
+		fetchQuery: builder.fetchQuery,
+		selectedNode: selectedRow,
+		attributeMetadata,
+		labels: displaySettings.treeLabels,
+		iconStyle: displaySettings.treeIconStyle,
+		actions: nodeMenuActions,
+		onSelect: builder.selectNode,
+	};
+	const propertiesName = propertiesTitle(
+		builder.fetchQuery,
+		selectedRow,
+		headerNames(attributeMetadata, displaySettings.treeLabels),
+	);
 	const treeBody = (
 		<>
 			<TreeToolbar
@@ -651,15 +679,7 @@ function AppContent({
 									: null,
 								fetchQuery: builder.fetchQuery,
 								labels: displaySettings.treeLabels,
-								actions: {
-									...treeActions.add,
-									onSelectAttributes: (entity) =>
-										treeControl.current?.selectAttributes(entity),
-									onChangeEntity: () => treeControl.current?.openChangeEntity(),
-									onDuplicate: (id) => treeControl.current?.duplicateNode(id),
-									onCopyFetchXml: (id) => treeControl.current?.copyNode(id),
-									onDelete: (target) => treeControl.current?.deleteNode(target),
-								},
+								actions: nodeMenuActions,
 								onExpandAll: () => treeControl.current?.expandAll(),
 								onCollapseAll: () => treeControl.current?.collapseAll(),
 								treeShown,
@@ -886,9 +906,15 @@ function AppContent({
 											controls={QUERY_TREE_ID}
 										/>
 										<div className={styles.leftPaneBottom}>
-											<div className={styles.toolbar}>
-												<h2 className={styles.paneHeading}>Properties</h2>
-											</div>
+											{builder.selectedNode && builder.fetchQuery ? (
+												<PropertiesHeader {...headerProps} />
+											) : (
+												<div className={styles.toolbar}>
+													<h2 className={styles.paneHeading}>
+														Properties
+													</h2>
+												</div>
+											)}
 											<div className={styles.propertiesContent}>
 												{propertiesPanel}
 											</div>
@@ -897,19 +923,28 @@ function AppContent({
 								) : (
 									<SelectionBar
 										ref={editPropertiesRef}
-										label={selectionLabel(builder.selectedNode)}
+										label={propertiesName}
 										hasSelection={!!builder.selectedNode}
 										onEdit={() => layout.setInspectorOpen(true)}
 									/>
 								)
 							) : layout.peekPart === "props" ? (
 								<div className={styles.leftPaneBottom}>
-									<div className={mergeClasses(styles.toolbar, styles.peekBar)}>
-										<h2 className={styles.paneHeading}>Properties</h2>
-										<span className={styles.peekBarEnd}>
-											<PinButton onClick={dockPane} />
-										</span>
-									</div>
+									{builder.selectedNode && builder.fetchQuery ? (
+										<PropertiesHeader
+											{...headerProps}
+											extra={<PinButton onClick={dockPane} />}
+										/>
+									) : (
+										<div
+											className={mergeClasses(styles.toolbar, styles.peekBar)}
+										>
+											<h2 className={styles.paneHeading}>Properties</h2>
+											<span className={styles.peekBarEnd}>
+												<PinButton onClick={dockPane} />
+											</span>
+										</div>
+									)}
 									<div
 										ref={peekPropertiesRef}
 										className={styles.propertiesContent}
@@ -944,9 +979,10 @@ function AppContent({
 									layout.propertiesHost === "drawer" ? (
 										<InspectorDrawer
 											open={layout.inspectorOpen}
-											title={selectionLabel(builder.selectedNode)}
+											title={propertiesName}
 											onClose={closeInspector}
 										>
+											<PropertiesHeader {...headerProps} pathOnly />
 											{propertiesPanel}
 										</InspectorDrawer>
 									) : null
