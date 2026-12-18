@@ -67,10 +67,10 @@ describe("app: headings and names", () => {
 			);
 			await click(fetchRow?.querySelector(".fui-TreeItemLayout"));
 			await settle(200);
-			// The fetch options editor's sections
-			await app.waitFor(() => texts("h3").includes("Run options"));
+			// The fetch options editor's sections (#285)
+			await app.waitFor(() => texts("h3").includes("Results"));
 			expect(texts("h3")).toEqual(
-				expect.arrayContaining(["Run options", "Query", "Paging and limits"]),
+				expect.arrayContaining(["Results", "Paging", "Data source"]),
 			);
 			app.expectClean();
 		},

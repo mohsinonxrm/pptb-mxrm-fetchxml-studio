@@ -231,6 +231,8 @@ function AppContent({
 	// Settings drawer state
 	const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
 	const [shortcutsOpen, setShortcutsOpen] = useState(false);
+	// Query options' "Show advanced": for the session, never saved (#285)
+	const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
 	const [displaySettings, setDisplaySettings] = usePersistedSettings();
 	// The pickers follow "Advanced Find only" (#57). A layout effect, so the scope is set before the
 	// children's effects load metadata.
@@ -769,6 +771,8 @@ function AppContent({
 					selectedNode={builder.selectedNode}
 					fetchQuery={builder.fetchQuery}
 					onNodeUpdate={builder.updateNode}
+					showAdvancedOptions={showAdvancedOptions}
+					onShowAdvancedOptionsChange={setShowAdvancedOptions}
 				/>
 			</SilentAnnouncements>
 		</PaneErrorBoundary>

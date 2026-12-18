@@ -4,7 +4,7 @@
  * Validate and Execute report (#90b).
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { makeStyles, tokens } from "@fluentui/react-components";
 import type {
 	FetchNode,
@@ -64,6 +64,12 @@ interface PropertiesPanelProps {
 	selectedNode: SelectedNode;
 	fetchQuery: FetchNode | null;
 	onNodeUpdate: (nodeId: NodeId, updates: Record<string, unknown>) => void;
+	/**
+	 * Query options' "Show advanced" (#285), kept by the app so it lasts while the panel is
+	 * remounted (another layout, the drawer closing); the panel keeps its own when not given.
+	 */
+	showAdvancedOptions?: boolean;
+	onShowAdvancedOptionsChange?: (show: boolean) => void;
 }
 
 /**
@@ -76,8 +82,15 @@ function linkParentEntityName(fetchQuery: FetchNode, linkId: NodeId): string {
 	return parent.name;
 }
 
-export function PropertiesPanel({ selectedNode, fetchQuery, onNodeUpdate }: PropertiesPanelProps) {
+export function PropertiesPanel({
+	selectedNode,
+	fetchQuery,
+	onNodeUpdate,
+	showAdvancedOptions,
+	onShowAdvancedOptionsChange,
+}: PropertiesPanelProps) {
 	const styles = useStyles();
+	const [ownShowAdvanced, setOwnShowAdvanced] = useState(false);
 	const { removeNode } = useBuilder();
 	const findings = useMemo(
 		() => (fetchQuery ? validateQueryRules(fetchQuery) : []),
@@ -108,6 +121,8 @@ export function PropertiesPanel({ selectedNode, fetchQuery, onNodeUpdate }: Prop
 						node={selectedNode}
 						findings={nodeFindings}
 						onUpdate={update}
+						showAdvanced={showAdvancedOptions ?? ownShowAdvanced}
+						onShowAdvancedChange={onShowAdvancedOptionsChange ?? setOwnShowAdvanced}
 					/>
 				);
 
