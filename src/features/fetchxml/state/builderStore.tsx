@@ -13,6 +13,7 @@ import {
 	type TransactionOptions,
 } from "./builderContext";
 import type { NodeId } from "../model/nodes";
+import type { Place } from "../model/treeMove";
 import type { LayoutXmlConfig } from "../model/layoutxml";
 import { parseFetchXml, type ParseResult } from "../model/fetchxmlParser";
 import { generateFetchXml } from "../model/fetchxml";
@@ -70,6 +71,8 @@ export function BuilderProvider({ children }: { children: ReactNode }) {
 			addOrderBy: ({ parentId, ...sort }: OrderByPlan) =>
 				dispatch({ type: "ADD_ORDER", parentId, ...sort }),
 			duplicateNode: (nodeId: NodeId) => dispatch({ type: "DUPLICATE_NODE", nodeId }),
+			moveNode: (nodeId: NodeId, place: Place, options: { stepped?: boolean } = {}) =>
+				dispatch({ type: "MOVE_NODE", nodeId, place, stepped: options.stepped }),
 			filterOnAttribute: (attributeId: NodeId) =>
 				dispatch({ type: "FILTER_ON_ATTRIBUTE", attributeId }),
 			addFilter: (parentId: NodeId) => dispatch({ type: "ADD_FILTER", parentId }),

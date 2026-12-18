@@ -314,11 +314,15 @@ describe("one menu, five hosts (#282)", () => {
 	);
 
 	it(
-		"Del shows beside Delete, in danger; the root's says why it can't; a row has one button",
+		"Del shows beside Delete, in danger; the root's says why it can't; a row has the gripper and one button",
 		async () => {
 			const app = await launch();
 			await openMenu(app, "More actions", rowOf("Account Name"));
-			expect(layoutOf(rowOf("Account Name"))?.querySelectorAll("button")).toHaveLength(1);
+			expect(
+				[...layoutOf(rowOf("Account Name"))!.querySelectorAll("button")].map((b) =>
+					b.getAttribute("aria-label"),
+				),
+			).toEqual(["Move", "More actions"]);
 			const del = item("Delete")!;
 			expect(del.querySelector(".fui-MenuItem__secondaryContent")?.textContent).toBe("Del");
 			expect(getComputedStyle(del).color).toMatch(/colorStatusDangerForeground1/);

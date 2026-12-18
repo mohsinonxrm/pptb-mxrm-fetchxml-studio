@@ -108,19 +108,26 @@ export function builderHistoryReducer(
 					) {
 						return skip(h, after, { keepRedo: true, endsMerge: false });
 					}
-					return record(h, after, {
-						label: step.label,
-						target: step.target,
-						mergeKey: step.mergeKey,
-						now: message.at,
-					});
+					{
+						const recorded = record(h, after, {
+							label: step.label,
+							target: step.target,
+							mergeKey: step.mergeKey,
+							now: message.at,
+						});
+						// Alt+Down and straight back up (#213)
+						return message.action.type === "MOVE_NODE"
+							? dropEmptyStep(h, recorded)
+							: recorded;
+					}
 			}
 		}
 	}
 }
 
 /**
- * Typing that ends where it started, merged into one step, is no step: Undo would do nothing (#457).
+ * One merged step that ends where it started isn't one, as Undo would do nothing: typing (#457), or
+ * Alt+Down and Alt+Up (#213).
  * The columns come back with the query, as undoing would have done, so they keep their place.
  */
 function dropEmptyStep(
@@ -182,6 +189,12 @@ export function stepFor(action: BuilderAction, before: BuilderState, after: Buil
 			return step("Add order");
 		case "DUPLICATE_NODE":
 			return step(`Duplicate ${nodeNoun(findNodeById(before.fetchQuery, action.nodeId))}`);
+		case "MOVE_NODE": {
+			const move = step(`Move ${nodeNoun(findNodeById(before.fetchQuery, action.nodeId))}`);
+			return move.kind === "record" && action.stepped
+				? { ...move, mergeKey: `move:${action.nodeId}` }
+				: move;
+		}
 		case "FILTER_ON_ATTRIBUTE":
 			return step("Filter on attribute");
 		case "ADD_FILTER":

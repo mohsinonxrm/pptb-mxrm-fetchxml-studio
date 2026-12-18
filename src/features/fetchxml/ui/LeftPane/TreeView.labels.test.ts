@@ -372,7 +372,8 @@ describe("status icons (#283)", () => {
 		// The error's circle, not the warning's triangle
 		expect(both?.querySelector("svg")?.innerHTML).not.toBe(warningShape);
 		expect(describedBy(both)).toContain("at most 500 conditions");
-	});
+		// Two trees of about 500 rows: over 5 s on a busy machine
+	}, 30000);
 });
 
 describe("Tree labels: logical names (#442)", () => {
