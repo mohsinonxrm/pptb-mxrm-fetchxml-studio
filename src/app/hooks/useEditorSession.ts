@@ -236,13 +236,22 @@ export function useEditorSession({
 	// Ctrl+Enter in the editor (#186) runs as Run does, through the latest run and reason
 	const runShortcut = useRef<() => void>(() => {});
 	const runFromEditor = useCallback(() => runShortcut.current(), []);
+	// The editor's FetchXML is the tree's, as the sync would find it: Save then saves the tree, so it's
+	// disabled, with its reason, while the entity's details are missing (#407). Read from the debounced text.
+	const editorMatchesTree = useMemo(() => {
+		if (!isEditorModeActive) return true;
+		if (!xml || !editorText.trim()) return false;
+		const parsed = parseFetchXml(editorText);
+		return !!parsed.success && !!parsed.fetchNode && generateFetchXml(parsed.fetchNode) === xml;
+	}, [isEditorModeActive, editorText, xml]);
 	const syncValue = useMemo(
 		() => ({
 			sync: syncEditorToTree,
 			editorHasContent: isEditorModeActive && editorHasContent,
+			editorMatchesTree,
 			runFromEditor,
 		}),
-		[syncEditorToTree, isEditorModeActive, editorHasContent, runFromEditor],
+		[syncEditorToTree, isEditorModeActive, editorHasContent, editorMatchesTree, runFromEditor],
 	);
 
 	const resolvePendingSync = (confirmed: boolean) => {

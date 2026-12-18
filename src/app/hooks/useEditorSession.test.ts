@@ -13,6 +13,8 @@ import {
 	type EditorSessionInputs,
 } from "./useEditorSession";
 import { NO_QUERY_REASON } from "../../features/fetchxml/ui/Toolbar/useSaveViewCommand";
+import { parseFetchXml } from "../../features/fetchxml/model/fetchxmlParser";
+import { generateFetchXml } from "../../features/fetchxml/model/fetchxml";
 
 let session: EditorSession;
 function Probe(props: EditorSessionInputs) {
@@ -83,5 +85,42 @@ describe("Ctrl+Enter's Run from the editor (#186)", () => {
 		await act(async () => session.syncValue.runFromEditor?.());
 		expect(onRun).toHaveBeenCalledOnce();
 		expect(onRunBlocked).toHaveBeenCalledOnce();
+	});
+});
+
+describe("whether the editor's FetchXML is the tree's (#407)", () => {
+	const TREE = generateFetchXml(
+		parseFetchXml(`<fetch><entity name="account"><attribute name="name" /></entity></fetch>`)
+			.fetchNode!,
+	);
+	/** The editor's text, a moment after typing stops (the session reads it debounced) */
+	const type = async (text: string, active = true) => {
+		await act(async () => session.onEditorStateChange(active, text));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+	};
+
+	it("is true outside editor mode, where the tree is what's saved", async () => {
+		await show({ xml: TREE });
+		expect(session.syncValue.editorMatchesTree).toBe(true);
+	});
+
+	it("follows the editor: the same query in other spacing matches; another query or bad XML doesn't", async () => {
+		await show({ xml: TREE });
+		await type(
+			`<fetch>\n  <entity name='account'>\n    <attribute name='name'/>\n  </entity>\n</fetch>`,
+		);
+		expect(session.syncValue.editorMatchesTree).toBe(true);
+		await type(`<fetch><entity name="contact"><attribute name="fullname" /></entity></fetch>`);
+		expect(session.syncValue.editorMatchesTree).toBe(false);
+		await type(`<fetch><entity name="account">`);
+		expect(session.syncValue.editorMatchesTree).toBe(false);
+		await type("  ");
+		expect(session.syncValue.editorMatchesTree).toBe(false);
+	});
+
+	it("is false while the tree has no query, so Save loads the editor's first", async () => {
+		await show({ xml: "" });
+		await type(TREE);
+		expect(session.syncValue.editorMatchesTree).toBe(false);
 	});
 });

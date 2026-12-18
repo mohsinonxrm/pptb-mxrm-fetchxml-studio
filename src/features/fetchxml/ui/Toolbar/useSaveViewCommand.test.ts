@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, flush, installHost, removeHost, render } from "../../../../shared/testing/ui";
 import { EditorSyncContext, type EditorSyncResult } from "../RightPane/editorSync";
 import { parseFetchXml } from "../../model/fetchxmlParser";
-import { useSaveViewCommand, type SaveViewCommandOptions } from "./useSaveViewCommand";
+import {
+	NO_DETAILS_REASON,
+	NO_QUERY_REASON,
+	useSaveViewCommand,
+	type SaveViewCommandOptions,
+} from "./useSaveViewCommand";
 
 const SYNCED = "<fetch><entity name='nosuchentity'><attribute name='name'/></entity></fetch>";
 const OTHER = "<fetch><entity name='account'><attribute name='name'/></entity></fetch>";
@@ -30,11 +35,14 @@ const base = (extra: Partial<SaveViewCommandOptions> = {}): SaveViewCommandOptio
 });
 
 let syncResult: EditorSyncResult;
-const show = (props: SaveViewCommandOptions) =>
+const show = (
+	props: SaveViewCommandOptions,
+	editor: { editorHasContent?: boolean; editorMatchesTree?: boolean } = {},
+) =>
 	render(
 		createElement(
 			EditorSyncContext.Provider,
-			{ value: { sync: async () => syncResult, editorHasContent: true } },
+			{ value: { sync: async () => syncResult, editorHasContent: true, ...editor } },
 			createElement(Probe, props),
 		),
 	);
@@ -227,5 +235,36 @@ describe("a save waiting for the synced tree (#373)", () => {
 		);
 		expect(onCancel).toHaveBeenCalledOnce();
 		expect(dialogOpen()).toBe(false);
+	});
+});
+
+describe("Save while the entity's details are missing (#407)", () => {
+	const noDetails = { objectTypeCode: 0, primaryIdAttribute: "", disabled: true };
+
+	it("is disabled with the reason when the editor matches the tree", async () => {
+		await show(base(noDetails), { editorMatchesTree: true });
+		expect(latest.command.disabledReason).toBe(NO_DETAILS_REASON);
+		expect(NO_DETAILS_REASON).toBe("The entity's details haven't loaded");
+	});
+
+	it("is disabled with the reason in tree mode too", async () => {
+		await show(base(noDetails), { editorHasContent: false });
+		expect(latest.command.disabledReason).toBe(NO_DETAILS_REASON);
+	});
+
+	it("stays available when the editor's FetchXML is other than the tree's: it loads first (#102)", async () => {
+		await show(base(noDetails), { editorMatchesTree: false });
+		expect(latest.command.disabledReason).toBeUndefined();
+		await show(base({ ...noDetails, fetchXml: "" }), { editorMatchesTree: false });
+		expect(latest.command.disabledReason).toBeUndefined();
+	});
+
+	it("asks for an entity when there's no query, and is available once the details are in", async () => {
+		await show(base({ fetchXml: "", entityLogicalName: "", disabled: true }), {
+			editorHasContent: false,
+		});
+		expect(latest.command.disabledReason).toBe(NO_QUERY_REASON);
+		await show(base(), { editorMatchesTree: true });
+		expect(latest.command.disabledReason).toBeUndefined();
 	});
 });
