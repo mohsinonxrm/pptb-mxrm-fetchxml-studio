@@ -294,8 +294,10 @@ export function formatLogicalValue(val: unknown): string {
 			// Integer - no decimal point needed
 			return val.toString();
 		} else {
-			// Decimal - preserve precision but remove trailing zeros
-			return val.toFixed(10).replace(/\.?0+$/, "");
+			// Decimal: as the number reads, which is how the parser took it (toFixed would add digits
+			// to 12345678901.23, #284); toFixed only for what JavaScript writes with an exponent
+			const text = String(val);
+			return /e/i.test(text) ? val.toFixed(10).replace(/\.?0+$/, "") : text;
 		}
 	}
 	if (Array.isArray(val)) {

@@ -18,6 +18,7 @@ import {
 	type LabelAttribute,
 	type TreeRowNode,
 	type ReadableLabel,
+	formatLogicalValue,
 } from "./treeLabels";
 import { parseFetchXml } from "./fetchxmlParser";
 import { ALL_OPERATORS, operatorValueShape } from "./operators";
@@ -352,6 +353,13 @@ describe("readableCondition (#283)", () => {
 		expect(conditionLogicalText(condition({ attribute: "", operator: "" as never }))).toBe(
 			"(no attribute) (no operator)",
 		);
+	});
+
+	it("writes a decimal as it was read, without extra digits (#284)", () => {
+		expect(formatLogicalValue(12345678901.23)).toBe("12345678901.23");
+		expect(formatLogicalValue(0.1 + 0.2)).toBe("0.30000000000000004");
+		expect(formatLogicalValue(2.5)).toBe("2.5");
+		expect(formatLogicalValue(1e-7)).toBe("0.0000001");
 	});
 
 	it("reads like as the Operator field does: the text inside %…%, or the pattern (#284)", () => {

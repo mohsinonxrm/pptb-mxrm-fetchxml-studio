@@ -58,8 +58,9 @@ export function NumericInputPicker({
 			// Integer - no decimal point needed
 			return num.toString();
 		} else {
-			// Decimal - preserve precision but remove trailing zeros
-			return num.toFixed(10).replace(/\.?0+$/, "");
+			// Decimal: as the number reads (toFixed would add digits to 12345678901.23, #284)
+			const text = String(num);
+			return /e/i.test(text) ? num.toFixed(10).replace(/\.?0+$/, "") : text;
 		}
 	};
 

@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The Operator list follows the model-driven app (#284).** Each type lists its operators in the app's order, and the ones the app doesn't have sit beside their relatives: In and Not in after Does not equal, Between and Not between after the comparisons, the hierarchy operators after the user and business unit ones. Their labels lose "(list)", "(range)" and "(hierarchy)". `like` reads **Contains** for `%text%` and **Matches pattern** otherwise, also in the tree ("Account Name contains Contoso") and the column filter tags; Contains data on a date reads "(any time)" (owner decisions, 2026-12-17).
 
+### 🔧 Fixed
+
+- **Decimals keep their digits in the tree and in number fields (#284).** A value such as `12345678901.23` read as `12,345,678,901.2299995422` in the tree and its tooltip, and the same in a Decimal or Float value field; the FetchXML was always right. They now read as written.
+
 ## [1.8.0-beta.2] - 2026-12-17
 
 ### ✨ Added
