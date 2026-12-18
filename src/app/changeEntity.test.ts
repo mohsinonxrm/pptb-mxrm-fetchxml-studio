@@ -3,6 +3,7 @@
  * row (display name, logical name caption, Change entity…), the root's properties, and changing the
  * entity: a query with content asks first, starts over, and a toast offers Undo.
  */
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, type AppHarness } from "../shared/testing/app";
 import { button, cleanup, click, flush, removeHost, toasts } from "../shared/testing/ui";
@@ -160,6 +161,40 @@ describe("the root entity is the picker (#280)", () => {
 			await click(toastButton("Undo"));
 			await app.waitFor(() => rowText(rootRow()).startsWith("Account"));
 			expect(document.querySelectorAll('[role="treeitem"]').length).toBe(before);
+			// Said as the Undo button says it, and focus isn't left on the toast (#282)
+			await app.waitFor(
+				() =>
+					document.querySelector('[data-fxs-announcer="polite"]')?.textContent ===
+					"Undone: Change entity",
+			);
+			await app.waitFor(() => document.activeElement === rootRow());
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"the toast goes once the change isn't the last one any more (#282)",
+		async () => {
+			const app = await renderApp({ launch: { fetchXml: accountQuery } });
+			await chooseAllEntities(app);
+			await app.waitFor(() => rowText(rootRow()).startsWith("Account"));
+			await changeFromRow(app, "Contact");
+			await app.waitFor(() => !!alert());
+			await click(alertButton("Change entity"));
+			await app.waitFor(() => toasts().length === 1);
+			await app.waitFor(() => document.activeElement === rootRow());
+			await act(async () => {
+				rootRow()?.dispatchEvent(
+					new KeyboardEvent("keydown", {
+						key: "z",
+						ctrlKey: true,
+						bubbles: true,
+						cancelable: true,
+					}),
+				);
+			});
+			await app.waitFor(() => rowText(rootRow()).startsWith("Account"));
+			await app.waitFor(() => toasts().length === 0);
 		},
 		FLOW_TIMEOUT,
 	);

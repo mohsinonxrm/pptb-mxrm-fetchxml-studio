@@ -19,8 +19,10 @@ import {
 	expectDisabledWithReason,
 	flush,
 	installHost,
+	menuItemLabel,
 	removeHost,
 	render,
+	typeInto,
 } from "../../../shared/testing/ui";
 
 afterEach(() => {
@@ -152,7 +154,11 @@ function LeftPane() {
 			onAddSubfilter: b.addSubfilter,
 			onAddCondition: b.addCondition,
 			onAddLinkEntity: b.addLinkEntity,
-			onRemoveNode: b.removeNode,
+			onFilterOnAttribute: b.filterOnAttribute,
+			onOrderByAttribute: () => {},
+			onRemoveNode: (target) => b.removeNode(target.id),
+			onDuplicateNode: b.duplicateNode,
+			onCopyNode: () => {},
 			onUpdateAttributes: b.updateAttributes,
 		}),
 		createElement(
@@ -202,7 +208,7 @@ async function contextMenu(nodeId: string): Promise<Map<string, HTMLElement>> {
 	});
 	await flush();
 	const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-	return new Map(items.map((i) => [(i.textContent ?? "").trim(), i]));
+	return new Map(items.map((i) => [menuItemLabel(i), i]));
 }
 
 async function chooseFromContextMenu(nodeId: string, label: string) {
@@ -231,6 +237,8 @@ async function pickRelationship(schemaName: string) {
 }
 
 const selectedId = () => builder!.selectedNodeId!;
+/** The root's filter: adding one selects the condition that comes inside it (#305) */
+const rootFilterId = () => builder!.fetchQuery!.entity.filters[0].id;
 
 // ---------------------------------------------------------------------------------------------
 
@@ -315,17 +323,79 @@ describe("UI: building nested link-entities from the tree (#345)", { timeout: 30
 	});
 });
 
+describe("UI: a link-entity whose entity is typed (#455)", { timeout: 30_000 }, () => {
+	const entityField = () =>
+		document.querySelector<HTMLInputElement>('input[placeholder="e.g. contact"]')!;
+	const focusEvent = (type: "focusin" | "focusout") =>
+		act(async () => {
+			entityField().dispatchEvent(new FocusEvent(type, { bubbles: true }));
+		});
+	const picker = () =>
+		document.body.textContent?.includes("Fills in the entity and the attributes");
+	const typeEntity = async (...names: string[]) => {
+		await focusEvent("focusin");
+		for (const name of names) await typeInto(entityField(), name);
+	};
+
+	it("keeps the field where it is while typing, then gets an alias of its own", async () => {
+		await startUi("account");
+		const root = builder!.fetchQuery!.entity.id;
+		for (const alias of ["contact", "contact_a1"]) {
+			await chooseFromContextMenu(root, "Link-entity");
+			expect(picker()).toBe(true);
+			await typeEntity("c", "contact", "", "contact");
+			expect(picker()).toBe(true);
+			const link = () => builder!.fetchQuery!.entity.links.at(-1)!;
+			expect(link().alias).toBeUndefined();
+			await focusEvent("focusout");
+			expect(picker()).toBe(false);
+			expect(link().alias).toBe(alias);
+		}
+		// Changed later, the alias stays; taken away, it isn't put back
+		const { id } = builder!.fetchQuery!.entity.links[1];
+		await typeEntity("lead");
+		await focusEvent("focusout");
+		expect(builder!.fetchQuery!.entity.links[1]).toMatchObject({
+			name: "lead",
+			alias: "contact_a1",
+		});
+		await act(async () => builder!.updateNode(id, { alias: undefined }));
+		await typeEntity("task");
+		await focusEvent("focusout");
+		expect(builder!.fetchQuery!.entity.links[1].alias).toBeUndefined();
+	});
+
+	it("without an entity, what needs one waits and says so", async () => {
+		await startUi("account");
+		await chooseFromContextMenu(builder!.fetchQuery!.entity.id, "Link-entity");
+		const link = selectedId();
+		const menu = await contextMenu(link);
+		expectDisabledWithReason(
+			menu.get("Select attributes…"),
+			"Choose this link-entity's entity first",
+		);
+		await click(menu.get("Blank attribute"));
+		const attribute = document.querySelector<HTMLInputElement>(
+			"[data-properties] [data-first-field] input",
+		);
+		expect(attribute?.placeholder).toBe("Choose the entity first");
+		expect(attribute?.disabled).toBe(true);
+	});
+});
+
 describe("UI: the Add menus of link-entities inside filters", { timeout: 30_000 }, () => {
 	it("an any link-entity offers no attributes or orders; a link-entity nested in it does", async () => {
 		await startUi("account");
 		const root = builder!.fetchQuery!.entity.id;
 		await chooseFromContextMenu(root, "Filter");
-		const filter = selectedId();
+		const filter = rootFilterId();
 		const filterMenu = await contextMenu(filter);
 		expect([...filterMenu.keys()]).toEqual([
 			"Condition",
 			"Sub-filter",
 			"Link-entity (any/not any/all)",
+			"Duplicate",
+			"Copy FetchXML for this node",
 			"Delete",
 		]);
 		await click(filterMenu.get("Link-entity (any/not any/all)"));
@@ -349,23 +419,26 @@ describe("UI: the Add menus of link-entities inside filters", { timeout: 30_000 
 		expect(nestedMenu.get("Blank attribute")?.getAttribute("aria-disabled")).not.toBe("true");
 	});
 
-	it("an entity that has a filter offers no second one, and says why (#279)", async () => {
+	it("an entity that has a filter offers a condition in it instead of a second one (#282)", async () => {
 		await startUi("account");
 		const root = builder!.fetchQuery!.entity.id;
 		await chooseFromContextMenu(root, "Filter");
 		const menu = await contextMenu(root);
-		expectDisabledWithReason(
-			menu.get("Filter"),
-			"This entity already has a filter. Add conditions to it, or add a sub-filter",
-		);
-		expect(menu.get("Order by")?.getAttribute("aria-disabled")).not.toBe("true");
+		expect(menu.has("Filter")).toBe(false);
+		const condition = menu.get("Condition (in the existing filter)");
+		expect(condition?.getAttribute("aria-disabled")).not.toBe("true");
+		await click(condition);
+		// Into the filter that's there, beside the one that came with it (#305)
+		expect(builder!.fetchQuery!.entity.filters).toHaveLength(1);
+		expect(builder!.fetchQuery!.entity.filters[0].conditions).toHaveLength(2);
+		expect(selectedId()).toBe(builder!.fetchQuery!.entity.filters[0].conditions[1].id);
 	});
 
 	it("the link type dropdown of a filter link-entity offers only any / not any / all / not all", async () => {
 		await startUi("account");
 		const root = builder!.fetchQuery!.entity.id;
 		await chooseFromContextMenu(root, "Filter");
-		await chooseFromContextMenu(selectedId(), "Link-entity (any/not any/all)");
+		await chooseFromContextMenu(rootFilterId(), "Link-entity (any/not any/all)");
 		const panel = document.querySelector("[data-properties]")!;
 		const dropdowns = [...panel.querySelectorAll<HTMLElement>('[role="combobox"]')];
 		const linkType = dropdowns.find((d) => d.textContent?.trim() === "Any");

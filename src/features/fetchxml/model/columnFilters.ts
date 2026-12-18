@@ -17,8 +17,9 @@
  * https://learn.microsoft.com/power-apps/developer/data-platform/fetchxml/filter-rows#filters-on-link-entity
  */
 
-import type { ConditionNode, FetchNode, FilterNode, NodeId } from "./nodes";
-import { resolveColumn } from "./queryColumns";
+import type { ConditionNode, FetchNode, FilterNode, LinkEntityNode, NodeId } from "./nodes";
+import { collectQueryColumnsLinks, resolveColumn } from "./queryColumns";
+import { resolveEntityname } from "./treeUtils";
 
 /** What a column filter's condition targets */
 export interface ColumnFilterTarget {
@@ -29,7 +30,21 @@ export interface ColumnFilterTarget {
 	entityName: string;
 }
 
-/** The condition a column filter targets, or why the column can't be filtered */
+/** A link-entity without an alias, whose name doesn't name it alone (a self-join, #440; two joins to one entity, #456) */
+export const NEEDS_ALIAS_FILTER_REASON = "Give this link-entity an alias to filter by its columns";
+/** A link-entity aliased with the root entity's name: entityname would mean the root entity (#440) */
+export const ROOT_NAME_ALIAS_FILTER_REASON =
+	"This link-entity's alias is the root entity's name. Change the alias to filter by its columns";
+
+/**
+ * The condition a column filter targets, or why the column can't be filtered.
+ *
+ * On a condition, entityname with the root entity's name always means the root entity: Dataverse
+ * rejects it in a self-join (0x80041108) and filters the root entity otherwise (verified live
+ * 2026-12-14, #401). A name two joined link-entities share is rejected too (0x80041108, #345), and one
+ * that's another link-entity's alias means that one. Owner decisions (2026-12-15): such columns are
+ * disabled with a reason, like sorting a self-join (#440, #456).
+ */
 export function columnFilterTarget(
 	fetch: FetchNode,
 	columnKey: string,
@@ -42,10 +57,16 @@ export function columnFilterTarget(
 	const column = resolveColumn(fetch, columnKey);
 	if (!column) return { reason: "This column isn't an attribute in the query." };
 	if (column.isRoot) return { attribute: column.attribute.name, entityName: fetch.entity.name };
-	const link = column.container;
+	const link = column.container as LinkEntityNode;
+	if (link.alias === fetch.entity.name) return { reason: ROOT_NAME_ALIAS_FILTER_REASON };
+	if (
+		!link.alias &&
+		resolveEntityname(fetch, collectQueryColumnsLinks(fetch), link.name, true) !== link
+	)
+		return { reason: NEEDS_ALIAS_FILTER_REASON };
 	return {
 		attribute: column.attribute.name,
-		entityname: "alias" in link && link.alias ? link.alias : link.name,
+		entityname: link.alias || link.name,
 		entityName: link.name,
 	};
 }
@@ -175,6 +196,39 @@ export function addColumnFilter(
 	return { ...result([wrapper, ...others]), wrapperId: wrapper.id };
 }
 
+/**
+ * Adds a condition from the tree to the column filters' own filter (#469): beside them, since every
+ * condition in it is a column filter, and goes when those are cleared. Into the "and" filter around it,
+ * or a new one; the query means the same.
+ */
+export function addConditionBesideColumnFilters(
+	fetch: FetchNode,
+	groupId: NodeId,
+	condition: ConditionNode,
+	generateId: () => NodeId,
+): FetchNode {
+	const { filters } = fetch.entity;
+	const path = findPath(filters, groupId);
+	if (!path) return fetch;
+	const around = filterAt(filters, path.slice(0, -1));
+	return withRootFilters(
+		fetch,
+		around?.conjunction === "and"
+			? replaceAt(filters, path.slice(0, -1), (f) => ({
+					...f,
+					conditions: [...f.conditions, condition],
+				}))
+			: replaceAt(filters, path, (group) => ({
+					id: generateId(),
+					type: "filter",
+					conjunction: "and",
+					conditions: [condition],
+					subfilters: [group],
+					links: [],
+				})),
+	);
+}
+
 /** Removes a column filter's condition; the group goes when it's empty */
 export function removeColumnFilter(
 	fetch: FetchNode,
@@ -198,7 +252,10 @@ export function removeColumnFilter(
 	return { fetch: clearColumnFilters(fetch, groupId, wrapperId), groupId: null };
 }
 
-/** Removes the column-filter group, and the "and" wrapper addColumnFilter put around an "or" root filter */
+/**
+ * Removes the column-filter group, and the "and" wrapper addColumnFilter put around an "or" root filter.
+ * Sub-filters and link-entities in the group were added in the tree: they stay (#469).
+ */
 export function clearColumnFilters(
 	fetch: FetchNode,
 	groupId: NodeId | null,
@@ -206,7 +263,11 @@ export function clearColumnFilters(
 ): FetchNode {
 	const path = groupId ? findPath(fetch.entity.filters, groupId) : undefined;
 	if (!path) return fetch;
-	const filters = replaceAt(fetch.entity.filters, path, () => undefined);
+	const filters = replaceAt(fetch.entity.filters, path, (group) =>
+		group.subfilters.length > 0 || group.links.length > 0
+			? { ...group, conditions: [] }
+			: undefined,
+	);
 	// Undo the wrapping of an "or" root filter: only the wrapper addColumnFilter made, and only while
 	// it still holds just that filter (the user may have added to it since)
 	const [root, ...others] = filters;
@@ -254,7 +315,7 @@ export function relocateColumnFilterWrapper(
 
 /**
  * The group's ID after the query was loaded again (editor sync gives every node a new ID): the
- * filter at the same place, when it has the same conditions.
+ * filter at the same place, when it's still an "and" with the same conditions.
  */
 export function relocateColumnFilterGroup(
 	before: FetchNode | null,
@@ -266,5 +327,7 @@ export function relocateColumnFilterGroup(
 	if (!path) return null;
 	const previous = filterAt(before.entity.filters, path);
 	const candidate = filterAt(after.entity.filters, path);
-	return candidate && conditionsKey(candidate) === conditionsKey(previous) ? candidate.id : null;
+	return candidate?.conjunction === "and" && conditionsKey(candidate) === conditionsKey(previous)
+		? candidate.id
+		: null;
 }

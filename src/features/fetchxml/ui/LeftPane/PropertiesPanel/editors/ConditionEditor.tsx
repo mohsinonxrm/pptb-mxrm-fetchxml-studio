@@ -4,7 +4,7 @@
  * https://learn.microsoft.com/power-apps/developer/data-platform/fetchxml/reference/condition
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Input, Dropdown, Option, Radio, RadioGroup } from "@fluentui/react-components";
 import type { ConditionNode, FetchNode } from "../../../../model/nodes";
 import type { RuleFinding } from "../../../../model/fetchxmlRules";
@@ -20,6 +20,8 @@ import { MultiValuePicker } from "../../../../../../shared/components/MultiValue
 import {
 	adaptValueForOperator,
 	getOperatorsForAttribute,
+	keepsOperator,
+	operatorNeedsTime,
 	operatorRequiresValue,
 	operatorValueShape,
 } from "../../../../model/operators";
@@ -189,6 +191,61 @@ export function ConditionEditor({
 		};
 	}, [node.attribute, effectiveEntityName]);
 
+	const comparesToAttribute = node.valueof !== undefined;
+
+	// Every attribute of the entity, to judge the operator when another one is chosen (#282). The
+	// picker loads the same list.
+	const [entityAttributes, setEntityAttributes] = useState<AttributeMetadata[]>([]);
+	useEffect(() => {
+		let cancelled = false;
+		setEntityAttributes([]);
+		if (columnFilter || !effectiveEntityName) return;
+		loadAllEntityAttributes(effectiveEntityName).then(
+			(attributes) => {
+				if (!cancelled) setEntityAttributes(attributes);
+			},
+			() => {
+				// The type stays unknown: the operator is kept, and the picker says it couldn't load
+			},
+		);
+		return () => {
+			cancelled = true;
+		};
+	}, [columnFilter, effectiveEntityName]);
+
+	/**
+	 * Another attribute (or none): the value goes, the operator stays while the new attribute's
+	 * Operator list has it (#282, owner decision), so a new condition is attribute, then value
+	 */
+	const latestPick = useRef(0);
+	const pickAttribute = async (logicalName: string) => {
+		const pick = ++latestPick.current;
+		let attribute = entityAttributes.find((a) => a.LogicalName === logicalName);
+		// "Last x hours" and the like aren't for date-only attributes, which only the detailed
+		// metadata tells
+		if (attribute?.AttributeType === "DateTime" && operatorNeedsTime(node.operator)) {
+			try {
+				attribute = await loadAttributeDetailedMetadata(
+					effectiveEntityName,
+					logicalName,
+					"DateTime",
+				);
+			} catch {
+				// Not known: the operator stays
+			}
+			// Another attribute was chosen meanwhile
+			if (pick !== latestPick.current) return;
+		}
+		onUpdate({
+			attribute: logicalName || undefined,
+			...(!keepsOperator(node.operator, attribute, isHierarchical) && {
+				operator: undefined,
+			}),
+			value: undefined,
+			valueof: comparesToAttribute ? "" : undefined,
+		});
+	};
+
 	const requiresValue = operatorRequiresValue(node.operator);
 	const operatorDef = availableOperators.find((op) => op.value === node.operator);
 	// The operator decides the value's shape first, then the attribute's type (#87)
@@ -199,7 +256,6 @@ export function ConditionEditor({
 		shape === "single" ||
 		(shape === "two" && !selectedAttribute) ||
 		(shape === "multiple" && !selectedAttribute);
-	const comparesToAttribute = node.valueof !== undefined;
 	const operatorComparesAttributes = VALUEOF_OPERATORS.has(node.operator);
 	// Only type pairs verified to work are offered (getValueOfCompatibleTypes)
 	const canCompareToAttribute = operatorComparesAttributes && compatibleTypes.length > 0;
@@ -389,6 +445,7 @@ export function ConditionEditor({
 					<InfoField
 						label="Attribute"
 						required
+						firstField
 						validation={
 							!node.attribute
 								? { state: "error", message: "Choose an attribute to filter on." }
@@ -404,15 +461,7 @@ export function ConditionEditor({
 						<AttributePicker
 							entityLogicalName={effectiveEntityName}
 							value={node.attribute}
-							onChange={(logicalName) =>
-								// A different attribute can have a different type: reset operator and value, keep the mode
-								onUpdate({
-									attribute: logicalName || undefined,
-									operator: undefined,
-									value: undefined,
-									valueof: comparesToAttribute ? "" : undefined,
-								})
-							}
+							onChange={(logicalName) => void pickAttribute(logicalName)}
 							placeholder="Select an attribute"
 						/>
 					</InfoField>
@@ -687,6 +736,8 @@ export function ConditionEditor({
 					) : (
 						<InfoField
 							label="Value"
+							valueField
+							busy={valueofTypeStatus === "loading"}
 							validation={worst(guidValidation, valueAdvice)}
 							info={
 								<Info

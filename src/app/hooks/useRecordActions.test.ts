@@ -552,6 +552,15 @@ describe("useRecordActions: why record actions are off", () => {
 		await show({ fetchQuery: edited, queryResult: { query: query("account"), rows: [] } });
 		expect(latest.deleteAllDisabledReason).toMatch(/^The query has changed/);
 	});
+
+	it("turns Delete all off when the query found nothing (#464)", async () => {
+		const ran = query("account");
+		await show({ fetchQuery: ran, queryResult: { query: ran, rows: [] } });
+		expect(latest.deleteAllDisabledReason).toMatch(/^The query found no records/);
+		// An empty page with more to come isn't nothing
+		await show({ fetchQuery: ran, queryResult: { query: ran, rows: [], moreRecords: true } });
+		expect(latest.deleteAllDisabledReason).toBeUndefined();
+	});
 });
 
 describe("useRecordActions: selection, Open and Copy URL", () => {

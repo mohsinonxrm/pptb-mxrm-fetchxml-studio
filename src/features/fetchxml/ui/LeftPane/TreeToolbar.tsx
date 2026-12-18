@@ -4,9 +4,8 @@
  * into More first, then Undo, then Delete, then Add (priorities Redo 60, Undo 70, Delete 90, Add
  * 100). More always holds Expand all, Collapse all and Change entity… (#283, owner decision 1).
  *
- * - Add lists what the selected node's "+" lists (treeAddItems), until #282's shared menu replaces it.
- * - Delete runs what the row's Delete runs: the confirmation for a node with items inside, then the
- *   focus moves on. The query and the root entity can't be deleted, and say so.
+ * - Add lists the "add" part of the selected node's menu, and Delete runs its Delete, with its reason
+ *   when it can't (#282, model/treeMenu.ts): the same definition the row's own menus show.
  * - Undo and Redo are icon-only, their Tooltip names the step ("Undo: Delete filter (Ctrl+Z)").
  *
  * Commands that can't act stay focusable, with the reason (#232's disabledReason, WithReason in More).
@@ -34,9 +33,13 @@ import {
 } from "@fluentui/react-icons";
 import { OverflowToolbar, type BarCommand } from "../../../../shared/components/commandBar";
 import { formatKeys, getEntry } from "../../../../app/shortcuts/registry";
-import { deleteTargetOf, type DeleteTarget, type TreeRowNode } from "../../model/treeLabels";
+import type { FetchNode } from "../../model/nodes";
+import type { TreeRowNode } from "../../model/treeLabels";
+import { treeMenuFor, type TreeMenuActions, type TreeMenuSection } from "../../model/treeMenu";
+import type { TreeLabels } from "../../model/displaySettings";
+import { entityDisplayNameOf, sortIssueOf } from "../../state/cache";
 import { withReason } from "../../../../shared/components/WithReason";
-import { addItemsFor, renderAddMenuItems, type TreeAddHandlers } from "./treeAddItems";
+import { TreeMenu } from "./TreeMenu";
 
 const AddIcon = bundleIcon(Add20Filled, Add20Regular);
 const DeleteIcon = bundleIcon(Delete20Filled, Delete20Regular);
@@ -46,26 +49,25 @@ const RedoIcon = bundleIcon(ArrowRedo20Filled, ArrowRedo20Regular);
 /** Why Add and Delete can't act (#283) */
 const TREE_TOOLBAR_REASONS = {
 	noQuery: "Choose an entity first",
-	addNothing: "Select an entity, a link-entity or a filter to add to it",
+	addNoSelection: "Select an item in the tree to add to it",
+	addNothing: "Nothing can be added to the query or to All attributes. Select another item",
 	deleteNothing: "Select an item in the tree to delete it",
 	deleteQuery: "The query can't be deleted. Use New instead",
-	deleteRoot: "The root entity can't be deleted. Use Change entity… instead",
 	// The query tree's error boundary title (AppShell)
 	treeNotShown: "The query tree couldn't be shown",
 } as const;
 
 /** What the toolbar asks of the tree, once there's a query */
 export interface TreeToolbarTree {
+	fetchQuery: FetchNode;
+	/** What the tree's rows show first: Add's header names what it adds to the same way (#442) */
+	labels?: TreeLabels;
 	/** The selected node, which Add and Delete act on */
 	selectedNode: TreeRowNode | null;
-	/** What the Add items do: the same as the row's "+" */
-	addHandlers: TreeAddHandlers;
-	/** Deletes as the row's Delete does */
-	onDelete: (target: DeleteTarget) => void;
+	/** What the node's menu does, as from its row (#282); More's Change entity… too */
+	actions: TreeMenuActions;
 	onExpandAll: () => void;
 	onCollapseAll: () => void;
-	/** Opens the root row's Change entity… (#280) */
-	onChangeEntity: () => void;
 	/**
 	 * Is the tree on screen? False while its error boundary shows instead: Delete, Select
 	 * attributes…, Expand all, Collapse all and Change entity… need it
@@ -91,14 +93,6 @@ function commandLabel(verb: string, step: string | null, keys: string): string {
 	return step ? `${verb}: ${step} (${keys})` : verb;
 }
 
-/** Why Delete can't act on the node, if it can't */
-function deleteReason(node: TreeRowNode | null): string | undefined {
-	if (!node) return TREE_TOOLBAR_REASONS.deleteNothing;
-	if (node.type === "fetch") return TREE_TOOLBAR_REASONS.deleteQuery;
-	if (node.type === "entity") return TREE_TOOLBAR_REASONS.deleteRoot;
-	return undefined;
-}
-
 export function TreeToolbar({
 	hasQuery,
 	canUndo,
@@ -115,16 +109,33 @@ export function TreeToolbar({
 
 	const node = tree?.selectedNode ?? null;
 	const notShown = tree && !tree.treeShown ? TREE_TOOLBAR_REASONS.treeNotShown : undefined;
-	// Select attributes… opens the tree's own dialog
-	const addItems =
+	// The selected node's menu, as its row shows it (#282)
+	const menu =
 		tree && node
-			? addItemsFor(node, tree.addHandlers)?.map((item) =>
-					item.key === "select" && notShown
-						? { ...item, disabledReason: item.disabledReason ?? notShown }
-						: item,
+			? treeMenuFor(
+					tree.fetchQuery,
+					node,
+					tree.labels === "logical" ? undefined : entityDisplayNameOf,
+					sortIssueOf,
 				)
-			: undefined;
-	const deleteTarget = tree && node ? deleteTargetOf(node) : undefined;
+			: [];
+	const addSections = menu
+		.filter((section) => section.key === "add")
+		.map((section): TreeMenuSection => ({
+			...section,
+			// Select attributes… opens the tree's own dialog
+			items: section.items.map((item) =>
+				item.key === "select-attributes" && notShown
+					? { ...item, disabledReason: item.disabledReason ?? notShown }
+					: item,
+			),
+		}));
+	const deleteItem = menu.flatMap((s) => s.items).find((item) => item.key === "delete");
+	const deleteReason = !node
+		? TREE_TOOLBAR_REASONS.deleteNothing
+		: deleteItem
+			? deleteItem.disabledReason
+			: TREE_TOOLBAR_REASONS.deleteQuery;
 
 	const commands: BarCommand[] = [
 		{
@@ -136,10 +147,16 @@ export function TreeToolbar({
 			priority: 100,
 			disabledReason: !tree
 				? TREE_TOOLBAR_REASONS.noQuery
-				: addItems?.length
+				: addSections.length
 					? undefined
-					: TREE_TOOLBAR_REASONS.addNothing,
-			menu: <MenuList>{addItems && renderAddMenuItems(addItems)}</MenuList>,
+					: node
+						? TREE_TOOLBAR_REASONS.addNothing
+						: TREE_TOOLBAR_REASONS.addNoSelection,
+			menu: (
+				<MenuList>
+					{tree && <TreeMenu sections={addSections} actions={tree.actions} />}
+				</MenuList>
+			),
 		},
 		{
 			id: "delete",
@@ -150,9 +167,9 @@ export function TreeToolbar({
 			iconOnly: true,
 			danger: true,
 			priority: 90,
-			disabledReason: !tree ? TREE_TOOLBAR_REASONS.noQuery : (deleteReason(node) ?? notShown),
+			disabledReason: !tree ? TREE_TOOLBAR_REASONS.noQuery : (deleteReason ?? notShown),
 			onClick: () => {
-				if (tree && deleteTarget) tree.onDelete(deleteTarget);
+				if (tree) deleteItem?.run(tree.actions);
 			},
 		},
 		{
@@ -206,7 +223,7 @@ export function TreeToolbar({
 			{treeItem("collapse", <ChevronDoubleUp20Regular />, "Collapse all", tree.onCollapseAll)}
 			<MenuDivider />
 			{treeItem("change", <ArrowSwap20Regular />, "Change entity…", () =>
-				setTimeout(tree.onChangeEntity, 0),
+				setTimeout(tree.actions.onChangeEntity, 0),
 			)}
 		</>
 	);

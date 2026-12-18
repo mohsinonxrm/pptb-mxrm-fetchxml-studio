@@ -3,6 +3,7 @@ import { parseFetchXml } from "./fetchxmlParser";
 import { generateFetchXml } from "./fetchxml";
 import {
 	addColumnFilter,
+	addConditionBesideColumnFilters,
 	clearColumnFilters,
 	columnFilterConditions,
 	columnFilterTarget,
@@ -50,6 +51,93 @@ describe("columnFilterTarget", () => {
 			attribute: "fullname",
 			entityname: "systemuser",
 			entityName: "systemuser",
+		});
+	});
+
+	describe("a link-entity that entityname can't name (#440, #456)", () => {
+		const joined = (link: string) =>
+			parse(
+				`<fetch><entity name="account"><attribute name="name" />${link}</entity></fetch>`,
+			);
+		const parent = (alias = "") =>
+			`<link-entity name="account" from="accountid" to="parentaccountid" link-type="outer"${alias}><attribute name="name" /></link-entity>`;
+
+		it("an unaliased self-join asks for an alias", () => {
+			expect(columnFilterTarget(joined(parent()), "account1.name")).toEqual({
+				reason: "Give this link-entity an alias to filter by its columns",
+			});
+		});
+
+		it("so does one nested under another link-entity", () => {
+			const nested = joined(
+				`<link-entity name="contact" from="contactid" to="primarycontactid" alias="pc"><link-entity name="account" from="accountid" to="parentcustomerid"><attribute name="name" /></link-entity></link-entity>`,
+			);
+			expect(columnFilterTarget(nested, "account2.name")).toEqual({
+				reason: "Give this link-entity an alias to filter by its columns",
+			});
+		});
+
+		it("an alias that is the root entity's name has to change, on any link-entity", () => {
+			const reason =
+				"This link-entity's alias is the root entity's name. Change the alias to filter by its columns";
+			expect(columnFilterTarget(joined(parent(` alias="account"`)), "account.name")).toEqual({
+				reason,
+			});
+			const contact = joined(
+				`<link-entity name="contact" from="contactid" to="primarycontactid" alias="account"><attribute name="fullname" /></link-entity>`,
+			);
+			expect(columnFilterTarget(contact, "account.fullname")).toEqual({ reason });
+		});
+
+		const contact = (alias = "", attribute = "fullname") =>
+			`<link-entity name="contact" from="contactid" to="primarycontactid" link-type="outer"${alias}><attribute name="${attribute}" /></link-entity>`;
+
+		it("a name two link-entities share asks for an alias; the aliased one still filters (#456)", () => {
+			const fetch = joined(contact() + contact(` alias="pc"`));
+			expect(columnFilterTarget(fetch, "contact1.fullname")).toEqual({
+				reason: "Give this link-entity an alias to filter by its columns",
+			});
+			expect(columnFilterTarget(fetch, "pc.fullname")).toEqual({
+				attribute: "fullname",
+				entityname: "pc",
+				entityName: "contact",
+			});
+		});
+
+		it("so does a name that is another link-entity's alias (#456)", () => {
+			const fetch = joined(
+				contact() +
+					`<link-entity name="systemuser" from="systemuserid" to="owninguser" alias="contact"><attribute name="fullname" /></link-entity>`,
+			);
+			expect(columnFilterTarget(fetch, "contact1.fullname")).toHaveProperty("reason");
+			expect(columnFilterTarget(fetch, "contact.fullname")).toHaveProperty(
+				"entityname",
+				"contact",
+			);
+		});
+
+		it("a same-named link-entity inside a filter doesn't count: the name is still unique", () => {
+			const fetch = joined(
+				`<filter><link-entity name="contact" from="parentcustomerid" to="accountid" link-type="any" /></filter>` +
+					contact(),
+			);
+			expect(columnFilterTarget(fetch, "contact1.fullname")).toHaveProperty(
+				"entityname",
+				"contact",
+			);
+		});
+
+		it("an aliased self-join filters by its alias, and the root entity's columns still filter", () => {
+			const fetch = joined(parent(` alias="p"`));
+			expect(columnFilterTarget(fetch, "p.name")).toEqual({
+				attribute: "name",
+				entityname: "p",
+				entityName: "account",
+			});
+			expect(columnFilterTarget(joined(parent()), "name")).toEqual({
+				attribute: "name",
+				entityName: "account",
+			});
 		});
 	});
 
@@ -216,6 +304,67 @@ describe("removeColumnFilter / clearColumnFilters", () => {
 		const a = addColumnFilter(base, null, CITY, id);
 		const b = addColumnFilter(a.fetch, a.groupId, NAME, id);
 		expect(xml(clearColumnFilters(b.fetch, b.groupId))).toBe(xml(base));
+	});
+});
+
+describe("what the tree adds to the column filters' filter (#469)", () => {
+	const MINE = '<condition attribute="name" operator="not-null" />';
+	const mine = () => ({
+		id: id(),
+		type: "condition" as const,
+		attribute: "name",
+		operator: "not-null" as const,
+	});
+	const withFilter = (filter: string) =>
+		parse(`<fetch><entity name="account">${filter}</entity></fetch>`);
+	const filters = (fetch: Parameters<typeof generateFetchXml>[0]) =>
+		xml(fetch).replace(/^.*?<entity name="account">|<\/entity>.*$/g, "");
+	const GROUP =
+		'<filter type="and"><condition attribute="address1_city" operator="eq" value="Redmond" /></filter>';
+
+	it("goes beside them, and stays when they're cleared", () => {
+		const own =
+			'<filter type="and"><condition attribute="statecode" operator="eq" value="0" /></filter>';
+		const or = own.replace('type="and"', 'type="or"');
+		for (const [before, after, cleared] of [
+			[
+				"",
+				`<filter type="and">${MINE}${GROUP}</filter>`,
+				`<filter type="and">${MINE}</filter>`,
+			],
+			[
+				own,
+				own.replace("</filter>", `${MINE}${GROUP}</filter>`),
+				own.replace("</filter>", `${MINE}</filter>`),
+			],
+			[
+				or,
+				`<filter type="and">${MINE}${or}${GROUP}</filter>`,
+				`<filter type="and">${MINE}${or}</filter>`,
+			],
+		]) {
+			const { fetch, groupId, wrapperId } = addColumnFilter(
+				withFilter(before),
+				null,
+				CITY,
+				id,
+			);
+			const added = addConditionBesideColumnFilters(fetch, groupId, mine(), id);
+			expect(filters(added)).toBe(after);
+			expect(columnFilterConditions(added, groupId)).toHaveLength(1);
+			expect(filters(clearColumnFilters(added, groupId, wrapperId))).toBe(cleared);
+		}
+	});
+
+	it("sub-filters and link-entities in it stay too, without the column filters", () => {
+		const { fetch, groupId } = addColumnFilter(withFilter(""), null, CITY, id);
+		const inner = parse(
+			`<fetch><entity name="account"><filter type="or">${MINE}</filter></entity></fetch>`,
+		).entity.filters[0];
+		fetch.entity.filters[0].subfilters.push(inner);
+		expect(filters(clearColumnFilters(fetch, groupId))).toBe(
+			`<filter type="and"><filter type="or">${MINE}</filter></filter>`,
+		);
 	});
 });
 

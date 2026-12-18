@@ -677,8 +677,7 @@ function parseEntity(entityElement: Element, issues: ParseIssue[]): EntityNode {
 				break;
 			case "order":
 				{
-					const order = parseOrder(child, issues);
-					if (order) entity.orders.push(order);
+					entity.orders.push(parseOrder(child, issues));
 				}
 				break;
 			case "filter":
@@ -713,15 +712,7 @@ function parseAllAttributes(_element: Element, _issues: ParseIssue[]): AllAttrib
 function parseAttribute(attrElement: Element, issues: ParseIssue[]): AttributeNode {
 	const name = attrElement.getAttribute("name") || "";
 
-	if (!name) {
-		issues.push({
-			message: "Attribute element missing 'name' (Dataverse rejects it).",
-			element: "attribute",
-			severity: "error",
-			kind: "invalid",
-		});
-	}
-
+	// Without a name: validateQueryRules says so, for the tree too (#462)
 	const extraAttributes = collectElementAttributes(attrElement, "attribute", issues);
 
 	const attr: AttributeNode = {
@@ -835,20 +826,11 @@ function parseAttribute(attrElement: Element, issues: ParseIssue[]): AttributeNo
 /**
  * Parse order element
  */
-function parseOrder(orderElement: Element, issues: ParseIssue[]): OrderNode | null {
+function parseOrder(orderElement: Element, issues: ParseIssue[]): OrderNode {
 	const attribute = orderElement.getAttribute("attribute") || undefined;
 	const alias = orderElement.getAttribute("alias") || undefined;
 
-	if (!attribute && !alias) {
-		issues.push({
-			message:
-				"Order element has neither 'attribute' nor 'alias' (Dataverse rejects it); Parse to tree drops it.",
-			element: "order",
-			severity: "error",
-			kind: "dropped",
-		});
-		return null;
-	}
+	// With neither: validateQueryRules says so, and the sort is kept to fill in (#455)
 
 	const extraAttributes = collectElementAttributes(orderElement, "order", issues);
 	const order: OrderNode = {
@@ -961,14 +943,7 @@ function parseCondition(condElement: Element, issues: ParseIssue[]): ConditionNo
 	const operatorAttr = condElement.getAttribute("operator");
 	const operator = operatorAttr || "eq";
 
-	if (!attribute) {
-		issues.push({
-			message: "Condition element missing 'attribute' (Dataverse rejects it).",
-			element: "condition",
-			severity: "error",
-			kind: "invalid",
-		});
-	}
+	// Without an attribute: validateQueryRules says so, for the tree too (#462)
 	if (!operatorAttr) {
 		issues.push({
 			message:
@@ -1073,15 +1048,7 @@ function parseLinkEntity(linkElement: Element, issues: ParseIssue[]): LinkEntity
 	const from = linkElement.getAttribute("from") || "";
 	const to = linkElement.getAttribute("to") || "";
 
-	if (!name) {
-		issues.push({
-			message: "Link-entity element missing 'name' (Dataverse rejects it).",
-			element: "link-entity",
-			severity: "error",
-			kind: "invalid",
-		});
-	}
-
+	// Without a name, from or to: validateQueryRules says so, for the tree too (#462, #455)
 	// Live-validated: from="" and to="" together return HTTP 200 with zero rows — silently wrong.
 	const hasFrom = linkElement.hasAttribute("from");
 	const hasTo = linkElement.hasAttribute("to");
@@ -1090,14 +1057,6 @@ function parseLinkEntity(linkElement: Element, issues: ParseIssue[]): LinkEntity
 			message: `Link-entity '${name}' has empty 'from' and 'to' attributes; Dataverse returns no rows for this. Set both, or remove them for a system many-to-many relationship.`,
 			element: "link-entity",
 			severity: "fatal",
-			kind: "invalid",
-		});
-	} else if (!from || !to) {
-		const missing = [!from && "'from'", !to && "'to'"].filter(Boolean).join(" and ");
-		issues.push({
-			message: `Link-entity '${name}' is missing ${missing}. Dataverse can only infer the join for a system many-to-many relationship.`,
-			element: "link-entity",
-			severity: "warning",
 			kind: "invalid",
 		});
 	}
@@ -1190,8 +1149,7 @@ function parseLinkEntity(linkElement: Element, issues: ParseIssue[]): LinkEntity
 				break;
 			case "order":
 				{
-					const order = parseOrder(child, issues);
-					if (order) link.orders.push(order);
+					link.orders.push(parseOrder(child, issues));
 				}
 				break;
 			case "filter":

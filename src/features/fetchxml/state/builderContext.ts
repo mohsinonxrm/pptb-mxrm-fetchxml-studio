@@ -3,8 +3,10 @@
  * provider module only exports components (React Fast Refresh).
  */
 
+import type { OrderByPlan } from "../model/treeCommands";
 import { createContext, useContext } from "react";
 import type { NodeId } from "../model/nodes";
+import type { Place } from "../model/treeMove";
 import type { LayoutXmlConfig } from "../model/layoutxml";
 import type { ParseResult } from "../model/fetchxmlParser";
 import type { BuilderState, ViewLoadInfo, ViewSourceInfo } from "./builderStore";
@@ -57,10 +59,21 @@ export interface BuilderContextValue extends BuilderState {
 	/** Update attributes for an entity or link-entity (bulk add/remove) */
 	updateAttributes: (parentId: NodeId, attributeNames: string[]) => void;
 	addAllAttributes: (parentId: NodeId) => void;
-	/** Add an order to an entity or link-entity: on `attribute` when given, else a placeholder to edit */
+	/** Add an order to an entity or link-entity: on `attribute` when given, else one to choose it for */
 	addOrder: (parentId: NodeId, attribute?: string) => void;
+	/** Add the order that sorts by an attribute in the query (planned by orderByAttribute, #282) */
+	addOrderBy: (plan: OrderByPlan) => void;
+	/** Add a copy of a node right after it, which is selected (#282) */
+	duplicateNode: (nodeId: NodeId) => void;
+	/** Move a node to a place (#213, model/treeMove.ts), which selects it; not one it can't go to */
+	moveNode: (nodeId: NodeId, place: Place, options?: { stepped?: boolean }) => void;
+	/** Add a condition on an attribute to its entity's filter, which is selected (#282) */
+	filterOnAttribute: (attributeId: NodeId) => void;
+	/** Add a filter with one blank condition inside, which is selected (#305) */
 	addFilter: (parentId: NodeId) => void;
+	/** Add a sub-filter with one blank condition inside, which is selected (#305) */
 	addSubfilter: (filterId: NodeId) => void;
+	/** Add a condition with no attribute yet */
 	addCondition: (filterId: NodeId) => void;
 	addLinkEntity: (parentId: NodeId) => void;
 	/** Add a link-entity with specific configuration, returns the new link-entity's ID */

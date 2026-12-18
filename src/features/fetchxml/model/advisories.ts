@@ -13,6 +13,7 @@ import {
 	type AdvisorRuleId,
 	type RuleFinding,
 } from "./fetchxmlRules";
+import { NO_ATTRIBUTE, NO_ENTITY, conditionLogicalText } from "./treeLabels";
 import { adviseQueryMetadata, type AdvisorContext, type AdvisorMetadata } from "./queryAdvisor";
 import { resolveEntityname } from "./treeUtils";
 import type {
@@ -183,11 +184,14 @@ const referenceDoc = (element: string) => ({
 type Container = EntityNode | LinkEntityNode;
 
 const containerLabel = (c: Container) =>
-	c.type === "link-entity" && c.alias ? `${c.name} (${c.alias})` : c.name;
+	c.type === "link-entity" && c.alias
+		? `${c.name || NO_ENTITY} (${c.alias})`
+		: c.name || NO_ENTITY;
 const qualified = (entityname: string | undefined, attribute: string | undefined) =>
-	`${entityname ? `${entityname}.` : ""}${attribute ?? ""}`;
-const conditionLabel = (c: ConditionNode) =>
-	`${qualified(c.entityname, c.attribute)} ${c.operator}`;
+	attribute ? `${entityname ? `${entityname}.` : ""}${attribute}` : NO_ATTRIBUTE;
+/** As the tree's caption says it, without the value: "name eq", "(no attribute) eq" (#282) */
+const conditionLabel = ({ attribute, operator, entityname }: ConditionNode) =>
+	conditionLogicalText({ attribute, operator, entityname });
 const orderLabel = (o: OrderNode) => `order ${qualified(o.entityname, o.attribute ?? o.alias)}`;
 
 /** A location per node: its entity / link-entity path, then the node (consecutive filters shown once). */
@@ -198,7 +202,7 @@ export function nodeLocations(fetch: FetchNode): Map<NodeId, string> {
 		const path = [...parent, containerLabel(c)];
 		map.set(c.id, join(path));
 		if (c.allAttributes) map.set(c.allAttributes.id, join([...path, "all attributes"]));
-		c.attributes.forEach((a) => map.set(a.id, join([...path, a.name])));
+		c.attributes.forEach((a) => map.set(a.id, join([...path, a.name || NO_ATTRIBUTE])));
 		c.orders.forEach((o) => map.set(o.id, join([...path, orderLabel(o)])));
 		const visitFilter = (f: FilterNode, filterPath: string[]) => {
 			map.set(f.id, join(filterPath));

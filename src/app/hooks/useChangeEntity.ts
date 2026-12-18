@@ -6,10 +6,9 @@
  * - an empty root (or the first pick) changes at once;
  * - the view name goes back to "New query" (SET_ENTITY clears the view identity, #278).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { FetchNode } from "../../features/fetchxml/model/nodes";
-import type { BuilderHistoryApi } from "../../features/fetchxml/state/builderContext";
-import { useNotify } from "../../shared/feedback/useNotify";
+import type { ChangeWithUndo } from "./useUndoToast";
 
 /** Whether the root entity has anything a change would throw away */
 export function rootHasContent(fetch: FetchNode | null): boolean {
@@ -45,10 +44,9 @@ export interface ChangeEntity {
 export function useChangeEntity(options: {
 	fetchQuery: FetchNode | null;
 	setEntity: (logicalName: string) => void;
-	history: Pick<BuilderHistoryApi, "lastEntryId" | "undoIfLast">;
+	changeWithUndo: ChangeWithUndo;
 }): ChangeEntity {
-	const { fetchQuery, setEntity, history } = options;
-	const { notify } = useNotify();
+	const { fetchQuery, setEntity, changeWithUndo } = options;
 	const [pendingTarget, setPendingTarget] = useState<string | null>(null);
 	const rootFocus = useRef(false);
 	const focusOrigin = useRef<HTMLElement | null>(null);
@@ -60,20 +58,6 @@ export function useChangeEntity(options: {
 		focusOrigin.current = null;
 		return origin?.isConnected ? origin : null;
 	}, []);
-
-	// The toast's Undo needs the change's own undo step, which exists after the next render
-	const toastFor = useRef<{ name: string; before: number | null } | null>(null);
-	const { lastEntryId, undoIfLast } = history;
-	useEffect(() => {
-		const pending = toastFor.current;
-		if (!pending || lastEntryId === null || lastEntryId === pending.before) return;
-		toastFor.current = null;
-		const id = lastEntryId;
-		notify.success({
-			title: `Changed the entity to ${pending.name}`,
-			action: { label: "Undo", onClick: () => undoIfLast(id) },
-		});
-	}, [lastEntryId, notify, undoIfLast]);
 
 	const request = useCallback(
 		(logicalName: string) => {
@@ -95,12 +79,11 @@ export function useChangeEntity(options: {
 	const confirm = useCallback(
 		(displayName: string) => {
 			if (!pendingTarget) return;
-			toastFor.current = { name: displayName, before: lastEntryId };
 			rootFocus.current = true;
-			setEntity(pendingTarget);
+			changeWithUndo(`Changed the entity to ${displayName}`, () => setEntity(pendingTarget));
 			setPendingTarget(null);
 		},
-		[pendingTarget, setEntity, lastEntryId],
+		[pendingTarget, setEntity, changeWithUndo],
 	);
 	const cancel = useCallback(() => {
 		setPendingTarget(null);

@@ -16,8 +16,13 @@ import type {
 	OrderNode,
 } from "./nodes";
 import type { AttributeMetadata } from "../api/pptbClient";
+import type { TreeLabels } from "./displaySettings";
 import { NON_RETURNING_LINK_TYPES } from "./fetchxmlRules";
 import { ALL_OPERATORS } from "./operators";
+
+/** A link-entity whose entity hasn't been chosen yet (#455), as "(no attribute)" in a condition */
+export const NO_ENTITY = "(no entity)";
+export const NO_ATTRIBUTE = "(no attribute)";
 
 /**
  * The lookup a link-entity joins on (#25): the parent's `to` attribute for many-to-one, the related
@@ -46,9 +51,8 @@ export function linkEntityLabel(
 ): string {
 	if (link.alias) return `${link.alias} (${link.linkType})`;
 	const lookup = linkEntityLookup(link, parentPrimaryId);
-	return lookup
-		? `${link.name} via ${lookup} (${link.linkType})`
-		: `${link.name} (${link.linkType})`;
+	const name = link.name || NO_ENTITY;
+	return lookup ? `${name} via ${lookup} (${link.linkType})` : `${name} (${link.linkType})`;
 }
 
 /**
@@ -57,8 +61,10 @@ export function linkEntityLabel(
  * intersect link-entity (it returns none on purpose).
  */
 export function showsNoAttributesHint(
-	link: Pick<LinkEntityNode, "linkType" | "attributes" | "allAttributes" | "intersect">,
+	link: Pick<LinkEntityNode, "name" | "linkType" | "attributes" | "allAttributes" | "intersect">,
 ): boolean {
+	// Its entity comes first (#455)
+	if (!link.name) return false;
 	if (NON_RETURNING_LINK_TYPES.has(link.linkType) || link.intersect) return false;
 	return link.attributes.length === 0 && !link.allAttributes?.enabled;
 }
@@ -81,11 +87,18 @@ export function countDescendants(node: EntityNode | LinkEntityNode | FilterNode)
 	);
 }
 
-/** "This also deletes the item inside it." / "…the N items inside it." (#24) */
-export function deleteConfirmationText(descendants: number): string {
-	return descendants === 1
-		? "This also deletes the item inside it."
-		: `This also deletes the ${descendants} items inside it.`;
+/**
+ * What a delete's toast says (#282): `Deleted "Status equals Active"`, or `Deleted "All of these
+ * (and)" and 6 items inside it` when items went with it
+ */
+export function deletedText(label: string, descendants: number): string {
+	const inside =
+		descendants === 0
+			? ""
+			: descendants === 1
+				? " and 1 item inside it"
+				: ` and ${descendants} items inside it`;
+	return `Deleted "${label}"${inside}`;
 }
 
 /** Any node the tree shows as a row */
@@ -99,48 +112,28 @@ export type TreeRowNode =
 	| ConditionNode
 	| LinkEntityNode;
 
-/** What a delete removes, for the confirmation (#24) */
+/** What a delete removes (#24) */
 export interface DeleteTarget {
 	id: NodeId;
-	/** "Delete link-entity contact?" */
-	title: string;
-	/** Items inside the node: 0 deletes without asking */
+	/** Items inside the node, which go with it */
 	descendants: number;
 }
 
 /**
- * What deleting a node removes (#24): the row's Delete, the context menu, the Delete key and the
- * tree toolbar's Delete (#283) all use it. Undefined for the query and the root entity, which can't
- * be deleted (New query and Change entity… replace them).
+ * What deleting a node removes (#24): the tree menu's Delete (#282), the Delete key and the tree
+ * toolbar's Delete (#283) all use it. Undefined for the query and the root entity, which can't be
+ * deleted (New query and Change entity… replace them).
  */
 export function deleteTargetOf(node: TreeRowNode): DeleteTarget | undefined {
 	switch (node.type) {
-		case "all-attributes":
-			return { id: node.id, title: "Delete all attributes?", descendants: 0 };
-		case "attribute":
-			return { id: node.id, title: `Delete attribute ${node.name}?`, descendants: 0 };
-		case "order": {
-			// Aggregate queries sort by alias (#90); the entityname prefix for link-entity orders
-			const target = node.alias ? `${node.alias} (alias)` : (node.attribute ?? "");
-			const name = node.entityname ? `${node.entityname}.${target}` : target;
-			return { id: node.id, title: `Delete order ${name}?`, descendants: 0 };
-		}
-		case "filter":
-			return {
-				id: node.id,
-				title: `Delete filter (${node.conjunction})?`,
-				descendants: countDescendants(node),
-			};
-		case "condition":
-			return { id: node.id, title: `Delete condition ${node.attribute}?`, descendants: 0 };
-		case "link-entity":
-			return {
-				id: node.id,
-				title: `Delete link-entity ${node.alias || node.name}?`,
-				descendants: countDescendants(node),
-			};
-		default:
+		case "fetch":
+		case "entity":
 			return undefined;
+		case "filter":
+		case "link-entity":
+			return { id: node.id, descendants: countDescendants(node) };
+		default:
+			return { id: node.id, descendants: 0 };
 	}
 }
 
@@ -154,8 +147,19 @@ export function deleteTargetOf(node: TreeRowNode): DeleteTarget | undefined {
 export interface ReadableLabel {
 	label: string;
 	caption?: string;
+	/** The row's whole logical text, when the caption leaves out what the label says ("filter (and)", #442) */
+	logical?: string;
 	/** The full value(s) the label cut short (a lookup's GUID, owner decision 2), for a tooltip */
 	fullValue?: string;
+}
+
+/**
+ * The same row led by its logical text, with the readable one as its caption (#442, Settings › Tree
+ * labels › Logical names). A value isn't shortened there, so there's none to show in full.
+ */
+export function inLogicalNames({ label, caption, logical }: ReadableLabel): ReadableLabel {
+	const text = logical ?? caption ?? label;
+	return text === label ? { label } : { label: text, caption: label };
 }
 
 /** The attribute metadata a label reads: the display name, the type and the choices */
@@ -191,8 +195,8 @@ export function readableAttribute(
 ): ReadableLabel {
 	const as = attr.alias ? ` (as ${attr.alias})` : "";
 	const display = attr.name ? displayNameOf(meta) : undefined;
-	if (!display || display === attr.name) return { label: `${attr.name}${as}` };
-	return { label: `${display}${as}`, caption: attr.name };
+	if (!display || display === attr.name) return { label: `${attr.name || NO_ATTRIBUTE}${as}` };
+	return { label: `${display}${as}`, caption: attr.name, logical: `${attr.name}${as}` };
 }
 
 /**
@@ -206,12 +210,13 @@ export function readableOrder(
 ): ReadableLabel {
 	const direction = order.descending ? "descending" : "ascending";
 	const prefix = entityPrefix(order.entityname);
-	if (order.alias) return { label: `Sort: ${prefix}${order.alias} ${direction}` };
-	if (!order.attribute) return { label: `Sort: (no attribute) ${direction}` };
-	const logical = `${prefix}${order.attribute}`;
-	const display = displayNameOf(meta);
-	if (!display || display === order.attribute) return { label: `Sort: ${logical} ${direction}` };
-	return { label: `Sort: ${prefix}${display} ${direction}`, caption: logical };
+	const name = order.alias || order.attribute;
+	const written = name ? `${prefix}${name}` : NO_ATTRIBUTE;
+	const logical = `order ${written} ${direction}`;
+	const display = order.alias ? undefined : displayNameOf(meta);
+	if (!order.attribute || !display || display === order.attribute)
+		return { label: `Sort: ${written} ${direction}`, logical };
+	return { label: `Sort: ${prefix}${display} ${direction}`, caption: written, logical };
 }
 
 /** A filter: "All of these (and)" or "Any of these (or)", with "filter" as caption */
@@ -219,6 +224,7 @@ export function readableFilter(filter: Pick<FilterNode, "conjunction">): Readabl
 	return {
 		label: filter.conjunction === "or" ? "Any of these (or)" : "All of these (and)",
 		caption: "filter",
+		logical: `filter (${filter.conjunction})`,
 	};
 }
 
@@ -237,11 +243,44 @@ export function readableLink(
 	displayName: string | undefined,
 	parentPrimaryId?: string,
 ): ReadableLabel {
-	const logical = linkEntityLabel(link, parentPrimaryId);
-	if (!displayName) return { label: logical };
+	const caption = linkEntityLabel(link, parentPrimaryId);
 	const alias = link.alias ? ` (${link.alias})` : "";
 	const join = JOIN_WORDS[link.linkType] ?? link.linkType;
-	return { label: `${displayName}${alias} · ${join}`, caption: logical };
+	// With an alias the caption leaves the entity out: the label beside it has that
+	const logical = link.alias
+		? `${link.name || NO_ENTITY} (${link.alias}, ${link.linkType})`
+		: caption;
+	if (!link.name) return { label: `${NO_ENTITY}${alias} · ${join}`, logical };
+	if (!displayName) return { label: caption, logical };
+	return { label: `${displayName}${alias} · ${join}`, caption, logical };
+}
+
+/** A filter as its row reads, for menus and toasts */
+export function filterName(
+	filter: Pick<FilterNode, "conjunction">,
+	labels: TreeLabels = "display",
+): string {
+	const text = readableFilter(filter);
+	return (labels === "logical" ? inLogicalNames(text) : text).label;
+}
+
+/**
+ * What holds a node, in a few words (#282): "Add to Account", `Added condition to "All of these
+ * (and)"`. An entity by its display name; a link-entity with its alias too, unless the alias is just
+ * its logical name; a filter as its row reads. By logical names when the rows are (`labels`, #442).
+ */
+export function containerName(
+	node: EntityNode | LinkEntityNode | FilterNode,
+	entityNameOf: (logicalName: string) => string | undefined,
+	labels: TreeLabels = "display",
+): string {
+	const logical = labels === "logical";
+	if (node.type === "filter") return filterName(node, labels);
+	// A link-entity whose name was just cleared in Properties has none
+	const name = (!logical && entityNameOf(node.name)) || node.name || "link-entity";
+	return node.type === "link-entity" && node.alias && node.alias !== node.name
+		? `${name} (${node.alias})`
+		: name;
 }
 
 /** A value as written, avoiding scientific notation for numbers */
@@ -279,7 +318,7 @@ export function conditionLogicalText(
 	const requiresValue = operatorDefinition(condition.operator)?.requiresValue ?? true;
 	const attribute = condition.attribute
 		? `${entityPrefix(condition.entityname)}${condition.attribute}`
-		: "(no attribute)";
+		: NO_ATTRIBUTE;
 	const text = `${attribute} ${condition.operator || "(no operator)"}`;
 	if (requiresValue && condition.valueof) return `${text} → ${condition.valueof}`;
 	if (requiresValue && hasValue(condition.value))
@@ -372,7 +411,7 @@ function valueWords(
 		return shortGuid();
 	}
 	// A whole number column with a format (Language, Time Zone, Duration, Locale) is a code, not a
-	// quantity: 1033 stays 1033. Its Format isn't in the tree's metadata, so only a known None groups.
+	// quantity: 1033 stays 1033. The tree reads the Format separately (#239), so only a known None groups.
 	if (type === "Integer" && meta?.Format !== "None") return { text: raw };
 	if (NUMBER_TYPES.has(type)) return { text: localeNumber(raw, ctx.locale) ?? raw };
 	return { text: raw };

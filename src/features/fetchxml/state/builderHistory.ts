@@ -85,7 +85,7 @@ export function builderHistoryReducer(
 				now: message.at,
 			});
 		case "commit":
-			return h.transaction ? commitTransaction(h) : h;
+			return h.transaction ? dropEmptyStep(h, commitTransaction(h)) : h;
 		case "apply": {
 			const before = h.present;
 			const after = builderReducer(before, message.action);
@@ -108,15 +108,48 @@ export function builderHistoryReducer(
 					) {
 						return skip(h, after, { keepRedo: true, endsMerge: false });
 					}
-					return record(h, after, {
-						label: step.label,
-						target: step.target,
-						mergeKey: step.mergeKey,
-						now: message.at,
-					});
+					{
+						const recorded = record(h, after, {
+							label: step.label,
+							target: step.target,
+							mergeKey: step.mergeKey,
+							now: message.at,
+						});
+						// Alt+Down and straight back up (#213)
+						return message.action.type === "MOVE_NODE"
+							? dropEmptyStep(h, recorded)
+							: recorded;
+					}
 			}
 		}
 	}
+}
+
+/**
+ * One merged step that ends where it started isn't one, as Undo would do nothing: typing (#457), or
+ * Alt+Down and Alt+Up (#213).
+ * The columns come back with the query, as undoing would have done, so they keep their place.
+ */
+function dropEmptyStep(
+	before: BuilderHistoryState,
+	after: BuilderHistoryState,
+): BuilderHistoryState {
+	const top = after.past[after.past.length - 1];
+	if (after.transaction || !top || top !== before.past[before.past.length - 1]) return after;
+	if (!after.openMerge || after.present.fetchQuery === before.transaction?.base.fetchQuery)
+		return after;
+	const { snapshot } = top;
+	if (JSON.stringify(snapshot.fetchQuery) !== JSON.stringify(after.present.fetchQuery))
+		return after;
+	return {
+		...after,
+		past: after.past.slice(0, -1),
+		openMerge: null,
+		present: {
+			...after.present,
+			columnConfig: withPresentWidths(snapshot.columnConfig, after.present.columnConfig),
+		},
+	};
 }
 
 /** What a builder action is to the history */
@@ -154,6 +187,16 @@ export function stepFor(action: BuilderAction, before: BuilderState, after: Buil
 			return step("Add all attributes");
 		case "ADD_ORDER":
 			return step("Add order");
+		case "DUPLICATE_NODE":
+			return step(`Duplicate ${nodeNoun(findNodeById(before.fetchQuery, action.nodeId))}`);
+		case "MOVE_NODE": {
+			const move = step(`Move ${nodeNoun(findNodeById(before.fetchQuery, action.nodeId))}`);
+			return move.kind === "record" && action.stepped
+				? { ...move, mergeKey: `move:${action.nodeId}` }
+				: move;
+		}
+		case "FILTER_ON_ATTRIBUTE":
+			return step("Filter on attribute");
 		case "ADD_FILTER":
 			return step("Add filter");
 		case "ADD_SUBFILTER":
@@ -197,7 +240,7 @@ export function stepFor(action: BuilderAction, before: BuilderState, after: Buil
 	}
 }
 
-/** The tree's word for a node, as its menus and delete confirmations use it */
+/** The word for a node in step names, as the tree's menu uses it ("Delete filter") */
 function nodeNoun(node: SelectedNode): string {
 	switch (node?.type) {
 		case "fetch":

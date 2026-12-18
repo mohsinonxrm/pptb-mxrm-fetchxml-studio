@@ -119,7 +119,9 @@ export function OrderEditor({
 	const scopeLabel =
 		scope.type === "entity"
 			? `the root entity (${scope.name})`
-			: `${scope.alias ?? scope.name} (${scope.name})`;
+			: scope.name
+				? `${scope.alias ?? scope.name} (${scope.name})`
+				: "this link-entity";
 
 	const aliases = scope.attributes.filter((a) => a.alias && (a.groupby || a.aggregate));
 	const aliasInScope = !!node.alias && aliases.some((a) => a.alias === node.alias);
@@ -181,6 +183,7 @@ export function OrderEditor({
 					<InfoField
 						label="Attribute"
 						required
+						firstField
 						validation={worst(
 							!node.attribute && !node.alias
 								? { state: "error", message: "Choose an attribute to sort by." }
@@ -211,6 +214,7 @@ export function OrderEditor({
 					<InfoField
 						label="Sort by"
 						required
+						firstField
 						validation={worst(
 							!node.alias
 								? {

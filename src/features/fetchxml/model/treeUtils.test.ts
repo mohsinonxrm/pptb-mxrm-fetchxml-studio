@@ -6,7 +6,6 @@ import {
 	findOrdersUsingAlias,
 	findParentEntityForNode,
 	getQueryEntities,
-	isPlaceholderLinkEntity,
 	isUnaliasedSelfJoin,
 	resolveEntityname,
 } from "./treeUtils";
@@ -137,31 +136,6 @@ describe("findLinkEntityParent (#345)", () => {
 	it("returns null for a node that isn't a link-entity in the query", () => {
 		expect(findLinkEntityParent(fetch, "missing")).toBeNull();
 		expect(findLinkEntityParent(null, contact.id)).toBeNull();
-	});
-});
-
-describe("isPlaceholderLinkEntity (#345)", () => {
-	const linkOf = (attrs: string) =>
-		parseFetchXml(`<fetch><entity name="account"><link-entity ${attrs} /></entity></fetch>`)
-			.fetchNode!.entity.links[0];
-
-	it("is true only for the link-entity Add > Link-entity inserts", () => {
-		expect(
-			isPlaceholderLinkEntity(
-				linkOf('name="new_entity" from="id_field" to="parent_id_field" alias="new_entity"'),
-			),
-		).toBe(true);
-	});
-
-	it("is false once any part is set, including a real table called new_entity", () => {
-		expect(
-			isPlaceholderLinkEntity(linkOf('name="contact" from="id_field" to="parent_id_field"')),
-		).toBe(false);
-		expect(
-			isPlaceholderLinkEntity(
-				linkOf('name="new_entity" from="new_entityid" to="new_entityid"'),
-			),
-		).toBe(false);
 	});
 });
 

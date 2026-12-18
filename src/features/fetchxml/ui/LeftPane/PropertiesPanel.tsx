@@ -21,7 +21,6 @@ import { validateQueryRules } from "../../model/fetchxmlRules";
 import {
 	collectAllFilters,
 	findLinkEntityParent,
-	isPlaceholderLinkEntity,
 	findNodeContainer,
 	findParentEntityForNode,
 } from "../../model/treeUtils";
@@ -69,13 +68,12 @@ interface PropertiesPanelProps {
 
 /**
  * The entity a link-entity joins from, for its relationship and To pickers. Empty while that parent
- * is a link-entity still at its Add placeholder, so the pickers wait instead of asking Dataverse
- * about a `new_entity` table (#345).
+ * is a link-entity without an entity yet, so the pickers wait (#345).
  */
 function linkParentEntityName(fetchQuery: FetchNode, linkId: NodeId): string {
 	const parent = findLinkEntityParent(fetchQuery, linkId);
 	if (!parent) return fetchQuery.entity.name;
-	return parent.type === "link-entity" && isPlaceholderLinkEntity(parent) ? "" : parent.name;
+	return parent.name;
 }
 
 export function PropertiesPanel({ selectedNode, fetchQuery, onNodeUpdate }: PropertiesPanelProps) {
@@ -197,9 +195,14 @@ export function PropertiesPanel({ selectedNode, fetchQuery, onNodeUpdate }: Prop
 		}
 	};
 
-	// Keyed by node id, so per-node UI state resets when the selection changes
+	// Keyed by node id, so per-node UI state resets when the selection changes; named by it, so an add
+	// can find its new node's fields (#282, focusFirstField.ts)
 	return (
-		<div className={styles.container} key={selectedNode.id}>
+		<div
+			className={styles.container}
+			key={selectedNode.id}
+			data-properties-of={selectedNode.id}
+		>
 			{renderEditor()}
 		</div>
 	);

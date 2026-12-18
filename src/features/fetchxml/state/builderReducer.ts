@@ -23,15 +23,19 @@ import {
 	parseLayoutXml,
 } from "../model/layoutxml";
 import type { SortPlan } from "../model/queryColumns";
-import { collectLinkEntityAliases, generateUniqueAlias } from "../model/aliasUtils";
+import { collectTakenAliases, generateUniqueAlias } from "../model/aliasUtils";
 import {
 	addColumnFilter,
+	addConditionBesideColumnFilters,
+	columnFilterConditions,
 	clearColumnFilters,
 	relocateColumnFilterGroup,
 	relocateColumnFilterWrapper,
 	removeColumnFilter,
 	type NewCondition,
 } from "../model/columnFilters";
+import { duplicateNode, filterOnAttribute } from "../model/treeCommands";
+import { planMove, type Place } from "../model/treeMove";
 
 // Temporary ID generator
 let idCounter = 0;
@@ -130,7 +134,19 @@ export type BuilderAction =
 	| { type: "ADD_ATTRIBUTE_BY_NAME"; parentId: NodeId; attributeName: string }
 	| { type: "UPDATE_ATTRIBUTES"; parentId: NodeId; attributeNames: string[] }
 	| { type: "ADD_ALL_ATTRIBUTES"; parentId: NodeId }
-	| { type: "ADD_ORDER"; parentId: NodeId; attribute?: string }
+	| {
+			type: "ADD_ORDER";
+			parentId: NodeId;
+			attribute?: string;
+			alias?: string;
+			entityname?: string;
+	  }
+	/** A copy right after the original (#282), by duplicateNode */
+	| { type: "DUPLICATE_NODE"; nodeId: NodeId }
+	/** `stepped`: Alt+Up / Alt+Down, where steps close together are one undo step (#213) */
+	| { type: "MOVE_NODE"; nodeId: NodeId; place: Place; stepped?: boolean }
+	/** A condition on the attribute in its entity's filter (#282), by filterOnAttribute */
+	| { type: "FILTER_ON_ATTRIBUTE"; attributeId: NodeId }
 	| { type: "ADD_FILTER"; parentId: NodeId }
 	| { type: "ADD_SUBFILTER"; filterId: NodeId }
 	| { type: "ADD_CONDITION"; filterId: NodeId }
@@ -416,6 +432,36 @@ export function dropStaleRecordNames(
 	return next;
 }
 
+/**
+ * A new condition (#282): no attribute yet, so the tree, Properties and Advisories ask for one
+ * ("Choose an attribute") instead of the query naming an attribute that doesn't exist
+ */
+const blankCondition = (): ConditionNode => ({
+	id: generateId(),
+	type: "condition",
+	attribute: "",
+	operator: "eq",
+});
+
+/**
+ * A new filter or sub-filter with one blank condition inside (#305): a filter is added to put a
+ * condition in it, so the condition comes with it, selected, as one step
+ */
+function filterWithCondition(): { filter: FilterNode; condition: ConditionNode } {
+	const condition = blankCondition();
+	return {
+		condition,
+		filter: {
+			id: generateId(),
+			type: "filter",
+			conjunction: "and",
+			conditions: [condition],
+			subfilters: [],
+			links: [],
+		},
+	};
+}
+
 export function builderReducer(state: BuilderState, action: BuilderAction): BuilderState {
 	switch (action.type) {
 		case "NEW_QUERY":
@@ -593,7 +639,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			const newAttribute: AttributeNode = {
 				id: generateId(),
 				type: "attribute",
-				name: "new_attribute",
+				name: "", // Chosen next: the tree, Properties and Advisories ask for it (#455)
 			};
 
 			// Update the tree immutably
@@ -674,6 +720,16 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			const parent = findNodeById(state.fetchQuery, action.parentId);
 			if (!parent || (parent.type !== "entity" && parent.type !== "link-entity")) {
 				return state;
+			}
+
+			// Already there: select it, as adding an attribute twice does. Nothing changed, so it's no
+			// undo step (#282)
+			if (parent.allAttributes?.enabled) {
+				return {
+					...state,
+					selectedNodeId: parent.allAttributes.id,
+					selectedNode: parent.allAttributes,
+				};
 			}
 
 			// Create new all-attributes node
@@ -771,7 +827,9 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			const newOrder: OrderNode = {
 				id: generateId(),
 				type: "order",
-				attribute: action.attribute ?? "new_attribute",
+				// An aggregate query sorts by an attribute's alias (#282)
+				...(action.alias ? { alias: action.alias } : { attribute: action.attribute }),
+				...(action.entityname && { entityname: action.entityname }),
 				descending: false,
 			};
 
@@ -793,6 +851,76 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			};
 		}
 
+		case "DUPLICATE_NODE": {
+			const result =
+				state.fetchQuery && duplicateNode(state.fetchQuery, action.nodeId, generateId);
+			if (!state.fetchQuery || !result) return state;
+			// A copy of a column filter's condition is the user's own: beside the column filters (#469)
+			const ofColumnFilter =
+				state.columnFilterId &&
+				result.copy.type === "condition" &&
+				columnFilterConditions(state.fetchQuery, state.columnFilterId).some(
+					(c) => c.id === action.nodeId,
+				);
+			return {
+				...state,
+				fetchQuery: ofColumnFilter
+					? addConditionBesideColumnFilters(
+							state.fetchQuery,
+							state.columnFilterId!,
+							result.copy as ConditionNode,
+							generateId,
+						)
+					: result.fetch,
+				selectedNodeId: result.copy.id,
+				selectedNode: result.copy,
+				loadedView: null, // Clear view info - query modified
+				layoutNeedsSync: true, // A copied link-entity or attribute adds columns
+			};
+		}
+
+		case "MOVE_NODE": {
+			if (!state.fetchQuery) return state;
+			// Refused and already there are both no change: the tree says why before it gets here (#213)
+			const plan = planMove(
+				{
+					fetch: state.fetchQuery,
+					columnFilterId: state.columnFilterId,
+					names: { row: () => "", parent: () => "" },
+				},
+				action.nodeId,
+				action.place,
+			);
+			if ("reason" in plan || plan.fetch === state.fetchQuery) return state;
+			return {
+				...state,
+				fetchQuery: plan.fetch,
+				selectedNodeId: action.nodeId,
+				selectedNode: findNodeById(plan.fetch, action.nodeId),
+				loadedView: null, // Clear view info - query modified
+				layoutNeedsSync: true,
+			};
+		}
+
+		case "FILTER_ON_ATTRIBUTE": {
+			const result =
+				state.fetchQuery &&
+				filterOnAttribute(
+					state.fetchQuery,
+					action.attributeId,
+					generateId,
+					state.columnFilterId,
+				);
+			if (!result) return state;
+			return {
+				...state,
+				fetchQuery: result.fetch,
+				selectedNodeId: result.condition.id,
+				selectedNode: result.condition,
+				loadedView: null, // Clear view info - query modified
+			};
+		}
+
 		case "ADD_FILTER": {
 			if (!state.fetchQuery) return state;
 
@@ -802,15 +930,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
-			// Create new filter node
-			const newFilter: FilterNode = {
-				id: generateId(),
-				type: "filter",
-				conjunction: "and",
-				conditions: [],
-				subfilters: [],
-				links: [],
-			};
+			const { filter: newFilter, condition: newCondition } = filterWithCondition();
 
 			// Update the tree immutably
 			const updatedFetch = updateNodeInTree(state.fetchQuery, action.parentId, (node) => {
@@ -824,8 +944,9 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			return {
 				...state,
 				fetchQuery: updatedFetch,
-				selectedNodeId: newFilter.id,
-				selectedNode: newFilter,
+				// The condition inside is what's filled in next (#305)
+				selectedNodeId: newCondition.id,
+				selectedNode: newCondition,
 				loadedView: null, // Clear view info - query modified
 			};
 		}
@@ -839,15 +960,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
-			// Create new nested filter node
-			const newSubfilter: FilterNode = {
-				id: generateId(),
-				type: "filter",
-				conjunction: "and",
-				conditions: [],
-				subfilters: [],
-				links: [],
-			};
+			const { filter: newSubfilter, condition: newCondition } = filterWithCondition();
 
 			// Update the tree immutably
 			const updatedFetch = updateNodeInTree(state.fetchQuery, action.filterId, (node) => {
@@ -861,8 +974,9 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			return {
 				...state,
 				fetchQuery: updatedFetch,
-				selectedNodeId: newSubfilter.id,
-				selectedNode: newSubfilter,
+				// The condition inside is what's filled in next (#305)
+				selectedNodeId: newCondition.id,
+				selectedNode: newCondition,
 				loadedView: null, // Clear view info - query modified
 			};
 		}
@@ -876,22 +990,24 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
-			// Create new condition node
-			const newCondition: ConditionNode = {
-				id: generateId(),
-				type: "condition",
-				attribute: "new_attribute",
-				operator: "eq",
-			};
+			const newCondition = blankCondition();
 
-			// Update the tree immutably
-			const updatedFetch = updateNodeInTree(state.fetchQuery, action.filterId, (node) => {
-				const n = node as FilterNode;
-				return {
-					...n,
-					conditions: [...n.conditions, newCondition],
-				};
-			});
+			// Update the tree immutably; the results grid's column filters keep to themselves (#469)
+			const updatedFetch =
+				action.filterId === state.columnFilterId
+					? addConditionBesideColumnFilters(
+							state.fetchQuery,
+							action.filterId,
+							newCondition,
+							generateId,
+						)
+					: updateNodeInTree(state.fetchQuery, action.filterId, (node) => {
+							const n = node as FilterNode;
+							return {
+								...n,
+								conditions: [...n.conditions, newCondition],
+							};
+						});
 
 			return {
 				...state,
@@ -916,19 +1032,15 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				return state;
 			}
 
-			// Collect existing aliases to ensure uniqueness
-			const existingAliases = collectLinkEntityAliases(state.fetchQuery);
-			const uniqueAlias = generateUniqueAlias("new_entity", existingAliases);
-
-			// Create new link-entity node
+			// Create new link-entity node: no entity yet (#455). Choosing its relationship fills in the
+			// entity, the attributes to match and an alias.
 			// For filter parents, use "any" link type by default (common use case)
 			const newLinkEntity: LinkEntityNode = {
 				id: generateId(),
 				type: "link-entity",
-				name: "new_entity",
-				alias: uniqueAlias,
-				from: "id_field",
-				to: "parent_id_field",
+				name: "",
+				from: "",
+				to: "",
 				linkType: parent.type === "filter" ? "any" : "inner",
 				attributes: [],
 				orders: [],
@@ -974,7 +1086,7 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 			}
 
 			// Collect existing aliases to ensure uniqueness
-			const existingAliases = collectLinkEntityAliases(state.fetchQuery);
+			const existingAliases = collectTakenAliases(state.fetchQuery);
 			const uniqueAlias = generateUniqueAlias(action.name, existingAliases);
 
 			// Create new link-entity node with provided configuration
@@ -1112,8 +1224,15 @@ export function builderReducer(state: BuilderState, action: BuilderAction): Buil
 				};
 			});
 
+			// Column filters narrow the results together: changed to "or", their filter is the user's own (#469)
+			const takenOver =
+				action.nodeId === state.columnFilterId &&
+				"conjunction" in action.updates &&
+				action.updates.conjunction !== "and";
+
 			return {
 				...state,
+				...(takenOver && { columnFilterId: null, columnFilterWrapperId: null }),
 				fetchQuery: updatedFetch,
 				// The selected node, or one that holds the updated node, is a new object (#283 review)
 				...reselect(state, updatedFetch),

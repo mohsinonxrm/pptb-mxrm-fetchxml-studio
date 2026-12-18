@@ -79,6 +79,66 @@ describe("undo steps", () => {
 		expect(h.present.selectedNodeId).toBe(added.id);
 	});
 
+	it("a filter comes with one blank condition, as one step: undo takes both, redo brings both (#305)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const entityId = q(h).entity.id;
+		const steps = h.past.length;
+		h = apply(h, { type: "ADD_FILTER", parentId: entityId });
+		expect(h.past).toHaveLength(steps + 1);
+		expect(undoLabel(h)).toBe("Add filter");
+		const filter = rootFilter(h);
+		expect(filter).toMatchObject({ conjunction: "and", subfilters: [], links: [] });
+		expect(filter.conditions).toHaveLength(1);
+		const [condition] = filter.conditions;
+		// No attribute yet, and no placeholder that looks like one (#282)
+		expect(condition).toEqual({
+			id: condition.id,
+			type: "condition",
+			attribute: "",
+			operator: "eq",
+		});
+		// The condition is what's selected, as it is now
+		expect(h.present.selectedNodeId).toBe(condition.id);
+		expect(h.present.selectedNode).toBe(condition);
+
+		h = undo(h);
+		expect(q(h).entity.filters).toEqual([]);
+		expect(h.present.selectedNodeId).toBe(entityId);
+		expect(canUndo(h)).toBe(false);
+		expect(redoLabel(h)).toBe("Add filter");
+		h = redo(h);
+		expect(rootFilter(h).id).toBe(filter.id);
+		expect(rootFilter(h).conditions).toEqual([condition]);
+		expect(h.present.selectedNodeId).toBe(condition.id);
+	});
+
+	it("a sub-filter too, and undo selects the filter it was in (#305)", () => {
+		let h = loaded();
+		const outer = rootFilter(h).id;
+		h = apply(h, { type: "ADD_SUBFILTER", filterId: outer });
+		expect(undoLabel(h)).toBe("Add sub-filter");
+		const [sub] = rootFilter(h).subfilters;
+		expect(sub.conditions.map((c) => [c.attribute, c.operator])).toEqual([["", "eq"]]);
+		expect(h.present.selectedNodeId).toBe(sub.conditions[0].id);
+		h = undo(h);
+		expect(rootFilter(h).subfilters).toEqual([]);
+		expect(rootFilter(h).conditions).toHaveLength(1);
+		expect(h.present.selectedNodeId).toBe(outer);
+		expect(canUndo(h)).toBe(false);
+		h = redo(h);
+		expect(rootFilter(h).subfilters).toEqual([sub]);
+		expect(h.present.selectedNodeId).toBe(sub.conditions[0].id);
+	});
+
+	it("All attributes where it already is selects it, and isn't a step (#282)", () => {
+		let h = loaded("<fetch><entity name='account'><all-attributes/></entity></fetch>");
+		const existing = q(h).entity.allAttributes!;
+		h = apply(h, { type: "ADD_ALL_ATTRIBUTES", parentId: q(h).entity.id });
+		expect(q(h).entity.allAttributes).toBe(existing);
+		expect(h.present.selectedNodeId).toBe(existing.id);
+		expect(canUndo(h)).toBe(false);
+	});
+
 	it("undoing a delete brings the node back selected, even if another was selected", () => {
 		let h = loaded();
 		const condition = rootFilter(h).conditions[0];
@@ -93,6 +153,134 @@ describe("undo steps", () => {
 		h = redo(h);
 		expect(rootFilter(h).conditions).toHaveLength(0);
 		expect(h.present.selectedNodeId).toBe(rootFilter(h).id);
+	});
+
+	it("a duplicated link-entity brings its columns; Undo and Redo take them away and back (#282)", () => {
+		let h = loaded(
+			"<fetch><entity name='account'><attribute name='name'/><link-entity name='contact' from='a' to='b' alias='c'><attribute name='fullname'/></link-entity></entity></fetch>",
+		);
+		const sync = () =>
+			h.present.layoutNeedsSync ? apply(h, { type: "SYNC_LAYOUT_WITH_FETCHXML" }) : h;
+		const columns = () => h.present.columnConfig!.columns.map((c) => c.name);
+		h = apply(h, { type: "SYNC_LAYOUT_WITH_FETCHXML" });
+		expect(columns()).toEqual(["name", "c.fullname"]);
+		h = apply(h, { type: "DUPLICATE_NODE", nodeId: q(h).entity.links[0].id });
+		expect(undoLabel(h)).toBe("Duplicate link-entity");
+		h = sync();
+		expect(columns()).toEqual(["name", "c.fullname", "c_a1.fullname"]);
+		const copyId = q(h).entity.links[1].id;
+		h = undo(h);
+		h = sync();
+		expect(columns()).toEqual(["name", "c.fullname"]);
+		h = redo(h);
+		h = sync();
+		expect(q(h).entity.links[1].id).toBe(copyId);
+		expect(h.present.selectedNodeId).toBe(copyId);
+		expect(columns()).toEqual(["name", "c.fullname", "c_a1.fullname"]);
+	});
+
+	it("a condition added in the tree outlives the grid's column filters, as one step (#469)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;
+		h = apply(h, { type: "ADD_COLUMN_FILTER", condition });
+		h = apply(h, { type: "ADD_CONDITION", filterId: rootFilter(h).id });
+		const added = h.present.selectedNodeId;
+		expect(h.present.selectedNode?.type).toBe("condition");
+		expect(rootFilter(h).conditions.map((c) => c.id)).toEqual([added]);
+		expect(rootFilter(undo(h)).subfilters).toEqual([]);
+		h = apply(h, { type: "CLEAR_COLUMN_FILTERS" });
+		expect(rootFilter(h).conditions.map((c) => c.id)).toEqual([added]);
+		expect(rootFilter(h).subfilters).toEqual([]);
+	});
+
+	it("so does a copy of a column filter's condition, and Redo brings it back there (#469)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;
+		h = apply(h, { type: "ADD_COLUMN_FILTER", condition });
+		h = apply(h, { type: "DUPLICATE_NODE", nodeId: rootFilter(h).conditions[0].id });
+		const copy = h.present.selectedNodeId;
+		expect(undoLabel(h)).toBe("Duplicate condition");
+		h = redo(undo(h));
+		expect(rootFilter(h).conditions.map((c) => [c.id, c.value])).toEqual([[copy, "x"]]);
+		expect(rootFilter(h).subfilters[0].conditions).toHaveLength(1);
+		h = apply(h, { type: "CLEAR_COLUMN_FILTERS" });
+		expect(rootFilter(h).conditions.map((c) => c.id)).toEqual([copy]);
+	});
+
+	it("the column filters' filter changed to or is an ordinary filter, until Undo (#469)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;
+		h = apply(h, { type: "ADD_COLUMN_FILTER", condition });
+		const filterId = rootFilter(h).id;
+		h = apply(h, { type: "UPDATE_NODE", nodeId: filterId, updates: { conjunction: "or" } });
+		expect(h.present.columnFilterId).toBeNull();
+		expect(undo(h).present.columnFilterId).toBe(filterId);
+		// A condition added to it is an alternative, as it says
+		h = apply(h, { type: "ADD_CONDITION", filterId });
+		expect(rootFilter(h).conjunction).toBe("or");
+		expect(rootFilter(h).conditions).toHaveLength(2);
+		h = apply(h, { type: "CLEAR_COLUMN_FILTERS" });
+		expect(rootFilter(h).conditions).toHaveLength(2);
+	});
+
+	it("Filter on this attribute leaves the grid's column filters alone when they're cleared (#282)", () => {
+		let h = loaded("<fetch><entity name='account'><attribute name='name'/></entity></fetch>");
+		const condition = { attribute: "name", operator: "eq", value: "x" } as NewCondition;
+		h = apply(h, { type: "ADD_COLUMN_FILTER", condition });
+		h = apply(h, { type: "FILTER_ON_ATTRIBUTE", attributeId: q(h).entity.attributes[0].id });
+		expect(undoLabel(h)).toBe("Filter on attribute");
+		const added = h.present.selectedNodeId;
+		h = apply(h, { type: "CLEAR_COLUMN_FILTERS" });
+		expect(rootFilter(h).conditions.map((c) => c.id)).toEqual([added]);
+		expect(rootFilter(h).subfilters).toEqual([]);
+	});
+
+	it("a move is one step, which selects the node; Undo puts it back and selects it there (#213)", () => {
+		const before = loaded();
+		const [name, revenue] = q(before).entity.attributes;
+		const to = { parentId: q(before).entity.id, index: 2 };
+		const moved = apply(before, { type: "MOVE_NODE", nodeId: name.id, place: to });
+		expect(q(moved).entity.attributes).toEqual([revenue, name]);
+		expect(moved.present.selectedNode).toBe(name);
+		expect(moved.present.loadedView).toBeNull();
+		expect(undoLabel(moved)).toBe("Move attribute");
+		const undone = undo(moved);
+		expect(q(undone)).toBe(q(before));
+		expect(undone.present.selectedNodeId).toBe(name.id);
+		expect(q(redo(undone)).entity.attributes).toEqual([revenue, name]);
+		// To where it is, or where it can't go: no change and no step
+		for (const place of [
+			{ parentId: q(before).entity.id, index: 0 },
+			{ parentId: rootFilter(before).id, index: 0 },
+		]) {
+			const same = apply(before, { type: "MOVE_NODE", nodeId: name.id, place });
+			expect(same.present).toBe(before.present);
+			expect(canUndo(same)).toBe(false);
+		}
+	});
+
+	it("Alt+arrow moves within 1 s are one step; a drop is its own, and back where it was is none (#213)", () => {
+		const h0 = loaded(ACCOUNT.replace("<filter>", "<attribute name='fax'/><filter>"));
+		const { id: parentId, attributes } = q(h0).entity;
+		const nodeId = attributes[0].id;
+		const down = (h: BuilderHistoryState, index: number, at: number, stepped = true) =>
+			apply(h, { type: "MOVE_NODE", nodeId, place: { parentId, index }, stepped }, { at });
+		const start = clock + 5000;
+		const two = down(down(h0, 2, start), 3, start + 500);
+		expect(q(two).entity.attributes.map((a) => a.name)).toEqual(["revenue", "fax", "name"]);
+		expect(q(undo(two))).toBe(q(h0));
+		// Too long after, or a drop right after: a step each
+		for (const second of [
+			down(down(h0, 2, start), 3, start + 2000),
+			down(down(h0, 2, start), 3, start + 500, false),
+		]) {
+			expect(q(undo(second)).entity.attributes.map((a) => a.name)).toEqual([
+				"revenue",
+				"name",
+				"fax",
+			]);
+		}
+		expect(canUndo(down(down(h0, 2, start), 0, start + 500))).toBe(false);
 	});
 
 	it("labels each kind of step as the tree names it", () => {
@@ -265,6 +453,39 @@ describe("transactions", () => {
 		h = undo(h);
 		expect(q(h).entity.attributes).toHaveLength(2);
 		expect(q(h).entity.id).toBe(entityId);
+	});
+
+	it("typing that ends where it began is no step, and the columns keep their place (#457)", () => {
+		let h = loaded(
+			"<fetch><entity name='contact'><link-entity name='account' from='accountid' to='parentcustomerid' alias='acct'><attribute name='name'/></link-entity><attribute name='fullname'/></entity></fetch>",
+		);
+		h = apply(h, { type: "SYNC_LAYOUT_WITH_FETCHXML" });
+		const columns = h.present.columnConfig!.columns;
+		h = apply(h, { type: "UPDATE_COLUMN_WIDTH", columnName: columns[1].name, width: 333 });
+		h = apply(h, { type: "UPDATE_COLUMN_WIDTH", columnName: columns[0].name, width: 222 });
+		const before = h.present.columnConfig;
+		const id = q(h).entity.links[0].id;
+		const type = (alias: string) => {
+			h = begin(h, "Edit link-entity", "alias");
+			h = apply(
+				h,
+				{ type: "UPDATE_NODE", nodeId: id, updates: { alias } },
+				{ at: clock + 1 },
+			);
+			h = commit(h);
+			h = apply(h, { type: "SYNC_LAYOUT_WITH_FETCHXML" }, { at: clock + 1 });
+		};
+		type("contac");
+		expect(undoLabel(h)).toBe("Edit link-entity");
+		expect(h.present.columnConfig).not.toEqual(before);
+		type("acct");
+		expect(canUndo(h)).toBe(false);
+		expect(h.present.columnConfig).toEqual(before);
+		// The next edit is a step of its own
+		type("parent");
+		h = undo(h);
+		expect(q(h).entity.links[0].alias).toBe("acct");
+		expect(canUndo(h)).toBe(false);
 	});
 
 	it("record nothing when nothing changed", () => {

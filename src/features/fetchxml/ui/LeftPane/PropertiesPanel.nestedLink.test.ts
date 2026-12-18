@@ -54,7 +54,7 @@ describe("PropertiesPanel: nested link-entity relationship picker (#345)", () =>
 			`<fetch>
 				<entity name="account">
 					<link-entity name="contact" from="contactid" to="primarycontactid" alias="pc">
-						<link-entity name="new_entity" from="id_field" to="parent_id_field" alias="new_entity" />
+						<link-entity name="" />
 					</link-entity>
 				</entity>
 			</fetch>`,
@@ -69,7 +69,7 @@ describe("PropertiesPanel: nested link-entity relationship picker (#345)", () =>
 				<entity name="account">
 					<link-entity name="contact" from="contactid" to="primarycontactid" alias="pc">
 						<link-entity name="systemuser" from="systemuserid" to="owninguser" alias="owner">
-							<link-entity name="new_entity" from="id_field" to="parent_id_field" alias="new_entity" />
+							<link-entity name="" />
 						</link-entity>
 					</link-entity>
 				</entity>
@@ -83,7 +83,7 @@ describe("PropertiesPanel: nested link-entity relationship picker (#345)", () =>
 		const tables = await relationshipTablesFor(
 			`<fetch>
 				<entity name="account">
-					<link-entity name="new_entity" from="id_field" to="parent_id_field" alias="new_entity" />
+					<link-entity name="" />
 				</entity>
 			</fetch>`,
 			(links) => links[0],

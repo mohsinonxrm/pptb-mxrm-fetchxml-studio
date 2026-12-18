@@ -15,18 +15,22 @@ import type { TreeRowNode } from "../../model/treeLabels";
 afterEach(() => cleanup());
 
 const QUERY = parseFetchXml(
-	`<fetch><entity name="account"><attribute name="name" /><filter><condition attribute="statecode" operator="eq" value="0" /></filter><link-entity name="contact" from="parentcustomerid" to="accountid" link-type="exists" /></entity></fetch>`,
+	`<fetch><entity name="account"><attribute name="name" /><filter><condition attribute="statecode" operator="eq" value="0" /></filter><link-entity name="contact" from="parentcustomerid" to="accountid" link-type="exists" /><link-entity name="task" from="regardingobjectid" to="accountid"><all-attributes /></link-entity></entity></fetch>`,
 ).fetchNode!;
 const ROOT = QUERY.entity;
 const ATTRIBUTE = ROOT.attributes[0];
 const FILTER = ROOT.filters[0];
 const CONDITION = FILTER.conditions[0];
 const EXISTS_LINK = ROOT.links[0];
+const ALL_ATTRIBUTES = ROOT.links[1].allAttributes!;
+const NOTHING_TO_ADD =
+	"Nothing can be added to the query or to All attributes. Select another item";
 
 const treeWith = (selectedNode: TreeRowNode | null, treeShown = true): TreeToolbarTree => ({
+	fetchQuery: QUERY,
 	selectedNode,
 	treeShown,
-	addHandlers: {
+	actions: {
 		onAddAttribute: vi.fn(),
 		onAddAllAttributes: vi.fn(),
 		onAddOrder: vi.fn(),
@@ -35,11 +39,15 @@ const treeWith = (selectedNode: TreeRowNode | null, treeShown = true): TreeToolb
 		onAddCondition: vi.fn(),
 		onAddLinkEntity: vi.fn(),
 		onSelectAttributes: vi.fn(),
+		onChangeEntity: vi.fn(),
+		onFilterOnAttribute: vi.fn(),
+		onOrderByAttribute: vi.fn(),
+		onDuplicate: vi.fn(),
+		onCopyFetchXml: vi.fn(),
+		onDelete: vi.fn(),
 	},
-	onDelete: vi.fn(),
 	onExpandAll: vi.fn(),
 	onCollapseAll: vi.fn(),
-	onChangeEntity: vi.fn(),
 });
 
 const show = (props: Partial<TreeToolbarProps> = {}) => {
@@ -162,15 +170,17 @@ describe("TreeToolbar: Add (#283)", () => {
 			"Select attributes…",
 			"Blank attribute",
 			"Order by",
-			"Filter",
+			"Condition (in the existing filter)",
 			"Link-entity",
 		]);
-		// The root already has a filter: Filter says why, as in the row's menu (#279)
-		const filter = itemsOf(menus()[0]).find((i) => i.textContent?.trim() === "Filter");
-		expect(filter?.getAttribute("aria-disabled")).toBe("true");
-		expect(describedBy(filter)).toMatch(/already has a filter/);
+		// The root already has a filter: a condition goes into it (#282)
+		const condition = itemsOf(menus()[0]).find((i) => i.textContent?.startsWith("Condition"));
+		expect(condition?.getAttribute("aria-disabled")).not.toBe("true");
+		await click(condition);
+		expect(props.tree!.actions.onAddCondition).toHaveBeenCalledWith(FILTER.id);
+		await click(addButton());
 		await click(itemsOf(menus()[0]).find((i) => i.textContent?.trim() === "Order by"));
-		expect(props.tree!.addHandlers.onAddOrder).toHaveBeenCalledWith(ROOT.id);
+		expect(props.tree!.actions.onAddOrder).toHaveBeenCalledWith(ROOT.id);
 	});
 
 	it("lists a filter's add items", async () => {
@@ -182,7 +192,7 @@ describe("TreeToolbar: Add (#283)", () => {
 			"Link-entity (any/not any/all)",
 		]);
 		await click(itemsOf(menus()[0])[0]);
-		expect(props.tree!.addHandlers.onAddCondition).toHaveBeenCalledWith(FILTER.id);
+		expect(props.tree!.actions.onAddCondition).toHaveBeenCalledWith(FILTER.id);
 	});
 
 	it("a link-entity that returns nothing keeps its items, each saying why it can't", async () => {
@@ -199,17 +209,37 @@ describe("TreeToolbar: Add (#283)", () => {
 		]);
 	});
 
+	it("on a condition or an attribute, adds beside it, into what holds it (#282)", async () => {
+		const props = await show({ tree: treeWith(CONDITION) });
+		await click(addButton());
+		expect(menus()[0].textContent).toContain("Add to this filter");
+		expect(textsOf(menus()[0])).toEqual(["Add condition", "Sub-filter"]);
+		await click(itemsOf(menus()[0])[0]);
+		expect(props.tree!.actions.onAddCondition).toHaveBeenCalledWith(FILTER.id);
+		cleanup();
+
+		const onAttribute = await show({ tree: treeWith(ATTRIBUTE) });
+		await click(addButton());
+		// Not Duplicate or Copy: they add nothing new to it, and are in the row's menu
+		expect(textsOf(menus()[0])).toEqual([
+			"Add attribute",
+			"Filter on this attribute",
+			"Order by this attribute",
+		]);
+		await click(itemsOf(menus()[0])[0]);
+		expect(onAttribute.tree!.actions.onAddAttribute).toHaveBeenCalledWith(ROOT.id);
+	});
+
 	it.each([
-		["a condition", CONDITION],
-		["an attribute", ATTRIBUTE],
-		["the query", QUERY],
-		["nothing", null],
-	] as const)("is disabled with its reason on %s", async (_, node) => {
+		["all attributes", ALL_ATTRIBUTES, NOTHING_TO_ADD],
+		["the query", QUERY, NOTHING_TO_ADD],
+		["nothing", null, "Select an item in the tree to add to it"],
+	] as const)("is disabled with its reason on %s", async (_, node, reason) => {
 		await show({ tree: treeWith(node) });
 		const add = addButton();
 		expect(add?.getAttribute("aria-disabled")).toBe("true");
 		expect(add?.hasAttribute("disabled")).toBe(false);
-		expect(describedBy(add)).toBe("Select an entity, a link-entity or a filter to add to it");
+		expect(describedBy(add)).toBe(reason);
 		await click(add);
 		expect(menus()).toEqual([]);
 	});
@@ -224,19 +254,17 @@ describe("TreeToolbar: Delete (#283)", () => {
 		expect(getComputedStyle(del).color).toMatch(/colorStatusDangerForeground1/);
 		expect(del.getAttribute("aria-disabled")).not.toBe("true");
 		await click(del);
-		expect(props.tree!.onDelete).toHaveBeenCalledWith({
+		expect(props.tree!.actions.onDelete).toHaveBeenCalledWith({
 			id: CONDITION.id,
-			title: "Delete condition statecode?",
 			descendants: 0,
 		});
 	});
 
-	it("passes a filter's items on, so the row's confirmation asks first", async () => {
+	it("passes a filter's items on, for the toast to count (#282)", async () => {
 		const props = await show({ tree: treeWith(FILTER) });
 		await click(named("Delete"));
-		expect(props.tree!.onDelete).toHaveBeenCalledWith({
+		expect(props.tree!.actions.onDelete).toHaveBeenCalledWith({
 			id: FILTER.id,
-			title: "Delete filter (and)?",
 			descendants: 1,
 		});
 	});
@@ -252,7 +280,7 @@ describe("TreeToolbar: Delete (#283)", () => {
 		expect(del.getAttribute("aria-disabled")).toBe("true");
 		expect(del.disabled).toBe(false);
 		await click(del);
-		expect(props.tree!.onDelete).not.toHaveBeenCalled();
+		expect(props.tree!.actions.onDelete).not.toHaveBeenCalled();
 	});
 });
 
@@ -275,12 +303,12 @@ describe("TreeToolbar: More (#283)", () => {
 		try {
 			await click(change);
 			// After More's menu has handed focus back, so the popover keeps its own
-			expect(props.tree!.onChangeEntity).not.toHaveBeenCalled();
+			expect(props.tree!.actions.onChangeEntity).not.toHaveBeenCalled();
 			await act(async () => vi.runAllTimers());
 		} finally {
 			vi.useRealTimers();
 		}
-		expect(props.tree!.onChangeEntity).toHaveBeenCalledOnce();
+		expect(props.tree!.actions.onChangeEntity).toHaveBeenCalledOnce();
 	});
 });
 
@@ -351,10 +379,10 @@ describe("TreeToolbar: a narrow pane (#283)", () => {
 			"Link-entity (any/not any/all)",
 		]);
 		await click(itemsOf(menus()[1])[0]);
-		expect(props.tree!.addHandlers.onAddCondition).toHaveBeenCalledWith(FILTER.id);
+		expect(props.tree!.actions.onAddCondition).toHaveBeenCalledWith(FILTER.id);
 		await click(more());
 		await click(itemsOf(menus()[0])[1]);
-		expect(props.tree!.onDelete).toHaveBeenCalledWith(
+		expect(props.tree!.actions.onDelete).toHaveBeenCalledWith(
 			expect.objectContaining({ id: FILTER.id, descendants: 1 }),
 		);
 	});
@@ -395,7 +423,7 @@ describe("TreeToolbar: while the tree couldn't be shown (#283)", () => {
 		expect(del.getAttribute("aria-label")).toBe(`Delete: ${REASON}`);
 		expect(del.getAttribute("aria-disabled")).toBe("true");
 		await click(del);
-		expect(props.tree!.onDelete).not.toHaveBeenCalled();
+		expect(props.tree!.actions.onDelete).not.toHaveBeenCalled();
 
 		await click(more());
 		for (const label of ["Expand all", "Collapse all", "Change entity…"]) {
@@ -416,7 +444,7 @@ describe("TreeToolbar: while the tree couldn't be shown (#283)", () => {
 		expect(select?.getAttribute("aria-disabled")).toBe("true");
 		expect(describedBy(select)).toBe(REASON);
 		await click(select);
-		expect(props.tree!.addHandlers.onSelectAttributes).not.toHaveBeenCalled();
+		expect(props.tree!.actions.onSelectAttributes).not.toHaveBeenCalled();
 		const all = itemsOf(menus()[0]).find((i) => i.textContent?.trim() === "All attributes");
 		expect(all?.getAttribute("aria-disabled")).not.toBe("true");
 	});

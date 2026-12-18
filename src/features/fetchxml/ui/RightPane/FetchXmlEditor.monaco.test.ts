@@ -162,8 +162,12 @@ describe("the FetchXML editor's Monaco hooks (#186)", () => {
 			await act(() => new Promise<void>((resolve) => setTimeout(resolve, 80)));
 			expect(document.activeElement?.textContent).not.toBe("Results");
 			await act(async () => dialog.remove());
-			await act(() => new Promise<void>((resolve) => setTimeout(resolve, 80)));
-			expect(document.activeElement?.textContent).toBe("Results");
+			// As soon as the dialog is gone; a fixed wait was too short on a busy machine
+			await act(() =>
+				vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Results"), {
+					timeout: 3000,
+				}),
+			);
 		} finally {
 			tabs.remove();
 			dialog.remove();

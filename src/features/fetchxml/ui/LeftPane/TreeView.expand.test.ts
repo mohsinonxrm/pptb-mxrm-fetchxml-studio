@@ -29,6 +29,7 @@ afterEach(() => {
 	container.remove();
 });
 
+const selected: NodeId[] = [];
 const show = (fetchQuery: FetchNode, selectedNodeId: NodeId | null = null) =>
 	act(async () => {
 		root.render(
@@ -38,7 +39,7 @@ const show = (fetchQuery: FetchNode, selectedNodeId: NodeId | null = null) =>
 				createElement(TreeView, {
 					fetchQuery,
 					selectedNodeId,
-					onNodeSelect: () => {},
+					onNodeSelect: (id) => selected.push(id),
 					onAddAttribute: () => {},
 					onAddAllAttributes: () => {},
 					onAddOrder: () => {},
@@ -47,6 +48,10 @@ const show = (fetchQuery: FetchNode, selectedNodeId: NodeId | null = null) =>
 					onAddCondition: () => {},
 					onAddLinkEntity: () => {},
 					onRemoveNode: () => {},
+					onFilterOnAttribute: () => {},
+					onOrderByAttribute: () => {},
+					onDuplicateNode: () => {},
+					onCopyNode: () => {},
 					onUpdateAttributes: () => {},
 					controlRef: control,
 				}),
@@ -70,6 +75,48 @@ const collapse = (id: NodeId) =>
 			)
 			?.click();
 	});
+
+describe("a click on a row only selects it (#463)", () => {
+	const clickRow = (id: NodeId) =>
+		act(async () => {
+			row(id)?.querySelector<HTMLElement>(".fui-TreeItemLayout__main")?.click();
+		});
+	const press = (id: NodeId, key: string) =>
+		act(async () => {
+			row(id)?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+		});
+
+	it("leaves an open branch open and a closed one closed; the chevron toggles it", async () => {
+		const query = parse(ACCOUNT);
+		await show(query);
+		const filter = query.entity.filters[0].id;
+		for (const state of ["true", "false"]) {
+			await collapse(filter);
+			expect(expanded(filter)).toBe(state);
+			selected.length = 0;
+			await clickRow(filter);
+			expect(selected).toEqual([filter]);
+			expect(expanded(filter)).toBe(state);
+		}
+	});
+
+	it("so does Enter; the arrow keys open and close it", async () => {
+		const query = parse(ACCOUNT);
+		await show(query);
+		const filter = query.entity.filters[0].id;
+		const before = expanded(filter);
+		selected.length = 0;
+		await press(filter, "Enter");
+		expect(selected).toEqual([filter]);
+		expect(expanded(filter)).toBe(before);
+		await press(filter, "ArrowRight");
+		expect(expanded(filter)).toBe("true");
+		await press(filter, "Enter");
+		expect(expanded(filter)).toBe("true");
+		await press(filter, "ArrowLeft");
+		expect(expanded(filter)).toBe("false");
+	});
+});
 
 describe("the tree's root after a query replaces the open one (#375)", () => {
 	it("opens the root entity of a query that replaces the open one (Open view, Parse to tree)", async () => {

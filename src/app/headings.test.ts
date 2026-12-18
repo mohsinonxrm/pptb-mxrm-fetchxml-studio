@@ -6,7 +6,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "../shared/testing/app";
-import { cleanup, click, removeHost, stubOverflowWidths } from "../shared/testing/ui";
+import { cleanup, click, describedBy, removeHost, stubOverflowWidths } from "../shared/testing/ui";
 
 vi.mock("@monaco-editor/react", async () => {
 	const React = await import("react");
@@ -92,11 +92,29 @@ describe("app: headings and names", () => {
 			expect(texts("h3", drawer)).toEqual(expect.arrayContaining(["Display"]));
 			// Scope is set with the chip above the tree: Settings has no scope section (#281)
 			expect(texts("h3", drawer)).not.toContain("Query scope");
-			expect(labelOf(drawer.querySelector('[role="switch"]'))).toBe("Use logical names");
+			expect(labelOf(drawer.querySelector('[role="switch"]'))).toBe(
+				"Logical names in column headers",
+			);
 			const dropdown = [...drawer.querySelectorAll('[role="combobox"]')].find(
 				(c) => labelOf(c) === "Value display mode",
 			);
 			expect(dropdown).toBeTruthy();
+			// Tree labels (#442): above Tree icons, and the tree follows it at once
+			const groups = [...drawer.querySelectorAll('[role="radiogroup"]')];
+			expect(groups.map(labelOf)).toEqual(["Tree labels", "Tree icons"]);
+			expect(describedBy(groups[0])).toBe("What each row in the query tree shows first");
+			const radios = [...groups[0].querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+			expect(radios.map((r) => [r.labels?.[0].textContent, r.checked])).toEqual([
+				["Display names: Status equals Active", true],
+				["Logical names: statecode eq = 0", false],
+			]);
+			const root = () => document.querySelectorAll('[role="treeitem"]')[1].textContent;
+			expect(root()).toMatch(/^Account/);
+			await click(radios[1]);
+			await app.waitFor(() => !!root()?.startsWith("account"));
+			// Saved, for the next time the tool opens
+			const saved: unknown = await window.toolboxAPI.settings.getAll();
+			expect(JSON.stringify(saved)).toMatch(/treeLabels\W+logical/);
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,

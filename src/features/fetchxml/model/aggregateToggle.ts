@@ -6,6 +6,7 @@
  */
 import type { EntityNode, FetchNode, LinkEntityNode, NodeId, OrderNode } from "./nodes";
 import { aliasOrderLink } from "./treeUtils";
+import { NO_ATTRIBUTE } from "./treeLabels";
 
 export interface AggregateOffChange {
 	element: "fetch" | "attribute" | "order";
@@ -61,7 +62,7 @@ export function planAggregateOff(fetch: FetchNode): AggregateOffPlan {
 			if (parts.length === 0) continue;
 			plan.removed.push({
 				element: "attribute",
-				message: `${attr.name}${attr.alias ? ` (${attr.alias})` : ""}: remove ${parts.join(", ")}`,
+				message: `${attr.name || NO_ATTRIBUTE}${attr.alias ? ` (${attr.alias})` : ""}: remove ${parts.join(", ")}`,
 			});
 			plan.updates.push({
 				nodeId: attr.id,

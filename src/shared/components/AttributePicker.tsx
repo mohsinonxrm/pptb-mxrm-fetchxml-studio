@@ -4,10 +4,11 @@
  */
 
 import { useState, useEffect } from "react";
-import { Combobox, useComboboxFilter, useId, type ComboboxProps } from "@fluentui/react-components";
+import { Combobox, useComboboxFilter, useId } from "@fluentui/react-components";
 import { loadEntityAttributes } from "../../features/fetchxml/api/dataverseMetadata";
 import { useAdvancedFindOnly } from "../../features/fetchxml/state/metadataScope";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
+import { PICKER_FILTER, matchPickerOptions, usePickerText } from "./usePickerText";
 
 interface AttributePickerProps {
 	entityLogicalName: string;
@@ -31,7 +32,6 @@ export function AttributePicker({
 	const [attributes, setAttributes] = useState<AttributeMetadata[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [query, setQuery] = useState<string>("");
 	const advancedFindOnly = useAdvancedFindOnly();
 
 	// Load attributes when the entity or the "Advanced Find only" setting changes (#57)
@@ -63,22 +63,21 @@ export function AttributePicker({
 			});
 	}, [entityLogicalName, filterByTypes, advancedFindOnly]);
 
-	// Sync query with value when value changes or attributes load. The value shows even when it isn't
-	// in the list (e.g. an attribute Advanced Find hides while "Advanced Find only" is on, #85, #57).
-	useEffect(() => {
-		if (value && value !== "new_attribute") {
-			const attr = attributes.find((a) => a.LogicalName === value);
-			if (attr) {
-				const displayName = attr.DisplayName?.UserLocalizedLabel?.Label || attr.SchemaName;
-				setQuery(`${displayName} (${attr.LogicalName})`);
-			} else {
-				// If attribute not found in metadata, just show the logical name
-				setQuery(value);
-			}
-		} else if (!value || value === "new_attribute") {
-			setQuery("");
-		}
-	}, [value, attributes]);
+	// The value shows even when it isn't in the list (e.g. an attribute Advanced Find hides while
+	// "Advanced Find only" is on, #85, #57)
+	const picked = value ?? "";
+	const pickedAttribute = attributes.find((a) => a.LogicalName === picked);
+	const shown = pickedAttribute
+		? `${pickedAttribute.DisplayName?.UserLocalizedLabel?.Label || pickedAttribute.SchemaName} (${picked})`
+		: picked;
+	const { search, pickerProps } = usePickerText({
+		shown,
+		// The same one again changes nothing: a change clears a condition's value
+		onPick: (attribute) => {
+			if (attribute !== value) onChange(attribute);
+		},
+		onClear: () => onChange(""),
+	});
 
 	// Convert attributes to options for filtering
 	const options = attributes.map((attr) => {
@@ -90,39 +89,24 @@ export function AttributePicker({
 		};
 	});
 
-	// Use Fluent UI filtering
-	const filteredChildren = useComboboxFilter(query, options, {
+	const filteredChildren = useComboboxFilter(search, matchPickerOptions(options, search), {
+		...PICKER_FILTER,
 		noOptionsMessage: "No attributes match your search.",
 	});
 
-	const onOptionSelect: ComboboxProps["onOptionSelect"] = (_e, data) => {
-		if (data.optionValue) {
-			setQuery(data.optionText ?? "");
-			onChange(data.optionValue);
-		} else {
-			// Clear button clicked - clear the attribute
-			setQuery("");
-			onChange("");
-		}
-	};
-
 	// Track the selected option for visual indicator (but don't populate the input)
-	const selectedOptions = value && value !== "new_attribute" ? [value] : [];
+	const selectedOptions = picked ? [picked] : [];
 
 	if (error) {
-		// Fallback to a free-text input on error (e.g. a new link-entity's placeholder name). Keeps
+		// Fallback to a free-text input on error. Keeps
 		// selectedOptions: React reuses this Combobox, and Fluent's controlled state becomes undefined
 		// (and crashes the app) if the prop disappears.
 		return (
 			<Combobox
 				aria-labelledby={comboId}
 				selectedOptions={selectedOptions}
-				value={query}
-				onChange={(ev) => {
-					const inputValue = ev.target.value;
-					setQuery(inputValue);
-					onChange(inputValue);
-				}}
+				value={picked}
+				onChange={(ev) => onChange(ev.target.value)}
 				placeholder={placeholder}
 				disabled={disabled}
 			/>
@@ -132,12 +116,19 @@ export function AttributePicker({
 	return (
 		<Combobox
 			aria-labelledby={comboId}
-			onOptionSelect={onOptionSelect}
+			{...pickerProps}
 			selectedOptions={selectedOptions}
-			value={query}
-			onChange={(ev) => setQuery(ev.target.value)}
-			placeholder={loading ? "Loading attributes…" : placeholder}
-			disabled={disabled || loading}
+			placeholder={
+				!entityLogicalName
+					? "Choose the entity first"
+					: loading
+						? "Loading attributes…"
+						: placeholder
+			}
+			// Without an entity there's nothing to choose from: a new link-entity's comes first (#455)
+			disabled={disabled || loading || !entityLogicalName}
+			// Disabled only until the attributes load: focus on its way here waits for it (#282)
+			aria-busy={loading || undefined}
 			clearable
 		>
 			{filteredChildren}

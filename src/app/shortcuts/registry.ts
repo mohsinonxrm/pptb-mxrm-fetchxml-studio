@@ -116,6 +116,39 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 		inEditable: false,
 	},
 	{
+		id: "duplicateNode",
+		label: "Duplicate the node",
+		keys: ["Ctrl+D"],
+		aria: "Control+D",
+		scope: "documented",
+		inEditable: false,
+	},
+	// Moving a tree row (#213): one place at a time, or picked up and dropped
+	{
+		id: "moveUp",
+		label: "Move the node up",
+		keys: ["Alt+Up"],
+		aria: "Alt+ArrowUp",
+		scope: "documented",
+		inEditable: false,
+	},
+	{
+		id: "moveDown",
+		label: "Move the node down",
+		keys: ["Alt+Down"],
+		aria: "Alt+ArrowDown",
+		scope: "documented",
+		inEditable: false,
+	},
+	{
+		id: "pickUp",
+		label: "Pick up the node, to move it with the arrow keys",
+		keys: ["Space"],
+		aria: "Space",
+		scope: "documented",
+		inEditable: false,
+	},
+	{
 		id: "openMenu",
 		label: "Open the row or cell menu",
 		keys: ["Shift+F10", "Menu"],
@@ -139,8 +172,10 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 		scope: "documented",
 		inEditable: true,
 	},
+	// The results grid's rows or cell, or the focused tree row's FetchXML (#282). PPTB's Edit menu has
+	// Copy too; selected text is always copied as text.
 	{
-		id: "copyGrid",
+		id: "copy",
 		label: "Copy",
 		keys: ["Ctrl+C"],
 		aria: "Control+C",
@@ -205,6 +240,9 @@ const KEY_ALIASES: Record<string, string> = {
 	esc: "escape",
 	menu: "contextmenu",
 	del: "delete",
+	space: " ",
+	up: "arrowup",
+	down: "arrowdown",
 };
 
 /** Parses "Ctrl+Shift+Z" or "Control+Shift+Z" (the last segment is the key; write "Plus", not "+"). */

@@ -5,6 +5,7 @@
  */
 import {
 	Button,
+	Link,
 	MessageBar,
 	MessageBarActions,
 	MessageBarBody,
@@ -16,6 +17,8 @@ import { BarTitle } from "../../../../shared/components/BarTitle";
 import { ArrowClockwise16Regular, Copy16Regular, Dismiss16Regular } from "@fluentui/react-icons";
 import type { ReactElement } from "react";
 import type { PagingNotice } from "../../api/paging";
+import type { RuleFinding } from "../../model/fetchxmlRules";
+import type { NodeId } from "../../model/nodes";
 import { useCopy } from "../../../../shared/feedback/useCopy";
 
 const useStyles = makeStyles({
@@ -39,6 +42,12 @@ export interface ExportError {
 export interface ResultsTabBarsProps {
 	/** Why the last run failed (Dataverse's message) */
 	executeError?: string;
+	/** What kept the query from being sent, the first one shown (#462) */
+	runProblems?: readonly RuleFinding[];
+	/** Selects the row with the problem in the tree */
+	onSelectNode?: (nodeId: NodeId) => void;
+	/** Opens Advisories, which lists every problem */
+	onViewAdvisories?: () => void;
 	/** Runs the query again, as Execute does */
 	onRetryRun?: () => void;
 	onDismissExecuteError?: () => void;
@@ -64,6 +73,9 @@ const DismissButton = ({ onClick }: { onClick?: () => void }) => (
 
 export function ResultsTabBars({
 	executeError,
+	runProblems,
+	onSelectNode,
+	onViewAdvisories,
 	onRetryRun,
 	onDismissExecuteError,
 	isExporting,
@@ -79,6 +91,36 @@ export function ResultsTabBars({
 	const copy = useCopy();
 
 	const bars: ReactElement[] = [];
+
+	const [problem, ...others] = runProblems ?? [];
+	if (problem) {
+		const more = `${others.length} more ${others.length === 1 ? "problem" : "problems"}`;
+		bars.push(
+			<MessageBar key="run-problems" intent="error" layout="multiline">
+				<MessageBarBody>
+					<BarTitle>The query didn't run</BarTitle>
+					{problem.message}{" "}
+					<Link as="button" onClick={() => onSelectNode?.(problem.nodeId)}>
+						Show it in the tree
+					</Link>
+					.
+					{others.length > 0 && (
+						<>
+							{" "}
+							There {others.length === 1 ? "is" : "are"}{" "}
+							<Link as="button" onClick={onViewAdvisories}>
+								{more}
+							</Link>
+							.
+						</>
+					)}
+				</MessageBarBody>
+				<MessageBarActions
+					containerAction={<DismissButton onClick={onDismissExecuteError} />}
+				/>
+			</MessageBar>,
+		);
+	}
 
 	if (executeError) {
 		bars.push(

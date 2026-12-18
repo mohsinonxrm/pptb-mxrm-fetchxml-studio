@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
 	defaultDisplaySettings,
 	normalizeGridDensity,
+	normalizeTreeLabels,
 	type DisplaySettings,
 } from "../../features/fetchxml/model/displaySettings";
 import { normalizeTreeIconStyle } from "../../features/fetchxml/model/treeIcons";
@@ -38,6 +39,7 @@ export function mergeWithDefaults(persisted: unknown): DisplaySettings {
 	return {
 		...merged,
 		gridDensity: normalizeGridDensity(merged.gridDensity),
+		treeLabels: normalizeTreeLabels(merged.treeLabels),
 		treeIconStyle: normalizeTreeIconStyle(merged.treeIconStyle),
 	};
 }
