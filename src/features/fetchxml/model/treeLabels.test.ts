@@ -355,8 +355,11 @@ describe("readableCondition (#283)", () => {
 	});
 
 	it("reads like as the Operator field does: the text inside %…%, or the pattern (#284)", () => {
-		const read = (operator: string, value: string) =>
-			readableCondition(condition({ attribute: "name", operator, value }), en(meta("String")));
+		const read = (operator: ConditionNode["operator"], value: string) =>
+			readableCondition(
+				condition({ attribute: "name", operator, value }),
+				en(meta("String")),
+			);
 		expect(read("like", "%Contoso%")).toEqual({
 			label: "Account Name contains Contoso",
 			caption: "name like = %Contoso%",

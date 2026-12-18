@@ -48,10 +48,12 @@ const ATTRIBUTES = [
 ];
 
 async function show(condition: string, { symbol = "€" as string | null } = {}) {
-	const fetchXmlQuery = vi.fn(async (..._args: unknown[]) =>
-		symbol ? { value: [{ "c.currencysymbol": symbol }] } : { value: [] },
+	const queryData = vi.fn(async (...args: unknown[]) =>
+		String(args[0]).startsWith("organizations")
+			? { value: symbol ? [{ basecurrencyid: { currencysymbol: symbol } }] : [] }
+			: new Promise(() => {}),
 	);
-	installHost({ dataverseAPI: { fetchXmlQuery, queryData: () => new Promise(() => {}) } });
+	installHost({ dataverseAPI: { queryData } });
 	metadataCache.setEntityAttributes("account__all", ATTRIBUTES);
 	metadataCache.setEntityAttributes("account_revenue_detailed", [
 		attribute("revenue", "Money", { MinValue: 0, MaxValue: 100000000000000 }),
@@ -70,7 +72,7 @@ async function show(condition: string, { symbol = "€" as string | null } = {})
 		}),
 	);
 	await flush(5);
-	return { onUpdate, fetchXmlQuery };
+	return { onUpdate, queryData };
 }
 
 /** A Field by its label: its control, hint and the text before the input */
@@ -118,14 +120,16 @@ describe("where a choice's or lookup's label text is (#284, owner decision 1)", 
 
 describe("Money values (#284, owner decision 4)", () => {
 	it("a number field with the organization's currency symbol, every digit kept", async () => {
-		const { onUpdate, fetchXmlQuery } = await show(
+		const { onUpdate, queryData } = await show(
 			'<condition attribute="revenue" operator="gt" value="1000000" />',
 		);
 		const value = fieldOf("Value");
 		expect(value.input?.type).toBe("number");
 		expect(value.input?.value).toBe("1000000");
 		expect(value.before).toBe("€");
-		expect(String(fetchXmlQuery.mock.calls[0]?.[0])).toContain("currencysymbol");
+		expect(queryData.mock.calls.map(([q]) => q)).toContain(
+			"organizations?$select=organizationid&$expand=basecurrencyid($select=currencysymbol)",
+		);
 		await typeInto(value.input, "922337203685477.5807");
 		expect(onUpdate).toHaveBeenLastCalledWith({ value: "922337203685477.5807" });
 	});
@@ -141,6 +145,13 @@ describe("Money values (#284, owner decision 4)", () => {
 		await typeInto(to.input, "7500");
 		// The first as parsed, the one typed as text
 		expect(onUpdate).toHaveBeenLastCalledWith({ value: [1000, "7500"] });
+	});
+
+	it("isn't read for other attributes", async () => {
+		const { queryData } = await show('<condition attribute="name" operator="eq" value="a" />');
+		expect(queryData.mock.calls.some(([q]) => String(q).startsWith("organizations"))).toBe(
+			false,
+		);
 	});
 
 	it("no symbol when the currency can't be read", async () => {

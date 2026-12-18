@@ -1011,13 +1011,11 @@ export function loadBaseCurrencySymbol(): Promise<string | undefined> {
 async function retrieveBaseCurrencySymbol(): Promise<string | undefined> {
 	if (!isDataverseAvailable()) return undefined;
 	try {
-		const result = (await window.dataverseAPI!.fetchXmlQuery(
-			'<fetch top="1"><entity name="organization"><attribute name="organizationid" />' +
-				'<link-entity name="transactioncurrency" from="transactioncurrencyid" to="basecurrencyid" alias="c">' +
-				'<attribute name="currencysymbol" /></link-entity></entity></fetch>',
-		)) as { value?: Record<string, unknown>[] } | Record<string, unknown>[];
-		const rows = Array.isArray(result) ? result : (result.value ?? []);
-		const symbol = rows[0]?.["c.currencysymbol"];
+		// Not a FetchXML query: the app's query requests stay the user's own (verified live 2026-12-17)
+		const result = (await window.dataverseAPI!.queryData(
+			"organizations?$select=organizationid&$expand=basecurrencyid($select=currencysymbol)",
+		)) as { value?: { basecurrencyid?: { currencysymbol?: unknown } }[] };
+		const symbol = result.value?.[0]?.basecurrencyid?.currencysymbol;
 		return typeof symbol === "string" && symbol.trim() ? symbol.trim() : undefined;
 	} catch (error) {
 		console.warn("The base currency couldn't be read:", error);

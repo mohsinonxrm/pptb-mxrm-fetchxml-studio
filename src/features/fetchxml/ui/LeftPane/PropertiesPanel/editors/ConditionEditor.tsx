@@ -268,9 +268,9 @@ export function ConditionEditor({
 	// (FetchXML rejects them on the attribute itself; #284, owner decision 1)
 	const advancedFindOnly = useAdvancedFindOnly();
 	// Money values show the organization's currency symbol (#284, owner decision 4)
-	const baseCurrencySymbol = useBaseCurrencySymbol();
-	const moneySymbol =
-		selectedAttribute?.AttributeType === "Money" ? baseCurrencySymbol : undefined;
+	const isMoney = selectedAttribute?.AttributeType === "Money";
+	const baseCurrencySymbol = useBaseCurrencySymbol(isMoney);
+	const moneySymbol = isMoney ? baseCurrencySymbol : undefined;
 	const labelAttribute =
 		selectedAttribute?.AttributeType && LABEL_TEXT_TYPES.has(selectedAttribute.AttributeType)
 			? entityAttributes.find((a) => a.LogicalName === `${node.attribute}name`)
