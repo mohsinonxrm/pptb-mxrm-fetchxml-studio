@@ -738,13 +738,15 @@ describe("after an add (#282)", () => {
 			await settle();
 			expect(focusedField()).toBe("Attribute");
 			const drawer = active()?.closest("[aria-label^='Properties:']");
-			expect(drawer?.getAttribute("aria-label")).toBe("Properties: Condition");
+			expect(drawer?.getAttribute("aria-label")).toBe(
+				"Properties: Condition · (no attribute)",
+			);
 			// With the drawer open already, the next one goes there too
 			await choose(app, "Shift+F10", rowOf("Account Name"), "Add attribute");
 			await app.waitFor(
 				() =>
 					focusedField() === "Attribute" &&
-					!!active()?.closest("[aria-label='Properties: Attribute']"),
+					!!active()?.closest("[aria-label='Properties: Attribute · (no attribute)']"),
 			);
 		},
 		FLOW_TIMEOUT,

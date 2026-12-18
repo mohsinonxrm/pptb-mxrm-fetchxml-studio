@@ -20,6 +20,7 @@ import { MultiValuePicker } from "../../../../../../shared/components/MultiValue
 import {
 	adaptValueForOperator,
 	getOperatorsForAttribute,
+	operatorLabel,
 	keepsOperator,
 	operatorNeedsTime,
 	operatorRequiresValue,
@@ -45,6 +46,8 @@ import {
 	type Validation,
 } from "../fields";
 import { useEntityInfo } from "../useEditorMetadata";
+import { useAdvancedFindOnly } from "../../../../state/metadataScope";
+import { useBaseCurrencySymbol } from "../../../../../../shared/hooks/useBaseCurrencySymbol";
 import { MetadataLoadWarning } from "../MetadataLoadWarning";
 import { findingFor, worst } from "../ruleFindings";
 import { convertWildcardValue, isWildcardOperator } from "../../../../model/wildcards";
@@ -57,11 +60,22 @@ import { ValueOfPicker, type ValueOfTypeStatus } from "./ValueOfPicker";
  */
 const NOT_COMPARABLE_TYPES = new Set(["MultiSelectPicklist"]);
 import { WildcardValueField } from "./WildcardValueField";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { HierarchyValueField } from "./HierarchyValueField";
 
 const THIS_ENTITY = "__this";
 const OPTION_SET_TYPES = new Set(["Picklist", "State", "Status"]);
-const NUMERIC_TYPES = new Set(["Integer", "BigInt", "Decimal", "Double"]);
+const NUMERIC_TYPES = new Set(["Integer", "BigInt", "Decimal", "Double", "Money"]);
+/** Their label text is on a …name attribute (#284) */
+const LABEL_TEXT_TYPES = new Set([
+	"Picklist",
+	"State",
+	"Status",
+	"Boolean",
+	"Lookup",
+	"Customer",
+	"Owner",
+]);
 /** Attribute types whose value is a GUID: Dataverse rejects anything else (0x80040203 FormatException, #98) */
 const GUID_TYPES = new Set(["Uniqueidentifier", "Lookup", "Customer", "Owner"]);
 /** Operators that take a record ID of a hierarchical entity (query-hierarchical-data, #98) */
@@ -248,6 +262,27 @@ export function ConditionEditor({
 
 	const requiresValue = operatorRequiresValue(node.operator);
 	const operatorDef = availableOperators.find((op) => op.value === node.operator);
+	/** An operator as the Operator field reads it here: "Contains", "Matches pattern" (#284) */
+	const labelOf = (operator: string, value?: unknown) =>
+		operatorLabel(operator, { value, attributeType: selectedAttribute?.AttributeType });
+	// Text operators match a choice's, a two-option's or a lookup's label on its …name attribute
+	// (FetchXML rejects them on the attribute itself; #284, owner decision 1)
+	const advancedFindOnly = useAdvancedFindOnly();
+	// Money values show the organization's currency symbol (#284, owner decision 4)
+	const isMoney = selectedAttribute?.AttributeType === "Money";
+	const baseCurrencySymbol = useBaseCurrencySymbol(isMoney);
+	const moneySymbol = isMoney ? baseCurrencySymbol : undefined;
+	const labelAttribute =
+		selectedAttribute?.AttributeType && LABEL_TEXT_TYPES.has(selectedAttribute.AttributeType)
+			? entityAttributes.find((a) => a.LogicalName === `${node.attribute}name`)
+			: undefined;
+	const labelHint =
+		labelAttribute &&
+		`To match the label text, filter on ${labelAttribute.LogicalName}.${
+			advancedFindOnly && labelAttribute.IsValidForAdvancedFind?.Value === false
+				? " It's listed when Advanced Find only is off, in the scope."
+				: ""
+		}`;
 	// The operator decides the value's shape first, then the attribute's type (#87)
 	const shape = operatorValueShape(node.operator);
 	const requiresTwoValues = shape === "two";
@@ -277,6 +312,11 @@ export function ConditionEditor({
 	// Query Advisor advice on the value (leading wildcards, #97); value-shape findings are shown inline
 	const valueAdvice = findingFor(
 		findings.filter((f) => f.kind === "advice"),
+		"value",
+	);
+	// What Dataverse would reject about the value: under the value, as the header counts it (#284)
+	const valueError = findingFor(
+		findings.filter((f) => f.severity === "error"),
 		"value",
 	);
 	const attributeType = selectedAttribute?.AttributeType;
@@ -345,7 +385,12 @@ export function ConditionEditor({
 			return (
 				<NumericInputPicker
 					attribute={selectedAttribute}
-					value={typeof node.value === "number" ? node.value : undefined}
+					value={
+						typeof node.value === "number" || typeof node.value === "string"
+							? node.value
+							: undefined
+					}
+					contentBefore={moneySymbol}
 					onChange={(val) => onUpdate({ value: val })}
 					placeholder="Enter a number"
 				/>
@@ -394,6 +439,7 @@ export function ConditionEditor({
 						}
 					>
 						<Dropdown
+							positioning={LIST_POSITIONING}
 							value={entityLabel}
 							selectedOptions={[
 								entityTarget?.identifier ?? node.entityname ?? THIS_ENTITY,
@@ -470,6 +516,7 @@ export function ConditionEditor({
 				<InfoField
 					label="Operator"
 					required
+					hint={labelHint}
 					validation={findingFor(findings, "operator")}
 					info={
 						<Info
@@ -490,7 +537,12 @@ export function ConditionEditor({
 					}
 				>
 					<Dropdown
-						value={operatorDef?.label ?? node.operator ?? ""}
+						positioning={LIST_POSITIONING}
+						value={
+							operatorDef
+								? labelOf(operatorDef.value, node.value)
+								: (node.operator ?? "")
+						}
 						selectedOptions={node.operator ? [node.operator] : []}
 						onOptionSelect={(_, data) => {
 							const operator = data.optionValue ?? "";
@@ -524,7 +576,10 @@ export function ConditionEditor({
 						)}
 						{availableOperators.map((op) => (
 							<Option key={op.value} value={op.value}>
-								{op.label}
+								{labelOf(
+									op.value,
+									op.value === node.operator ? node.value : undefined,
+								)}
 							</Option>
 						))}
 					</Dropdown>
@@ -616,6 +671,7 @@ export function ConditionEditor({
 				{requiresValue && requiresMultipleValues && selectedAttribute && (
 					<InfoField
 						label="Values"
+						validation={valueError}
 						info={
 							<Info
 								text="Each value is written as a <value> element."
@@ -638,27 +694,18 @@ export function ConditionEditor({
 					requiresTwoValues &&
 					!requiresMultipleValues &&
 					selectedAttribute && (
-						<InfoField
-							label="Values"
-							info={
-								<Info
-									text="The two values the operator needs, written as <value> elements."
-									href={DOCS.operators}
-								/>
+						// From and To label themselves (#284)
+						<BetweenInputPicker
+							attribute={selectedAttribute}
+							value={
+								Array.isArray(node.value) && node.value.length === 2
+									? [node.value[0], node.value[1]]
+									: [undefined, undefined]
 							}
-						>
-							<BetweenInputPicker
-								attribute={selectedAttribute}
-								value={
-									Array.isArray(node.value) && node.value.length === 2
-										? [node.value[0], node.value[1]]
-										: [undefined, undefined]
-								}
-								onChange={(val) => onUpdate({ value: val })}
-								placeholder1="From"
-								placeholder2="To"
-							/>
-						</InfoField>
+							onChange={(val) => onUpdate({ value: val })}
+							contentBefore={moneySymbol}
+							validation={valueError}
+						/>
 					)}
 
 				{isSingleValue &&
@@ -682,7 +729,7 @@ export function ConditionEditor({
 							}
 						>
 							<RadioGroup
-								layout="horizontal"
+								layout="vertical"
 								value={comparesToAttribute ? "attribute" : "value"}
 								onChange={(_, data) =>
 									onUpdate(
@@ -722,7 +769,7 @@ export function ConditionEditor({
 							key={node.id}
 							operator={node.operator}
 							value={node.value}
-							advice={valueAdvice}
+							advice={worst(valueError, valueAdvice)}
 							onChange={(value) => onUpdate({ value })}
 						/>
 					) : usesHierarchyField ? (
@@ -738,7 +785,7 @@ export function ConditionEditor({
 							label="Value"
 							valueField
 							busy={valueofTypeStatus === "loading"}
-							validation={worst(guidValidation, valueAdvice)}
+							validation={worst(guidValidation, valueError, valueAdvice)}
 							info={
 								<Info
 									text="The value to compare the attribute with."

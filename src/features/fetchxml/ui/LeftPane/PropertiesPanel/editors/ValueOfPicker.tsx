@@ -14,6 +14,7 @@ import { collectLinkEntityReferences } from "../../../../model/treeUtils";
 import { AttributePicker } from "../../../../../../shared/components/AttributePicker";
 import { DOCS } from "../docLinks";
 import { useEditorStyles } from "../editorStyles";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { Info, InfoField, type Validation } from "../fields";
 
 const SAME = "__same";
@@ -164,6 +165,7 @@ export function ValueOfPicker({
 				}
 			>
 				<Dropdown
+					positioning={LIST_POSITIONING}
 					value={current.label}
 					selectedOptions={[current.value]}
 					onOptionSelect={(_, data) => {

@@ -543,6 +543,11 @@ export async function getAttributeDetailedMetadata(
 			typeCast = "Microsoft.Dynamics.CRM.DoubleAttributeMetadata";
 			selectProps = "SchemaName,MaxValue,MinValue,Precision";
 			break;
+		case "Money":
+			// Its range, for the field (#284); no rounding, as its precision is usually its currency's
+			typeCast = "Microsoft.Dynamics.CRM.MoneyAttributeMetadata";
+			selectProps = "SchemaName,MaxValue,MinValue";
+			break;
 		case "DateTime":
 			typeCast = "Microsoft.Dynamics.CRM.DateTimeAttributeMetadata";
 			selectProps = "SchemaName,Format,DateTimeBehavior";
@@ -992,6 +997,29 @@ async function retrieveWhoAmI(): Promise<WhoAmIResponse | null> {
 	} catch (error) {
 		console.error("WhoAmI failed:", error);
 		return null;
+	}
+}
+
+/**
+ * The organization's base currency symbol ("$", "€"), for Money values in conditions (#284, owner
+ * decision 4). Memoized per connection; undefined when it can't be read.
+ */
+export function loadBaseCurrencySymbol(): Promise<string | undefined> {
+	return memoizeForSession("baseCurrencySymbol", retrieveBaseCurrencySymbol, (s) => !!s);
+}
+
+async function retrieveBaseCurrencySymbol(): Promise<string | undefined> {
+	if (!isDataverseAvailable()) return undefined;
+	try {
+		// Not a FetchXML query: the app's query requests stay the user's own (verified live 2026-12-17)
+		const result = (await window.dataverseAPI!.queryData(
+			"organizations?$select=organizationid&$expand=basecurrencyid($select=currencysymbol)",
+		)) as { value?: { basecurrencyid?: { currencysymbol?: unknown } }[] };
+		const symbol = result.value?.[0]?.basecurrencyid?.currencysymbol;
+		return typeof symbol === "string" && symbol.trim() ? symbol.trim() : undefined;
+	} catch (error) {
+		console.warn("The base currency couldn't be read:", error);
+		return undefined;
 	}
 }
 

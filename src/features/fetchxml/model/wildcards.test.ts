@@ -117,8 +117,13 @@ describe("convertWildcardValue", () => {
 		["like", "not-like", "%abc%", "%abc%"],
 		// A custom pattern is kept as written
 		["like", "begins-with", "a_b%c", "a_b%c"],
+		// Equals → Contains: %text%, its wildcards as characters (#284)
+		["eq", "like", "abc", "%abc%"],
+		["ne", "not-like", "50%", "%50[%]%"],
+		["eq", "like", 1000, "%1000%"],
+		["eq", "like", "", ""],
 		// Other operators keep the value
-		["eq", "like", "abc", "abc"],
+		["eq", "begins-with", "abc", "abc"],
 		["like", "eq", "%abc%", "%abc%"],
 		["like", "begins-with", undefined, undefined],
 	])("%s → %s: %s → %s", (from, to, value, expected) => {

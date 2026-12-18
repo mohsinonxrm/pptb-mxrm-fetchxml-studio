@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, flush, installHost, removeHost, render } from "../../../../shared/testing/ui";
 import { EditorSyncContext, type EditorSyncResult } from "../RightPane/editorSync";
 import { parseFetchXml } from "../../model/fetchxmlParser";
-import { useSaveViewCommand, type SaveViewCommandOptions } from "./useSaveViewCommand";
+import {
+	NO_DETAILS_REASON,
+	NO_QUERY_REASON,
+	useSaveViewCommand,
+	type SaveViewCommandOptions,
+} from "./useSaveViewCommand";
 
 const SYNCED = "<fetch><entity name='nosuchentity'><attribute name='name'/></entity></fetch>";
 const OTHER = "<fetch><entity name='account'><attribute name='name'/></entity></fetch>";
@@ -30,11 +35,14 @@ const base = (extra: Partial<SaveViewCommandOptions> = {}): SaveViewCommandOptio
 });
 
 let syncResult: EditorSyncResult;
-const show = (props: SaveViewCommandOptions) =>
+const show = (
+	props: SaveViewCommandOptions,
+	editor: { editorHasContent?: boolean; editorMatchesTree?: boolean } = {},
+) =>
 	render(
 		createElement(
 			EditorSyncContext.Provider,
-			{ value: { sync: async () => syncResult, editorHasContent: true } },
+			{ value: { sync: async () => syncResult, editorHasContent: true, ...editor } },
 			createElement(Probe, props),
 		),
 	);
@@ -148,26 +156,42 @@ describe("a save waiting for the synced tree (#373)", () => {
 		expect(dialogOpen()).toBe(true);
 	});
 
-	it("gives way to a newer save", async () => {
+	it("gives way to a newer save, which says why it can't open without the details (#407)", async () => {
 		const onSaveStart = vi.fn();
-		await show(base({ onSaveStart }));
+		const onCancel = vi.fn();
+		await show(base({ onSaveStart, onCancel }));
 		await press();
-		await show(
-			base({
-				onSaveStart,
-				fetchXml: SYNCED,
-				entityLogicalName: "nosuchentity",
-				objectTypeCode: 0,
-				primaryIdAttribute: "",
-			}),
-		);
-		// A later Save of the tree as it is: it opens at once
+		const waiting = base({
+			onSaveStart,
+			onCancel,
+			fetchXml: SYNCED,
+			entityLogicalName: "nosuchentity",
+			objectTypeCode: 0,
+			primaryIdAttribute: "",
+		});
+		await show(waiting);
+		// A later Save of the tree as it is, pressed before Save showed disabled: it stops and says why
 		syncResult = { status: "unchanged" };
 		await press();
 		expect(onSaveStart).toHaveBeenCalledTimes(2);
+		expect(onCancel).toHaveBeenCalledOnce();
+		expect(document.body.textContent).toContain("Can't save yet");
+		expect(document.body.textContent).toContain(NO_DETAILS_REASON);
+		expect(dialogOpen()).toBe(false);
+		// The details arrive: the replaced save doesn't open the dialog
+		await show({ ...waiting, objectTypeCode: 5, primaryIdAttribute: "nosuchentityid" });
+		expect(dialogOpen()).toBe(false);
+	});
+
+	it("drops a waiting save when a newer one opens at once (#373)", async () => {
+		// The editor's FetchXML went to the tree; the tree hasn't reached it yet
+		await show(base());
+		await press();
+		expect(dialogOpen()).toBe(false);
+		// Save again with the tree as it is, its details loaded: it opens at once
+		syncResult = { status: "unchanged" };
+		await press();
 		expect(dialogOpen()).toBe(true);
-		// Closed without saving; then the entity's details arrive late: the earlier, replaced save
-		// doesn't open the dialog again
 		await act(async () => {
 			document
 				.querySelector<HTMLElement>('[role="dialog"]')
@@ -175,9 +199,9 @@ describe("a save waiting for the synced tree (#373)", () => {
 		});
 		await flush(5);
 		expect(dialogOpen()).toBe(false);
+		// The first save's FetchXML and details arrive later: it was replaced, so nothing opens
 		await show(
 			base({
-				onSaveStart,
 				fetchXml: SYNCED,
 				entityLogicalName: "nosuchentity",
 				objectTypeCode: 5,
@@ -185,5 +209,58 @@ describe("a save waiting for the synced tree (#373)", () => {
 			}),
 		);
 		expect(dialogOpen()).toBe(false);
+	});
+
+	it("never opens without the entity's details when the editor matches the tree (#407)", async () => {
+		const onCancel = vi.fn();
+		syncResult = { status: "unchanged" };
+		await show(base({ onCancel, objectTypeCode: 0, primaryIdAttribute: "" }));
+		await press();
+		expect(dialogOpen()).toBe(false);
+		// Ended at once, as a cancel, so nothing waits for details that may never come
+		expect(onCancel).toHaveBeenCalledOnce();
+		// The tree moves on before they come: dropped, as a cancel
+		await show(
+			base({
+				onCancel,
+				fetchXml: SYNCED,
+				entityLogicalName: "nosuchentity",
+				objectTypeCode: 0,
+				primaryIdAttribute: "",
+			}),
+		);
+		expect(onCancel).toHaveBeenCalledOnce();
+		expect(dialogOpen()).toBe(false);
+	});
+});
+
+describe("Save while the entity's details are missing (#407)", () => {
+	const noDetails = { objectTypeCode: 0, primaryIdAttribute: "", disabled: true };
+
+	it("is disabled with the reason when the editor matches the tree", async () => {
+		await show(base(noDetails), { editorMatchesTree: true });
+		expect(latest.command.disabledReason).toBe(NO_DETAILS_REASON);
+		expect(NO_DETAILS_REASON).toBe("The entity's details haven't loaded");
+	});
+
+	it("is disabled with the reason in tree mode too", async () => {
+		await show(base(noDetails), { editorHasContent: false });
+		expect(latest.command.disabledReason).toBe(NO_DETAILS_REASON);
+	});
+
+	it("stays available when the editor's FetchXML is other than the tree's: it loads first (#102)", async () => {
+		await show(base(noDetails), { editorMatchesTree: false });
+		expect(latest.command.disabledReason).toBeUndefined();
+		await show(base({ ...noDetails, fetchXml: "" }), { editorMatchesTree: false });
+		expect(latest.command.disabledReason).toBeUndefined();
+	});
+
+	it("asks for an entity when there's no query, and is available once the details are in", async () => {
+		await show(base({ fetchXml: "", entityLogicalName: "", disabled: true }), {
+			editorHasContent: false,
+		});
+		expect(latest.command.disabledReason).toBe(NO_QUERY_REASON);
+		await show(base(), { editorMatchesTree: true });
+		expect(latest.command.disabledReason).toBeUndefined();
 	});
 });
