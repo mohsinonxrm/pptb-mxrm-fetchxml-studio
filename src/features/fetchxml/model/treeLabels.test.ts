@@ -354,6 +354,18 @@ describe("readableCondition (#283)", () => {
 		);
 	});
 
+	it("reads like as the Operator field does: the text inside %…%, or the pattern (#284)", () => {
+		const read = (operator: string, value: string) =>
+			readableCondition(condition({ attribute: "name", operator, value }), en(meta("String")));
+		expect(read("like", "%Contoso%")).toEqual({
+			label: "Account Name contains Contoso",
+			caption: "name like = %Contoso%",
+		});
+		expect(read("not-like", "%a%").label).toBe("Account Name does not contain a");
+		expect(read("like", "Con%").label).toBe("Account Name matches pattern Con%");
+		expect(read("like", "%[%]%").label).toBe("Account Name contains %");
+	});
+
 	it("labels every operator in the operator table (golden)", () => {
 		// The first of these types each operator applies to, with a value of its shape
 		const PREFERRED = [

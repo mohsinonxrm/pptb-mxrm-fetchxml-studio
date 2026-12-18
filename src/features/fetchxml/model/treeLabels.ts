@@ -464,7 +464,7 @@ export function readableCondition(
 	if (!hasValue(condition.value)) return { label: subject, caption: logical };
 	// Contains %a%: the text inside the wildcards, as the Text field shows it
 	const contained =
-		LIKE_OPERATORS.has(condition.operator) && words.endsWith("contain")
+		LIKE_OPERATORS.has(condition.operator) && /^(contains|does not contain)$/.test(words)
 			? parseWildcardValue(condition.operator, condition.value).text
 			: undefined;
 	const values =
