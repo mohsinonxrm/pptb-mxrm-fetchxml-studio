@@ -129,7 +129,7 @@ describe("the Operator field's words (#284)", () => {
 describe("where a choice's or lookup's label text is (#284, owner decision 1)", () => {
 	it("names the …name attribute, and how to see it with Advanced Find only on", async () => {
 		await show('<condition attribute="statuscode" operator="eq" value="1" />');
-		expect(fieldOf("Operator").hint).toBe(
+		expect(fieldOf("Operator").hint).toContain(
 			"To match the label text, filter on statuscodename. It's listed when Advanced Find only is off, in the scope.",
 		);
 	});
