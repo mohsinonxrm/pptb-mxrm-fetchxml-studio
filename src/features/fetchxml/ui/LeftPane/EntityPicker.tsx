@@ -25,7 +25,10 @@ const useStyles = makeStyles({
 		display: "flex",
 		flexDirection: "column",
 		minWidth: 0,
+		// A long logical name wraps instead of scrolling the list sideways (#453)
+		overflowWrap: "anywhere",
 	},
+	listbox: { overflowX: "hidden" },
 	caption: {
 		color: tokens.colorNeutralForeground3,
 		fontSize: tokens.fontSizeBase200,
@@ -121,6 +124,9 @@ export function EntityPicker({
 			{...pickerProps}
 			className={styles.combobox}
 			input={{ className: styles.input }}
+			listbox={{ className: styles.listbox }}
+			// Logical names aren't words (#453)
+			spellCheck={false}
 			aria-label={ariaLabel}
 			aria-labelledby={ariaLabelledBy}
 			aria-describedby={ariaDescribedBy}

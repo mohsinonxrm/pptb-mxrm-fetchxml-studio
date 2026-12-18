@@ -8,6 +8,7 @@ import { Combobox, useComboboxFilter } from "@fluentui/react-components";
 import { loadEntityAttributes } from "../../features/fetchxml/api/dataverseMetadata";
 import { useAdvancedFindOnly } from "../../features/fetchxml/state/metadataScope";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
+import { LIST_POSITIONING } from "./listPositioning";
 import { PICKER_FILTER, matchPickerOptions, usePickerText } from "./usePickerText";
 
 interface AttributePickerProps {
@@ -104,6 +105,9 @@ export function AttributePicker({
 		// (and crashes the app) if the prop disappears.
 		return (
 			<Combobox
+				positioning={LIST_POSITIONING}
+				// Logical names aren't words (#453)
+				spellCheck={false}
 				selectedOptions={selectedOptions}
 				value={picked}
 				onChange={(ev) => onChange(ev.target.value)}
@@ -115,6 +119,9 @@ export function AttributePicker({
 
 	return (
 		<Combobox
+			positioning={LIST_POSITIONING}
+			// Logical names aren't words (#453)
+			spellCheck={false}
 			{...pickerProps}
 			selectedOptions={selectedOptions}
 			placeholder={

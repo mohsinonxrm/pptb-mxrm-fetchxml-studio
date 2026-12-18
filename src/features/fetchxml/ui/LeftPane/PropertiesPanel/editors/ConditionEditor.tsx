@@ -60,6 +60,7 @@ import { ValueOfPicker, type ValueOfTypeStatus } from "./ValueOfPicker";
  */
 const NOT_COMPARABLE_TYPES = new Set(["MultiSelectPicklist"]);
 import { WildcardValueField } from "./WildcardValueField";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { HierarchyValueField } from "./HierarchyValueField";
 
 const THIS_ENTITY = "__this";
@@ -438,6 +439,7 @@ export function ConditionEditor({
 						}
 					>
 						<Dropdown
+							positioning={LIST_POSITIONING}
 							value={entityLabel}
 							selectedOptions={[
 								entityTarget?.identifier ?? node.entityname ?? THIS_ENTITY,
@@ -535,6 +537,7 @@ export function ConditionEditor({
 					}
 				>
 					<Dropdown
+						positioning={LIST_POSITIONING}
 						value={
 							operatorDef
 								? labelOf(operatorDef.value, node.value)

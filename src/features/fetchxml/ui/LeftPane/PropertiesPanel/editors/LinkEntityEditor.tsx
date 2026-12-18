@@ -49,6 +49,7 @@ import {
 	SectionHeading,
 	type Validation,
 } from "../fields";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { findingFor } from "../ruleFindings";
 
 /** Descriptions follow the link-entity reference and filter-rows (including the inverted all / not all). */
@@ -515,6 +516,7 @@ export function LinkEntityEditor({
 					}
 				>
 					<Dropdown
+						positioning={LIST_POSITIONING}
 						value={LINK_TYPES[node.linkType]?.label ?? node.linkType}
 						selectedOptions={[node.linkType]}
 						onOptionSelect={(_, data) =>
