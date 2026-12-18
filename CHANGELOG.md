@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0-beta.2] - 2026-12-17
+
 ### ✨ Added
 
 - **Money values in Properties (#284).** A currency attribute's value is a number field with the organization's base currency symbol (read once per connection), and keeps every digit as typed. **Between** and **Not between** were two empty boxes on a currency attribute; they're now a **From** and a **To** field, for numbers, currency and dates, and show values loaded from FetchXML, which they also left empty (owner decision, 2026-12-17).
