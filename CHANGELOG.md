@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0-beta.3] - 2026-12-18
+
 ### ✨ Added
 
 - **The Properties header (#284).** The selected node's name is the heading of Properties ("Condition · Annual Revenue", "Filter (and)", "Query options"), with its icon, its error count and a **More actions** (…) menu with the node's own commands from its tree row (Duplicate, Copy FetchXML for this node, Change entity… on the root entity, and Delete). Each error is also said at its field: a condition missing its value now says so under **Value**. Under it, the path ("Query › Account › Filter (and) › Annual Revenue"); select a part to go to that node. In a narrow window the drawer's title, and the bar that opens it, name the node the same way, by display names (design D).
