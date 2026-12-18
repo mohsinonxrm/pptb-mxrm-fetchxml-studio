@@ -193,7 +193,16 @@ const rows: [string, OperatorAttributeInfo, string[], boolean?][] = [
 	[
 		"Virtual (label)",
 		{ AttributeType: "Virtual", AttributeTypeName: { Value: "VirtualType" } },
-		["eq", "like", ...NULL],
+		[
+			"eq",
+			"like",
+			"not-like",
+			"begins-with",
+			"not-begin-with",
+			"ends-with",
+			"not-end-with",
+			...NULL,
+		],
 	],
 	["Image", { AttributeType: "Virtual", AttributeTypeName: { Value: "ImageType" } }, NULL],
 	["File", { AttributeType: "Virtual", AttributeTypeName: { Value: "FileType" } }, NULL],

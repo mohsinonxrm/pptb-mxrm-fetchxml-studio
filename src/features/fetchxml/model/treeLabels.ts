@@ -18,7 +18,8 @@ import type {
 import type { AttributeMetadata } from "../api/pptbClient";
 import type { TreeLabels } from "./displaySettings";
 import { NON_RETURNING_LINK_TYPES } from "./fetchxmlRules";
-import { ALL_OPERATORS } from "./operators";
+import { ALL_OPERATORS, operatorLabel } from "./operators";
+import { LIKE_OPERATORS, parseWildcardValue } from "./wildcards";
 
 /** A link-entity whose entity hasn't been chosen yet (#455), as "(no attribute)" in a condition */
 export const NO_ENTITY = "(no entity)";
@@ -341,11 +342,17 @@ const CHOICE_TYPES = new Set(["Picklist", "State", "Status"]);
 const LOOKUP_TYPES = new Set(["Lookup", "Customer", "Owner"]);
 const GUID = /^\{?([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i;
 
-/** The operator's words in a sentence: "Does not equal" → "does not equal", "In (list)" → "in" */
-function operatorWords(operator: string): { words: string; requiresValue: boolean } {
+/**
+ * The operator's words in a sentence, as the Operator field reads it for this value (#284): "Does not
+ * equal" → "does not equal", like %a% → "contains", "Contains data (any time)" → "contains data"
+ */
+function operatorWords(
+	operator: string,
+	context: { value?: unknown; attributeType?: string } = {},
+): { words: string; requiresValue: boolean } {
 	const op = operatorDefinition(operator);
 	if (!op) return { words: operator, requiresValue: true };
-	const label = op.label.replace(/\s*\([^)]*\)$/, "");
+	const label = operatorLabel(operator, context).replace(/\s*\([^)]*\)$/, "");
 	return {
 		words: label.charAt(0).toLowerCase() + label.slice(1),
 		requiresValue: op.requiresValue,
@@ -443,7 +450,10 @@ export function readableCondition(
 	if (!condition.attribute || !condition.operator || !attributeName) return { label: logical };
 	// A link-entity's attribute keeps its entityname, as orders do: "pc.Created On today"
 	const display = `${entityPrefix(condition.entityname)}${attributeName}`;
-	const { words, requiresValue } = operatorWords(condition.operator);
+	const { words, requiresValue } = operatorWords(condition.operator, {
+		value: condition.value,
+		attributeType: ctx.attribute?.AttributeType,
+	});
 	const subject = `${display} ${words}`;
 	if (!requiresValue) return { label: subject, caption: logical };
 	if (condition.valueof)
@@ -452,7 +462,17 @@ export function readableCondition(
 			caption: logical,
 		};
 	if (!hasValue(condition.value)) return { label: subject, caption: logical };
-	const values = Array.isArray(condition.value) ? condition.value : [condition.value!];
+	// Contains %a%: the text inside the wildcards, as the Text field shows it
+	const contained =
+		LIKE_OPERATORS.has(condition.operator) && words.endsWith("contain")
+			? parseWildcardValue(condition.operator, condition.value).text
+			: undefined;
+	const values =
+		contained !== undefined
+			? [contained]
+			: Array.isArray(condition.value)
+				? condition.value
+				: [condition.value!];
 	const parts = values.map((v) => valueWords(v, condition, ctx));
 	const op = operatorDefinition(condition.operator);
 	// between / not-between: "between 1 and 5"

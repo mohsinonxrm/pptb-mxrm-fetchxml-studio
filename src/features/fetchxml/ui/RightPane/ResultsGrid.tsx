@@ -74,7 +74,7 @@ import {
 	type ColumnFilterTarget,
 	type NewCondition,
 } from "../../model/columnFilters";
-import { ALL_OPERATORS, operatorRequiresValue } from "../../model/operators";
+import { operatorLabel, operatorRequiresValue } from "../../model/operators";
 import { collectAllLinkEntities } from "../../model/treeUtils";
 import { ConditionEditor } from "../LeftPane/PropertiesPanel/editors/ConditionEditor";
 import { HighlightText } from "./HighlightText";
@@ -1267,8 +1267,7 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 				: `${attribute?.DisplayName?.UserLocalizedLabel?.Label ?? c.attribute}${c.entityname ? ` (${c.entityname})` : ""}`;
 			// A column filter edited in Properties can have its operator cleared (1.4.3: never throw here)
 			const operator = (
-				ALL_OPERATORS.find((o) => o.value === c.operator)?.label ??
-				c.operator ??
+				(c.operator && operatorLabel(c.operator, { value: c.value })) ??
 				""
 			).toLowerCase();
 			const values =

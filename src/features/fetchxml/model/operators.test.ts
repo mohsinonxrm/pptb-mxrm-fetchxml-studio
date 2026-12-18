@@ -8,6 +8,8 @@ import {
 	operatorNeedsTime,
 	operatorRequiresValue,
 	operatorValueShape,
+	operatorLabel,
+	type OperatorAttributeInfo,
 } from "./operators";
 
 describe("operatorRequiresValue", () => {
@@ -185,8 +187,20 @@ describe("getOperatorsForAttribute: attribute types shown with Advanced Find onl
 			(o) => o.value,
 		);
 
-	it('Virtual "...name" label attributes: null, not-null, eq and like', () => {
-		expect(ops("Virtual", "VirtualType").sort()).toEqual(["eq", "like", "not-null", "null"]);
+	it('Virtual "...name" label attributes: null, not-null, eq and every text operator (#284)', () => {
+		// Verified live 2026-12-17 on statuscodename, statecodename, industrycodename, creditonholdname and
+		// primarycontactidname: like, not-like, begins-with, not-begin-with, ends-with and not-end-with run
+		expect(ops("Virtual", "VirtualType").sort()).toEqual([
+			"begins-with",
+			"ends-with",
+			"eq",
+			"like",
+			"not-begin-with",
+			"not-end-with",
+			"not-like",
+			"not-null",
+			"null",
+		]);
 	});
 
 	it.each([
@@ -214,11 +228,144 @@ describe("operator labels: the model-driven app's words (#231)", () => {
 		expect(label("null")).toBe("Does not contain data");
 		expect(label("not-null")).toBe("Contains data");
 	});
-	it("uses the app's lowercase x, and Like keeps its pattern", () => {
+	it("uses the app's lowercase x, and Contains for like (#284)", () => {
 		expect(label("last-x-days")).toBe("Last x days");
 		expect(label("olderthan-x-hours")).toBe("Older than x hours");
-		expect(label("like")).toBe("Like (pattern)");
+		expect(label("like")).toBe("Contains");
+		expect(label("not-like")).toBe("Does not contain");
 		expect(label("ne")).toBe("Does not equal");
 		expect(label("ge")).toBe("Is greater than or equal to");
+	});
+});
+
+describe("the Operator list's order and words (#284, owner decisions of 2026-12-17)", () => {
+	const order = (AttributeType: string, extra: Partial<OperatorAttributeInfo> = {}) =>
+		getOperatorsForAttribute({ AttributeType, ...extra }, true).map((op) => op.label);
+
+	it("text: the app's order, with In and Not in after Does not equal", () => {
+		expect(order("String")).toEqual([
+			"Equals",
+			"Does not equal",
+			"In",
+			"Not in",
+			"Contains",
+			"Does not contain",
+			"Begins with",
+			"Does not begin with",
+			"Ends with",
+			"Does not end with",
+			"Is greater than",
+			"Is greater than or equal to",
+			"Is less than",
+			"Is less than or equal to",
+			"Contains data",
+			"Does not contain data",
+		]);
+	});
+
+	it("numbers and currency: the comparisons, then Between and Not between", () => {
+		const numbers = [
+			"Equals",
+			"Does not equal",
+			"In",
+			"Not in",
+			"Is greater than",
+			"Is greater than or equal to",
+			"Is less than",
+			"Is less than or equal to",
+			"Between",
+			"Not between",
+			"Contains data",
+			"Does not contain data",
+		];
+		expect(order("Money")).toEqual(numbers);
+		expect(order("Decimal")).toEqual(numbers);
+		expect(order("Integer")).toEqual([...numbers, "Equals user language"]);
+	});
+
+	it("owners: the user operators first, as the app lists them", () => {
+		expect(order("Owner").slice(0, 8)).toEqual([
+			"Equals current user",
+			"Does not equal current user",
+			"Equals current user or their reporting hierarchy",
+			"Equals current user and their teams or their reporting hierarchy and their teams",
+			"Equals current user's teams",
+			"Equals current user or user's teams",
+			"Equals",
+			"Does not equal",
+		]);
+	});
+
+	it("a primary key: the hierarchy operators after the user and business unit ones", () => {
+		const key = order("Uniqueidentifier", { IsPrimaryId: true });
+		expect(key.slice(-7)).toEqual([
+			"Equals current business unit",
+			"Does not equal current business unit",
+			"Under",
+			"Not under",
+			"Equals or under",
+			"Above",
+			"Equals or above",
+		]);
+	});
+
+	it("dates: On, On or after, On or before, the comparisons, then the app's list", () => {
+		const dates = order("DateTime");
+		expect(dates.slice(0, 14)).toEqual([
+			"On",
+			"On or after",
+			"On or before",
+			"Equals",
+			"Does not equal",
+			"Is greater than",
+			"Is greater than or equal to",
+			"Is less than",
+			"Is less than or equal to",
+			"Between",
+			"Not between",
+			"Yesterday",
+			"Today",
+			"Tomorrow",
+		]);
+		expect(dates.slice(-3)).toEqual([
+			"In fiscal period and year",
+			"In or after fiscal period",
+			"In or before fiscal period",
+		]);
+		// Every date operator is listed, once
+		expect(new Set(dates).size).toBe(dates.length);
+	});
+
+	it("every operator has an order for its types", () => {
+		for (const type of [
+			"String",
+			"Integer",
+			"Money",
+			"DateTime",
+			"Owner",
+			"Picklist",
+			"Lookup",
+		])
+			expect(order(type)).toEqual([...new Set(order(type))]);
+	});
+});
+
+describe("operatorLabel (#284, owner decision 2)", () => {
+	it("like reads Contains for %text%, or nothing yet, and Matches pattern otherwise", () => {
+		expect(operatorLabel("like")).toBe("Contains");
+		expect(operatorLabel("like", { value: "%Contoso%" })).toBe("Contains");
+		expect(operatorLabel("like", { value: "Con%" })).toBe("Matches pattern");
+		expect(operatorLabel("like", { value: "Con_oso" })).toBe("Matches pattern");
+		expect(operatorLabel("not-like", { value: "%a%" })).toBe("Does not contain");
+		expect(operatorLabel("not-like", { value: "a%b" })).toBe("Does not match pattern");
+	});
+
+	it("Contains data on a date reads (any time), as in the app; neq reads as ne", () => {
+		expect(operatorLabel("not-null", { attributeType: "DateTime" })).toBe(
+			"Contains data (any time)",
+		);
+		expect(operatorLabel("not-null", { attributeType: "String" })).toBe("Contains data");
+		expect(operatorLabel("neq")).toBe("Does not equal");
+		expect(operatorLabel("fxs-unknown")).toBe("fxs-unknown");
 	});
 });

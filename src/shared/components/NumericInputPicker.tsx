@@ -1,7 +1,10 @@
 /**
  * Shared Numeric Input Picker component using Fluent UI v9 Input
- * Handles Integer, BigInt, Decimal, and Double attribute types
+ * Handles Integer, BigInt, Decimal, Double and Money attribute types
  * Sets min/max values and precision based on metadata
+ *
+ * Money (#284): written as typed, so a value keeps every digit (922337203685477.5807 is past what a
+ * JavaScript number holds); no rounding, as its precision is usually its currency's.
  */
 
 import { useState, useEffect } from "react";
@@ -11,10 +14,18 @@ import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
 interface NumericInputPickerProps {
 	attribute: AttributeMetadata;
 	value?: number | string;
-	onChange: (value: number | undefined) => void;
+	/** A Money value is the text as typed */
+	onChange: (value: number | string | undefined) => void;
 	placeholder?: string;
 	disabled?: boolean;
+	/** Before the number: a currency symbol */
+	contentBefore?: string;
+	/** Its accessible name, when no Field label names it */
+	"aria-label"?: string;
 }
+
+/** A number as written: digits, an optional sign and decimals */
+const NUMBER_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 
 export function NumericInputPicker({
 	attribute,
@@ -22,7 +33,10 @@ export function NumericInputPicker({
 	onChange,
 	placeholder = "Enter a number",
 	disabled = false,
+	contentBefore,
+	"aria-label": ariaLabel,
 }: NumericInputPickerProps) {
+	const isMoney = attribute.AttributeType === "Money";
 	const inputId = useId("numeric-input");
 	const [inputValue, setInputValue] = useState<string>("");
 
@@ -42,13 +56,15 @@ export function NumericInputPicker({
 
 	// Sync input value with prop value
 	useEffect(() => {
-		if (value !== undefined && value !== null && value !== "") {
+		if (isMoney && typeof value === "string" && NUMBER_TEXT.test(value.trim())) {
+			setInputValue(value.trim());
+		} else if (value !== undefined && value !== null && value !== "") {
 			const numValue = typeof value === "number" ? value : parseFloat(String(value));
 			setInputValue(isNaN(numValue) ? String(value) : formatNumber(numValue));
 		} else {
 			setInputValue("");
 		}
-	}, [value]);
+	}, [value, isMoney]);
 
 	// Determine input step based on attribute type and precision
 	const getStep = (): number | undefined => {
@@ -103,6 +119,10 @@ export function NumericInputPicker({
 			return;
 		}
 
+		if (isMoney) {
+			if (NUMBER_TEXT.test(newValue.trim())) onChange(newValue.trim());
+			return;
+		}
 		const parsed = parseFloat(newValue);
 		if (!isNaN(parsed)) {
 			// Round to precision to avoid floating-point errors
@@ -123,6 +143,18 @@ export function NumericInputPicker({
 			// Invalid number, clear
 			setInputValue("");
 			onChange(undefined);
+			return;
+		}
+
+		if (isMoney) {
+			// Outside the column's range, it's brought to the nearest end, as for other numbers
+			const tooLow = attribute.MinValue !== undefined && parsed < attribute.MinValue;
+			const tooHigh = attribute.MaxValue !== undefined && parsed > attribute.MaxValue;
+			if (tooLow || tooHigh) {
+				const end = tooLow ? attribute.MinValue! : attribute.MaxValue!;
+				setInputValue(String(end));
+				onChange(String(end));
+			}
 			return;
 		}
 
@@ -154,9 +186,11 @@ export function NumericInputPicker({
 			onBlur={handleBlur}
 			placeholder={placeholder}
 			disabled={disabled}
+			contentBefore={contentBefore}
+			aria-label={ariaLabel}
 			min={attribute.MinValue}
 			max={attribute.MaxValue}
-			step={getStep()}
+			step={isMoney ? "any" : getStep()}
 		/>
 	);
 }

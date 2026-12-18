@@ -1,9 +1,10 @@
 /**
- * Input picker for operators that require TWO values (e.g., between, not-between, in-fiscal-period-and-year)
- * Displays two input fields side-by-side with an "and" label between them
+ * The two values of between and not-between (#284): From and To, one above the other, each a Field.
+ * Numbers, Money (with the organization's currency symbol) and dates. Values from FetchXML come as
+ * text (<value> elements) and are shown as written.
  */
 
-import { Label, makeStyles, tokens } from "@fluentui/react-components";
+import { Field, makeStyles, tokens } from "@fluentui/react-components";
 import { NumericInputPicker } from "./NumericInputPicker";
 import { DateTimeInputPicker } from "./DateTimeInputPicker";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
@@ -13,13 +14,9 @@ import { useDataverseTimeZone } from "../hooks/useDataverseTimeZone";
 const useStyles = makeStyles({
 	container: {
 		display: "flex",
-		alignItems: "center",
-		gap: tokens.spacingHorizontalM,
+		flexDirection: "column",
+		gap: tokens.spacingVerticalS,
 		width: "100%",
-	},
-	inputWrapper: {
-		flex: 1,
-		minWidth: "120px",
 	},
 	// Like a Field hint, once under both dates (#207)
 	hint: {
@@ -27,96 +24,61 @@ const useStyles = makeStyles({
 		fontSize: tokens.fontSizeBase200,
 		lineHeight: tokens.lineHeightBase200,
 	},
-	separator: {
-		color: tokens.colorNeutralForeground3,
-		fontWeight: tokens.fontWeightSemibold,
-		paddingInline: tokens.spacingHorizontalXS,
-	},
 });
+
+type Bound = number | string | undefined;
 
 interface BetweenInputPickerProps {
 	attribute: AttributeMetadata;
-	value?: [number | string | undefined, number | string | undefined]; // Tuple [value1, value2]
-	onChange: (value: [number | string | undefined, number | string | undefined]) => void;
-	placeholder1?: string;
-	placeholder2?: string;
+	value?: [Bound, Bound];
+	onChange: (value: [Bound, Bound]) => void;
+	/** Before each number: the currency symbol, for Money */
+	contentBefore?: string;
 }
 
-/**
- * BetweenInputPicker component for dual-value operators like 'between', 'not-between'
- */
+const NUMERIC = new Set(["Integer", "BigInt", "Decimal", "Double", "Money"]);
+
 export function BetweenInputPicker({
 	attribute,
 	value = [undefined, undefined],
 	onChange,
-	placeholder1 = "Start value",
-	placeholder2 = "End value",
+	contentBefore,
 }: BetweenInputPickerProps) {
 	const styles = useStyles();
-
 	const [value1, value2] = value;
-
-	// Dates come as the condition's text, written for the column's behaviour (#207)
-	const handleValue1Change = (newValue: number | string | undefined) =>
-		onChange([newValue, value2]);
-	const handleValue2Change = (newValue: number | string | undefined) =>
-		onChange([value1, newValue]);
-
-	const isNumeric =
-		attribute.AttributeType === "Integer" ||
-		attribute.AttributeType === "BigInt" ||
-		attribute.AttributeType === "Decimal" ||
-		attribute.AttributeType === "Double";
-
+	const isNumeric = NUMERIC.has(attribute.AttributeType ?? "");
 	const isDateTime = attribute.AttributeType === "DateTime";
 	const timeZone = useDataverseTimeZone();
 	const hint = isDateTime
 		? timeZoneHint(dateValueContext(attribute, undefined, timeZone), timeZone)
 		: undefined;
 
+	const bound = (label: string, current: Bound, set: (v: Bound) => void) => (
+		<Field label={label} required>
+			{isNumeric ? (
+				<NumericInputPicker
+					attribute={attribute}
+					value={current}
+					onChange={set}
+					contentBefore={contentBefore}
+				/>
+			) : isDateTime ? (
+				<DateTimeInputPicker
+					attribute={attribute}
+					value={typeof current === "string" ? current : undefined}
+					onChange={set}
+					showTimeZoneHint={false}
+				/>
+			) : (
+				<span />
+			)}
+		</Field>
+	);
+
 	return (
-		<div>
-			<div className={styles.container}>
-				<div className={styles.inputWrapper}>
-					{isNumeric ? (
-						<NumericInputPicker
-							attribute={attribute}
-							value={typeof value1 === "number" ? value1 : undefined}
-							onChange={handleValue1Change}
-							placeholder={placeholder1}
-						/>
-					) : isDateTime ? (
-						<DateTimeInputPicker
-							attribute={attribute}
-							value={typeof value1 === "string" ? value1 : undefined}
-							onChange={handleValue1Change}
-							placeholder={placeholder1}
-							showTimeZoneHint={false}
-						/>
-					) : null}
-				</div>
-
-				<Label className={styles.separator}>and</Label>
-
-				<div className={styles.inputWrapper}>
-					{isNumeric ? (
-						<NumericInputPicker
-							attribute={attribute}
-							value={typeof value2 === "number" ? value2 : undefined}
-							onChange={handleValue2Change}
-							placeholder={placeholder2}
-						/>
-					) : isDateTime ? (
-						<DateTimeInputPicker
-							attribute={attribute}
-							value={typeof value2 === "string" ? value2 : undefined}
-							onChange={handleValue2Change}
-							placeholder={placeholder2}
-							showTimeZoneHint={false}
-						/>
-					) : null}
-				</div>
-			</div>
+		<div className={styles.container}>
+			{bound("From", value1, (v) => onChange([v, value2]))}
+			{bound("To", value2, (v) => onChange([value1, v]))}
 			{hint && <span className={styles.hint}>{hint}</span>}
 		</div>
 	);
