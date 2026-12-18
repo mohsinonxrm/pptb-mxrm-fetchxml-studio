@@ -14,6 +14,7 @@ import {
 	menuItemLabel,
 	removeHost,
 	toasts,
+	typeInto,
 } from "../shared/testing/ui";
 
 vi.mock("@monaco-editor/react", async () => {
@@ -283,6 +284,16 @@ describe("the gripper (#213)", () => {
 			const scrolled = tree.scrollTop;
 			await settle(100);
 			expect(tree.scrollTop).toBe(scrolled);
+			// Let go at the edge: it stops there
+			await dragTo(TOP + order().length * ROW + 2 * ROW + 90);
+			await app.waitFor(() => tree.scrollTop > scrolled);
+			await release();
+			const stopped = tree.scrollTop;
+			await settle(150);
+			expect(tree.scrollTop).toBe(stopped);
+			tree.scrollTop = 0;
+			await pickWithMouse(STATUS);
+			await dragTo(yOf(OR));
 			await release();
 			await app.waitFor(() => toastTitles()[0] === `Moved "${STATUS}" to "${OR}"`);
 			expect(order()).toEqual([...ATTRIBUTES, AND, HAS_NAME, OR, LIKE, STATUS]);
@@ -433,6 +444,60 @@ describe("moving with the keyboard (#213)", () => {
 			expect(order().slice(0, 2)).toEqual(["accountnumber", "Account Name"]);
 			expect(menuItems()).toEqual([]);
 			await app.waitFor(() => active() === rowOf("Account Name"));
+			app.expectClean();
+		},
+		FLOW_TIMEOUT,
+	);
+});
+
+describe("the grid's column filters (#213, #469)", () => {
+	it(
+		"their filter isn't offered to move into",
+		async () => {
+			const app = await launch();
+			await click(button("Run", document));
+			await app.waitFor(() => /Rows: \d/.test(app.status()));
+			const header = [
+				...document.querySelectorAll<HTMLElement>('[role="columnheader"]'),
+			].find((h) => h.textContent?.trim() === "Account Name");
+			await click(header?.querySelector("button") ?? header);
+			await app.waitFor(() => !!item("Filter by…"));
+			await click(item("Filter by…"));
+			const surface = () =>
+				[...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) =>
+					d.textContent?.includes("Filter by Account Name"),
+				);
+			// Equals, then the value
+			const operator = () => surface()?.querySelector<HTMLElement>('[role="combobox"]');
+			await app.waitFor(() => !!operator());
+			await click(operator());
+			const option = () =>
+				[...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+					(o) => o.textContent?.trim() === "Equals",
+				);
+			await app.waitFor(() => !!option());
+			await click(option());
+			const value = () =>
+				[...(surface()?.querySelectorAll<HTMLInputElement>("input") ?? [])].find(
+					(i) => i.getAttribute("role") !== "combobox",
+				);
+			await app.waitFor(() => !!value());
+			await typeInto(value(), "b");
+			await click(button("Apply", surface()!));
+			// Its own "and" filter, closed, in the root filter
+			await app.waitFor(() => !surface() && order().length === 8);
+			await settle();
+			await point(STATUS);
+			await click(gripper(STATUS));
+			await app.waitFor(() => !!item("Move to filter"));
+			await click(item("Move to filter"));
+			await app.waitFor(() => menuItems().length > 5);
+			// The "or" only: the column filters' "and" is theirs
+			expect(
+				menuItems()
+					.slice(5)
+					.map((i) => i.textContent),
+			).toEqual([`${OR}With ${LIKE}`]);
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,
