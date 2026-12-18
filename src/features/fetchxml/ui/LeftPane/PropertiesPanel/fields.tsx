@@ -65,12 +65,24 @@ const SHORT_HELP = 100;
  * the field's own hint. Its ⓘ stays only for a Learn more link.
  */
 function splitHelp(info: Content | undefined, hint: Content | undefined) {
-	if (hint !== undefined || !isValidElement(info) || info.type !== Info) return { info, hint };
+	if (!isValidElement(info) || info.type !== Info) return { info, hint };
 	const { text, href } = info.props as { text: ReactNode; href?: string };
 	const short =
 		typeof text === "string" && text.length <= SHORT_HELP && !/[.!?]\s+\S/.test(text.trim());
 	if (!short) return { info, hint };
-	return { hint: text, info: href ? <Info text="" href={href} /> : undefined };
+	// A hint the field has besides (a list that's limited, a value loading) comes after it, so the
+	// help doesn't move between the hint and the popover
+	return {
+		hint:
+			hint === undefined ? (
+				text
+			) : (
+				<>
+					{text} {hint}
+				</>
+			),
+		info: href ? <Info text="" href={href} /> : undefined,
+	};
 }
 
 const infoLabel = (label: Content, info?: Content) =>
@@ -146,18 +158,19 @@ export function InfoCheckbox({
 	hint?: Content;
 	validation?: Validation;
 }) {
+	const help = splitHelp(info, hint);
 	const box = (
 		<Checkbox
 			checked={checked}
 			disabled={disabled}
 			onChange={(_, data) => onChange(data.checked === true)}
-			label={infoLabel(label, info)}
+			label={infoLabel(label, help.info)}
 		/>
 	);
-	if (!hint && !validation?.message) return box;
+	if (!help.hint && !validation?.message) return box;
 	return (
 		<Field
-			hint={validation?.message ? undefined : hint}
+			hint={help.hint}
 			validationState={validation?.state}
 			validationMessage={validation?.message}
 		>

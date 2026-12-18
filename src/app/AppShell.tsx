@@ -17,6 +17,7 @@ import { PaneSplitter } from "../shared/components/PaneSplitter";
 import { INSPECTOR_HOST_ID, InspectorDrawer } from "./layout/InspectorDrawer";
 import { SelectionBar } from "./layout/SelectionBar";
 import { PropertiesHeader } from "./layout/PropertiesHeader";
+import { useKnownEntities } from "../features/fetchxml/state/useKnownEntities";
 import { headerNames, propertiesTitle } from "./layout/propertiesTitle";
 import type { TreeRowNode } from "../features/fetchxml/model/treeLabels";
 import type { TreeMenuActions } from "../features/fetchxml/model/treeMenu";
@@ -641,8 +642,21 @@ function AppContent({
 		onChangeEntity: () => treeControl.current?.openChangeEntity(),
 		onDuplicate: (id) => treeControl.current?.duplicateNode(id),
 		onCopyFetchXml: (id) => treeControl.current?.copyNode(id),
-		onDelete: (target) => treeControl.current?.deleteNode(target),
+		onDelete: (target) => {
+			treeControl.current?.deleteNode(target);
+			// From the pop-out Properties, whose tree is hidden: focus stays in the pop-out (#284 review)
+			if (layout.pane === "peek" && layout.peekPart === "props")
+				requestAnimationFrame(() =>
+					requestAnimationFrame(() => {
+						const lost =
+							!document.activeElement || document.activeElement === document.body;
+						if (lost) focusInside(peekPropertiesRef.current);
+					}),
+				);
+		},
 	};
+	// Entity names that arrive later show in the drawer's title and the selection bar (#449)
+	useKnownEntities();
 	// The Properties header (#284): the node's name, path, errors and menu
 	const selectedRow = builder.selectedNode as TreeRowNode | null;
 	const headerProps = {

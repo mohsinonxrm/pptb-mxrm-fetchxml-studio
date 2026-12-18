@@ -50,7 +50,9 @@ const useStyles = makeStyles({
 		textOverflow: "ellipsis",
 	},
 	end: { flexShrink: 0, display: "flex", alignItems: "center", gap: tokens.spacingHorizontalXS },
-	crumbs: { minWidth: 0, flexWrap: "wrap" },
+	crumbs: { minWidth: 0 },
+	// The list is the flex row: a deep path wraps in a narrow pane
+	crumbList: { flexWrap: "wrap" },
 	pathOnly: { padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalM}` },
 });
 
@@ -63,6 +65,8 @@ export interface InspectorHeaderProps {
 	/** The node's menu: its own commands and Delete; none for the query */
 	menu?: () => TreeMenuSection[];
 	menuActions: TreeMenuActions;
+	/** The node's kind, lower case, for the menu button's name: "More actions for this condition" */
+	kind?: string;
 	/** In the drawer, whose title names the node */
 	pathOnly?: boolean;
 	/** Beside the menu: the pop-out pane's pin */
@@ -79,11 +83,17 @@ export function InspectorHeader({
 	menuActions,
 	pathOnly = false,
 	extra,
+	kind,
 }: InspectorHeaderProps) {
 	const styles = useStyles();
 	const [sections, setSections] = useState<TreeMenuSection[] | null>(null);
 	const crumbs = path.length > 1 && (
-		<Breadcrumb size="small" aria-label="Path to this node" className={styles.crumbs}>
+		<Breadcrumb
+			size="small"
+			aria-label="Path to this node"
+			className={styles.crumbs}
+			list={{ className: styles.crumbList }}
+		>
 			{path.map((part, i) => (
 				<Fragment key={part.id}>
 					<BreadcrumbItem>
@@ -120,7 +130,12 @@ export function InspectorHeader({
 							positioning="below-end"
 						>
 							<MenuTrigger disableButtonEnhancement>
-								<Tooltip content="More actions" relationship="label">
+								<Tooltip
+									content={
+										kind ? `More actions for this ${kind}` : "More actions"
+									}
+									relationship="label"
+								>
 									<Button
 										appearance="subtle"
 										size="small"

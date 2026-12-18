@@ -82,13 +82,21 @@ describe("the Properties header (#284)", () => {
 			await app.waitFor(() => headings().includes("Condition · Status"));
 			expect(headings()).not.toContain("Properties");
 			expect(path()).toEqual(["Query", "Account", "Filter (and)", "Status"]);
-			expect(document.querySelector(".fui-Badge")?.textContent).not.toBe("1 error");
+			const badges = () =>
+				[...document.querySelectorAll("h2")]
+					.flatMap((h) => [...(h.parentElement?.querySelectorAll(".fui-Badge") ?? [])])
+					.map((b) => b.textContent);
+			expect(badges()).toEqual([]);
 
 			await select("(no attribute) eq");
 			await app.waitFor(() => headings().includes("Condition · (no attribute)"));
-			const badge = [...document.querySelectorAll(".fui-Badge")].map((b) => b.textContent);
-			// No attribute, and so no value either
-			expect(badge).toContain("2 errors");
+			// No attribute, and so no value either: both are said in Properties too
+			expect(badges()).toEqual(["2 errors"]);
+			const messages = [
+				...document.querySelectorAll("[data-properties-of] .fui-Field__validationMessage"),
+			].map((m) => m.textContent);
+			expect(messages).toHaveLength(2);
+			expect(messages.join(" ")).toContain("needs a value");
 
 			await click(crumb("Filter (and)"));
 			await app.waitFor(() => headings().includes("Filter (and)"));
@@ -102,18 +110,15 @@ describe("the Properties header (#284)", () => {
 	);
 
 	it(
-		"its menu is the row's: Duplicate, Copy FetchXML, and Delete with Undo",
+		"its menu has the row's own commands, and Delete with Undo",
 		async () => {
 			const app = await launch();
 			await select("Status equals Active");
 			await app.waitFor(() => headings().includes("Condition · Status"));
-			const more = [...document.querySelectorAll<HTMLElement>("button")].find(
-				(b) =>
-					b.closest("h2")?.parentElement?.contains(b) ||
-					(b.getAttribute("aria-label") === "More actions" &&
-						!b.closest('[role="treeitem"]') &&
-						!b.closest('[role="toolbar"]')),
+			const more = document.querySelector<HTMLElement>(
+				'button[aria-label="More actions for this condition"]',
 			);
+			expect(more).not.toBeNull();
 			await click(more);
 			const items = () =>
 				[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(menuItemLabel);
@@ -128,6 +133,12 @@ describe("the Properties header (#284)", () => {
 			await app.waitFor(() =>
 				toasts().some((t) => t.includes('Deleted "Status equals Active"')),
 			);
+			// Undo brings it back
+			const undo = [...document.querySelectorAll<HTMLElement>(".fui-Toast button")].find(
+				(b) => b.textContent?.trim() === "Undo",
+			);
+			await click(undo);
+			await app.waitFor(() => !!rowOf("Status equals Active"));
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,
@@ -151,6 +162,29 @@ describe("the Properties header (#284)", () => {
 			expect(path()).toEqual(["Query", "Account", "Filter (and)", "Status"]);
 			// The drawer's title is the heading: no second one inside
 			expect(drawer()!.querySelectorAll("h2")).toHaveLength(1);
+			app.expectClean();
+		},
+		FLOW_TIMEOUT,
+	);
+
+	it(
+		"each picker is named by its field's label",
+		async () => {
+			const app = await launch();
+			await select("Status equals Active");
+			await app.waitFor(() => headings().includes("Condition · Status"));
+			/** A combobox's name, as a screen reader gets it: aria-labelledby, else its <label for> */
+			const nameOf = (c: Element) => {
+				const ids = (c.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
+				const text = (el: Element | null) => el?.textContent?.split("*").join("").trim();
+				return ids.length
+					? ids.map((id) => text(document.getElementById(id))).join(" ")
+					: text(document.querySelector(`label[for="${c.id}"]`));
+			};
+			const names = [
+				...document.querySelectorAll("[data-properties-of] [role='combobox']"),
+			].map(nameOf);
+			expect(names).toEqual(expect.arrayContaining(["Attribute", "Operator", "Value"]));
 			app.expectClean();
 		},
 		FLOW_TIMEOUT,

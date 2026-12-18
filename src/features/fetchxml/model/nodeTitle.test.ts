@@ -11,6 +11,7 @@ import type { TreeRowNode } from "./treeLabels";
 const fetch = parseFetchXml(`<fetch><entity name="account">
 	<all-attributes />
 	<attribute name="name" />
+	<attribute name="name" alias="a1" />
 	<order attribute="revenue" descending="true" />
 	<filter type="or">
 		<condition attribute="statecode" operator="eq" value="0" />
@@ -21,6 +22,7 @@ const fetch = parseFetchXml(`<fetch><entity name="account">
 		<attribute name="fullname" />
 	</link-entity>
 	<link-entity name="systemuser" from="systemuserid" to="owninguser" />
+	<link-entity name="team" from="teamid" to="owningteam" alias="team" />
 </entity></fetch>`).fetchNode as FetchNode;
 
 const DISPLAY: Record<string, string> = {
@@ -49,6 +51,7 @@ describe("nodeTitle (#284)", () => {
 				entity,
 				entity.allAttributes!,
 				entity.attributes[0],
+				entity.attributes[1],
 				entity.orders[0],
 				filter,
 				status,
@@ -56,6 +59,7 @@ describe("nodeTitle (#284)", () => {
 				blank,
 				contact,
 				user,
+				entity.links[2],
 				contact.attributes[0],
 			] as TreeRowNode[]
 		).map((node) => nodeTitle(fetch, node, names()));
@@ -64,15 +68,19 @@ describe("nodeTitle (#284)", () => {
 			"Entity · Account",
 			"All attributes",
 			"Attribute · Account Name",
+			// As the tree reads them: the alias, and a link-entity's entityname
+			"Attribute · Account Name (as a1)",
 			"Sort · Annual Revenue",
 			"Filter (or)",
 			"Condition · Status",
 			// entityname: the link-entity's attribute
-			"Condition · Full Name",
+			"Condition · pc.Full Name",
 			"Condition · (no attribute)",
 			"Link-entity · Contact (pc)",
 			// No display name known: the logical name
 			"Link-entity · systemuser",
+			// An alias that's its name adds nothing
+			"Link-entity · team",
 			"Attribute · Full Name",
 		]);
 	});

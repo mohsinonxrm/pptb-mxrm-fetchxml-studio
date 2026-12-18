@@ -22,6 +22,7 @@ import { nodeEntities } from "../../features/fetchxml/model/advisories";
 import { entityDisplayNameOf, sortIssueOf } from "../../features/fetchxml/state/cache";
 import { InspectorHeader } from "../../features/fetchxml/ui/LeftPane/PropertiesPanel/InspectorHeader";
 import { TreeNodeIcon } from "../../features/fetchxml/ui/LeftPane/TreeNodeIcon";
+import { useKnownEntities } from "../../features/fetchxml/state/useKnownEntities";
 
 export interface PropertiesHeaderProps {
 	fetchQuery: FetchNode | null;
@@ -63,6 +64,16 @@ function iconOf(
 	}
 }
 
+const KIND: Record<string, string> = {
+	entity: "entity",
+	"link-entity": "link-entity",
+	"all-attributes": "node",
+	attribute: "attribute",
+	order: "sort",
+	filter: "filter",
+	condition: "condition",
+};
+
 export function PropertiesHeader({
 	fetchQuery,
 	selectedNode,
@@ -74,6 +85,8 @@ export function PropertiesHeader({
 	pathOnly,
 	extra,
 }: PropertiesHeaderProps) {
+	// Entity names that arrive later are shown, as the tree shows them (#449)
+	useKnownEntities();
 	const errors = useMemo(
 		() =>
 			fetchQuery ? validateQueryRules(fetchQuery).filter((f) => f.severity === "error") : [],
@@ -101,6 +114,7 @@ export function PropertiesHeader({
 							).filter((section) => section.key !== "add")
 			}
 			menuActions={actions}
+			kind={KIND[selectedNode.type]}
 			pathOnly={pathOnly}
 			extra={extra}
 		/>

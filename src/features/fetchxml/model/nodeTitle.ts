@@ -18,6 +18,8 @@ export interface NodeNames {
 	labels?: TreeLabels;
 }
 
+const prefix = (entityname: string | undefined) => (entityname ? `${entityname}.` : "");
+
 /** What a node is called in the path: "Account", "Contact (pc)", "Filter (and)", "Annual Revenue" */
 export function nodeCrumb(fetch: FetchNode, node: TreeRowNode, names: NodeNames): string {
 	const logical = names.labels === "logical";
@@ -34,17 +36,21 @@ export function nodeCrumb(fetch: FetchNode, node: TreeRowNode, names: NodeNames)
 		case "entity":
 			return entityName(node.name);
 		case "link-entity":
-			return `${entityName(node.name)}${node.alias ? ` (${node.alias})` : ""}`;
+			// An alias that's its name adds nothing
+			return `${entityName(node.name)}${node.alias && node.alias !== node.name ? ` (${node.alias})` : ""}`;
 		case "all-attributes":
 			return "All attributes";
 		case "filter":
 			return `Filter (${node.conjunction})`;
+		// As the tree reads them: "Account Name (as a1)", "pc.Full Name" (#283)
 		case "attribute":
-			return attributeName(node.name);
+			return `${attributeName(node.name)}${node.alias ? ` (as ${node.alias})` : ""}`;
 		case "condition":
-			return attributeName(node.attribute);
+			return `${prefix(node.entityname)}${attributeName(node.attribute)}`;
 		case "order":
-			return node.attribute ? attributeName(node.attribute) : node.alias || "(no attribute)";
+			return node.attribute
+				? `${prefix(node.entityname)}${attributeName(node.attribute)}`
+				: node.alias || "(no attribute)";
 	}
 }
 
