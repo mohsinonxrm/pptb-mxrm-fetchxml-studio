@@ -118,6 +118,16 @@ describe("whether the editor's FetchXML is the tree's (#407)", () => {
 		expect(session.syncValue.editorMatchesTree).toBe(false);
 	});
 
+	it("is false right after a change, until the editor's text settles", async () => {
+		await show({ xml: TREE });
+		await type(TREE);
+		expect(session.syncValue.editorMatchesTree).toBe(true);
+		await act(async () => session.onEditorStateChange(true, TREE + " "));
+		expect(session.syncValue.editorMatchesTree).toBe(false);
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+		expect(session.syncValue.editorMatchesTree).toBe(true);
+	});
+
 	it("is false while the tree has no query, so Save loads the editor's first", async () => {
 		await show({ xml: "" });
 		await type(TREE);

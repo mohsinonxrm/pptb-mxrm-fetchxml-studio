@@ -227,9 +227,9 @@ export function useSaveViewCommand({
 	// before the tree has a query. Otherwise the tree is saved, which needs its entity's details (#407).
 	const saveDisabledReason = (): string | undefined => {
 		if (editorHasContent && !editorMatchesTree) return undefined;
-		if (!fetchXml) return NO_QUERY_REASON;
-		if (objectTypeCode <= 0 || primaryIdAttribute === "") return NO_DETAILS_REASON;
-		return disabled ? NO_QUERY_REASON : undefined;
+		if (fetchXml && (objectTypeCode <= 0 || primaryIdAttribute === ""))
+			return NO_DETAILS_REASON;
+		return disabled && !editorHasContent ? NO_QUERY_REASON : undefined;
 	};
 	const disabledReason = saveDisabledReason();
 

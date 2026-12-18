@@ -139,12 +139,15 @@ export function useEditorSession({
 
 	// The editor's text for the Advisories tab (#97), a moment after typing stops
 	const [editorText, setEditorText] = useState("");
+	// editorText is the editor's text: false from a change until the debounce catches up (#407)
+	const [editorTextSettled, setEditorTextSettled] = useState(true);
 	const editorTextTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(editorTextTimer.current), []);
 	const flushEditorText = useCallback(() => {
 		const text = editorXmlRef.current;
 		clearTimeout(editorTextTimer.current);
 		setEditorText(text);
+		setEditorTextSettled(true);
 		return text;
 	}, []);
 
@@ -163,7 +166,11 @@ export function useEditorSession({
 			if (isActive) fetchXmlEditorRef.current?.drop("warning", "execute");
 		}
 		clearTimeout(editorTextTimer.current);
-		editorTextTimer.current = setTimeout(() => setEditorText(isActive ? editorXml : ""), 300);
+		setEditorTextSettled(false);
+		editorTextTimer.current = setTimeout(() => {
+			setEditorText(isActive ? editorXml : "");
+			setEditorTextSettled(true);
+		}, 300);
 	}, []);
 
 	/**
@@ -240,10 +247,11 @@ export function useEditorSession({
 	// disabled, with its reason, while the entity's details are missing (#407). Read from the debounced text.
 	const editorMatchesTree = useMemo(() => {
 		if (!isEditorModeActive) return true;
-		if (!xml || !editorText.trim()) return false;
+		// Just typed or pasted: not known yet, so Save stays available and syncs first (#102)
+		if (!editorTextSettled || !xml || !editorText.trim()) return false;
 		const parsed = parseFetchXml(editorText);
 		return !!parsed.success && !!parsed.fetchNode && generateFetchXml(parsed.fetchNode) === xml;
-	}, [isEditorModeActive, editorText, xml]);
+	}, [isEditorModeActive, editorTextSettled, editorText, xml]);
 	const syncValue = useMemo(
 		() => ({
 			sync: syncEditorToTree,
