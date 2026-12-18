@@ -29,6 +29,7 @@ import {
 } from "../fields";
 import { findingFor, worst } from "../ruleFindings";
 import { useAttributeTypeInfo, useEntityInfo } from "../useEditorMetadata";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { MetadataLoadWarning } from "../MetadataLoadWarning";
 
 const FUNCTION_LABELS: Record<AggregateFunction, string> = {
@@ -344,7 +345,7 @@ export function AttributeEditor({
 					}
 				>
 					<RadioGroup
-						layout="horizontal"
+						layout="vertical"
 						value={role}
 						onChange={(_, data) => {
 							setAggregatePending(data.value === "aggregate");
@@ -394,6 +395,7 @@ export function AttributeEditor({
 							}
 						>
 							<Dropdown
+								positioning={LIST_POSITIONING}
 								placeholder="Choose a function"
 								value={node.aggregate ? FUNCTION_LABELS[node.aggregate] : ""}
 								selectedOptions={node.aggregate ? [node.aggregate] : []}
@@ -445,6 +447,7 @@ export function AttributeEditor({
 						}
 					>
 						<Dropdown
+							positioning={LIST_POSITIONING}
 							placeholder="Choose a date part"
 							value={
 								DATE_PARTS.find(([value]) => value === node.dategrouping)?.[1] ?? ""

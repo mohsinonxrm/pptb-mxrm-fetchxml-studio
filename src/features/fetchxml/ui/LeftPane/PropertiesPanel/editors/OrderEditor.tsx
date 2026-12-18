@@ -23,6 +23,7 @@ import { useEditorStyles } from "../editorStyles";
 import { Info, InfoField, LeftoverSetting, SectionHeading } from "../fields";
 import { findingFor, worst } from "../ruleFindings";
 import { useAttributeTypeInfo } from "../useEditorMetadata";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { MetadataLoadWarning } from "../MetadataLoadWarning";
 
 /** AttributeType values Dataverse can sort by: multi-select option sets, images and files can't (§9A). */
@@ -155,6 +156,7 @@ export function OrderEditor({
 						}
 					>
 						<Dropdown
+							positioning={LIST_POSITIONING}
 							value={entityValue}
 							selectedOptions={[
 								node.entityname && !namesRoot ? node.entityname : ROOT,
@@ -236,6 +238,7 @@ export function OrderEditor({
 						}
 					>
 						<Dropdown
+							positioning={LIST_POSITIONING}
 							placeholder="Choose an alias"
 							value={node.alias ?? ""}
 							selectedOptions={node.alias ? [node.alias] : []}

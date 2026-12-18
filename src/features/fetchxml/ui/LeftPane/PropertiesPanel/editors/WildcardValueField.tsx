@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Input, Radio, RadioGroup, makeStyles } from "@fluentui/react-components";
+import { Input, Radio, RadioGroup } from "@fluentui/react-components";
 import {
 	LIKE_OPERATORS,
 	buildWildcardValue,
@@ -21,11 +21,6 @@ import {
 import { DOCS } from "../docLinks";
 import { Info, InfoCheckbox, InfoField, type Validation } from "../fields";
 import { worst } from "../ruleFindings";
-
-const useStyles = makeStyles({
-	// Four choices don't fit a narrow Properties panel on one line
-	matches: { flexWrap: "wrap" },
-});
 
 const asText = (value: unknown): string | undefined =>
 	value === undefined || value === null || value === "" ? undefined : String(value);
@@ -39,7 +34,6 @@ interface WildcardValueFieldProps {
 }
 
 export function WildcardValueField({ operator, value, advice, onChange }: WildcardValueFieldProps) {
-	const styles = useStyles();
 	const isLike = LIKE_OPERATORS.has(operator);
 	const [state, setState] = useState<WildcardValue>(() => parseWildcardValue(operator, value));
 	// The value this field last wrote: a different value (Parse to Tree, undo, an operator change)
@@ -109,8 +103,7 @@ export function WildcardValueField({ operator, value, advice, onChange }: Wildca
 					}
 				>
 					<RadioGroup
-						className={styles.matches}
-						layout="horizontal"
+						layout="vertical"
 						value={state.match}
 						onChange={(_, data) => changeMatch(data.value as LikeMatch)}
 					>

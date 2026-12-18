@@ -18,6 +18,7 @@ import type { TagPickerProps } from "@fluentui/react-components";
 import { loadAttributeWithOptionSet } from "../../features/fetchxml/api/dataverseMetadata";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
 import { DynamicValueList } from "./DynamicValueList";
+import { LIST_POSITIONING } from "./listPositioning";
 
 const useStyles = makeStyles({
 	container: {
@@ -126,7 +127,11 @@ export function MultiValuePicker({
 
 		return (
 			<div className={styles.container}>
-				<TagPicker onOptionSelect={handlePicklistChange} selectedOptions={selectedValues}>
+				<TagPicker
+					positioning={LIST_POSITIONING}
+					onOptionSelect={handlePicklistChange}
+					selectedOptions={selectedValues}
+				>
 					<TagPickerControl>
 						<TagPickerGroup aria-label="Selected values">
 							{selectedValues.map((val) => {

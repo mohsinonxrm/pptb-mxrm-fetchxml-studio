@@ -26,7 +26,16 @@ const attribute = (LogicalName: string, display: string, extra: object = {}) =>
 	}) as unknown as AttributeMetadata;
 
 const input = () => document.querySelector<HTMLInputElement>('[role="combobox"]')!;
-const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+/** An option as one line: its two lines (#284) as "Name (logical)" or "Label - value" */
+const optionText = (o: Element) => {
+	const lines = o.querySelectorAll(":scope > span > span");
+	if (lines.length !== 2) return o.textContent;
+	const [name, second] = [...lines].map((l) => l.textContent);
+	return /^(-?\d+|true|false)$/.test(second ?? "")
+		? `${name} - ${second}`
+		: `${name} (${second})`;
+};
+const options = () => [...document.querySelectorAll('[role="option"]')].map(optionText);
 const press = async (key: string) => {
 	await act(async () => {
 		input().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
@@ -239,7 +248,8 @@ describe("the choice and two-option pickers", () => {
 				onChange: change,
 			}),
 		);
-		expect(input().value).toBe("None yet - 0");
+		// The label; the stored value is under it in the list (#284)
+		expect(input().value).toBe("None yet");
 		await search("2");
 		expect([input().value, options()]).toEqual(["2", ["Inactive - 2"]]);
 		expect(onChange).not.toHaveBeenCalled();
@@ -250,7 +260,7 @@ describe("the choice and two-option pickers", () => {
 		await search("1");
 		expect([input().value, options()]).toEqual(["1", ["Active - 1"]]);
 		await press("Escape");
-		expect([onChange.mock.calls.length, input().value]).toEqual([1, "Inactive - 2"]);
+		expect([onChange.mock.calls.length, input().value]).toEqual([1, "Inactive"]);
 		await click(document.querySelector(".fui-Combobox__clearIcon"));
 		expect(onChange.mock.calls).toEqual([[2], [undefined]]);
 	});
@@ -280,7 +290,7 @@ describe("the choice and two-option pickers", () => {
 				onChange: change,
 			}),
 		);
-		expect(input().value).toBe("Allow - false");
+		expect(input().value).toBe("Allow");
 		await search("not");
 		expect(options()).toEqual(["Do Not Allow - true"]);
 		expect(onChange).not.toHaveBeenCalled();

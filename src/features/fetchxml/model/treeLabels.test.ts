@@ -18,6 +18,7 @@ import {
 	type LabelAttribute,
 	type TreeRowNode,
 	type ReadableLabel,
+	formatLogicalValue,
 } from "./treeLabels";
 import { parseFetchXml } from "./fetchxmlParser";
 import { ALL_OPERATORS, operatorValueShape } from "./operators";
@@ -354,6 +355,28 @@ describe("readableCondition (#283)", () => {
 		);
 	});
 
+	it("writes a decimal as it was read, without extra digits (#284)", () => {
+		expect(formatLogicalValue(12345678901.23)).toBe("12345678901.23");
+		expect(formatLogicalValue(0.1 + 0.2)).toBe("0.30000000000000004");
+		expect(formatLogicalValue(2.5)).toBe("2.5");
+		expect(formatLogicalValue(1e-7)).toBe("0.0000001");
+	});
+
+	it("reads like as the Operator field does: the text inside %…%, or the pattern (#284)", () => {
+		const read = (operator: ConditionNode["operator"], value: string) =>
+			readableCondition(
+				condition({ attribute: "name", operator, value }),
+				en(meta("String")),
+			);
+		expect(read("like", "%Contoso%")).toEqual({
+			label: "Account Name contains Contoso",
+			caption: "name like = %Contoso%",
+		});
+		expect(read("not-like", "%a%").label).toBe("Account Name does not contain a");
+		expect(read("like", "Con%").label).toBe("Account Name matches pattern Con%");
+		expect(read("like", "%[%]%").label).toBe("Account Name contains %");
+	});
+
 	it("labels every operator in the operator table (golden)", () => {
 		// The first of these types each operator applies to, with a value of its shape
 		const PREFERRED = [
@@ -383,8 +406,8 @@ describe("readableCondition (#283)", () => {
 			["le", "Annual Revenue is less than or equal to 1,000,000"],
 			["gt", "Annual Revenue is greater than 1,000,000"],
 			["ge", "Annual Revenue is greater than or equal to 1,000,000"],
-			["like", "Account Name like Contoso"],
-			["not-like", "Account Name not like Contoso"],
+			["like", "Account Name matches pattern Contoso"],
+			["not-like", "Account Name does not match pattern Contoso"],
 			["begins-with", "Account Name begins with Contoso"],
 			["ends-with", "Account Name ends with Contoso"],
 			["not-begin-with", "Account Name does not begin with Contoso"],

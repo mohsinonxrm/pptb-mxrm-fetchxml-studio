@@ -15,7 +15,8 @@
  * emptied field clears the value where the picker can be cleared (the X button is mouse only).
  */
 import { useEffect, useRef, useState } from "react";
-import type { ComboboxProps } from "@fluentui/react-components";
+import { createElement } from "react";
+import { Option, tokens, type ComboboxProps } from "@fluentui/react-components";
 
 /** The keys that move through an open list */
 const LIST_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp"]);
@@ -115,8 +116,11 @@ export function usePickerText({ shown, onPick, onClear }: PickerTextOptions): {
 
 export interface PickerOption {
 	value: string;
-	/** What the list shows, "Account Name (name)" */
+	/** What's searched, and what the option reads as one line: "Account Name (name)" */
 	children: string;
+	/** Shown on two lines instead (#284): the name, then the logical name or stored value */
+	primary?: string;
+	secondary?: string;
 }
 
 /**
@@ -142,8 +146,39 @@ export function matchPickerOptions(options: readonly PickerOption[], search: str
 	];
 }
 
+/** An option on two lines (#284): the name, then the logical name or stored value, smaller */
+function renderPickerOption(option: string | { value: string }) {
+	if (typeof option === "string")
+		return createElement(Option, { key: option, value: option, text: option }, option);
+	const o = option as PickerOption & { reactKey: string };
+	return createElement(
+		Option,
+		{ key: o.reactKey, value: o.value, text: o.children },
+		o.primary === undefined
+			? o.children
+			: createElement(
+					"span",
+					{ style: { display: "flex", flexDirection: "column", minWidth: 0 } },
+					createElement("span", null, o.primary),
+					o.secondary &&
+						createElement(
+							"span",
+							{
+								style: {
+									color: tokens.colorNeutralForeground3,
+									fontSize: tokens.fontSizeBase200,
+									lineHeight: tokens.lineHeightBase200,
+								},
+							},
+							o.secondary,
+						),
+				),
+	);
+}
+
 /** For useComboboxFilter: the options are already matched, and Fluent highlights by what they show */
 export const PICKER_FILTER = {
+	renderOption: renderPickerOption,
 	filter: () => true,
 	optionToText: (option: string | { value: string }) =>
 		typeof option === "string" ? option : (option as PickerOption).children,

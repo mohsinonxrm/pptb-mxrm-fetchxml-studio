@@ -20,6 +20,7 @@ import { memoizeForSession } from "../../../../api/sessionCache";
 import { isGuid, normalizeGuid, type RecordSearchTarget } from "../../../../api/recordSearch";
 import { DOCS } from "../docLinks";
 import { useEditorStyles } from "../editorStyles";
+import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { Info, InfoField } from "../fields";
 
 const SEARCH_DELAY_MS = 300;
@@ -218,6 +219,9 @@ export function HierarchyValueField({
 		<>
 			<InfoField label="Record" info={info} hint={hint}>
 				<Combobox
+					positioning={LIST_POSITIONING}
+					// What's typed is searched, not written (#453)
+					spellCheck={false}
 					freeform
 					placeholder="Search by name (begins with)"
 					value={query}

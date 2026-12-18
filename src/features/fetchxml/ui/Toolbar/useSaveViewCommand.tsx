@@ -30,12 +30,15 @@ import type { BarCommand } from "../../../../shared/components/commandBar";
 import type { SaveAction } from "../../model/saveTarget";
 import { formatKeys, getEntry } from "../../../../app/shortcuts/registry";
 import { useSaveOptions } from "./useSaveOptions";
+import { useNotify } from "../../../../shared/feedback/useNotify";
 
 const SaveIcon = bundleIcon(Save20Filled, Save20Regular);
 const SaveAsIcon = bundleIcon(SaveArrowRight20Filled, SaveArrowRight20Regular);
 
 /** Why Save and Send to tool are off before there's a query */
 export const NO_QUERY_REASON = "Choose an entity first";
+/** Save can't build the view without the root entity's details (#407) */
+export const NO_DETAILS_REASON = "The entity's details haven't loaded";
 
 export interface SaveViewCommandOptions {
 	/** Current FetchXML to save */
@@ -94,7 +97,7 @@ export function useSaveViewCommand({
 	const [dialogMode, setDialogMode] = useState<SaveViewDialogMode>("save");
 	const [shouldPublish, setShouldPublish] = useState(false);
 
-	const { sync, editorHasContent } = useEditorSync();
+	const { sync, editorHasContent, editorMatchesTree = true } = useEditorSync();
 	// Editor FetchXML just loaded into the tree (#102): open the dialog once the new tree and its
 	// root entity metadata have reached these props, so the view is saved with the right entity.
 	const [pendingOpen, setPendingOpen] = useState<{
@@ -107,6 +110,7 @@ export function useSaveViewCommand({
 	const pendingReached = useRef(false);
 	// What Save offers for the view, with its checks (owner decision Q3)
 	const options = useSaveOptions(targetView);
+	const { notify } = useNotify();
 
 	const openDialog = useCallback((mode: SaveViewDialogMode, publish: boolean) => {
 		setShouldPublish(publish);
@@ -126,8 +130,15 @@ export function useSaveViewCommand({
 				onCancel?.();
 				return;
 			}
+			// The tree as it is. Without its entity's details the view can't be built (#407): Save is
+			// disabled then, so this is a press just before that showed (the editor's text settling).
+			// Say why, as a disabled Save does, rather than wait.
 			if (synced.status === "unchanged") {
-				openDialog(mode, publish);
+				if (objectTypeCode > 0 && primaryIdAttribute !== "") openDialog(mode, publish);
+				else {
+					onCancel?.();
+					notify.warning({ title: "Can't save yet", body: NO_DETAILS_REASON });
+				}
 				return;
 			}
 			// The editor's FetchXML replaced the tree: open once the new tree has reached these props
@@ -138,7 +149,7 @@ export function useSaveViewCommand({
 				publish,
 			});
 		},
-		[sync, openDialog, onCancel, onSaveStart],
+		[sync, openDialog, onCancel, onSaveStart, objectTypeCode, primaryIdAttribute, notify],
 	);
 
 	useEffect(() => {
@@ -204,8 +215,15 @@ export function useSaveViewCommand({
 		[onSaveComplete],
 	);
 
-	// With content in the editor, saving is available even before the tree has a query (#102)
-	const disabledReason = disabled && !editorHasContent ? NO_QUERY_REASON : undefined;
+	// Editor FetchXML other than the tree's loads into the tree first (#102), so Save is available even
+	// before the tree has a query. Otherwise the tree is saved, which needs its entity's details (#407).
+	const saveDisabledReason = (): string | undefined => {
+		if (editorHasContent && !editorMatchesTree) return undefined;
+		if (fetchXml && (objectTypeCode <= 0 || primaryIdAttribute === ""))
+			return NO_DETAILS_REASON;
+		return disabled && !editorHasContent ? NO_QUERY_REASON : undefined;
+	};
+	const disabledReason = saveDisabledReason();
 
 	// The button says Save; what it does follows the rules (Q3): save changes to a personal view you
 	// can write, or save as a new view. The menu adds the rest, such as overwriting a system view.

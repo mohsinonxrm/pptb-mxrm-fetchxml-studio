@@ -12,7 +12,6 @@ import {
 	Option,
 	OptionGroup,
 	makeStyles,
-	useId,
 	Spinner,
 	tokens,
 } from "@fluentui/react-components";
@@ -32,6 +31,7 @@ import {
 	filterRelationshipOptions,
 	type RelationshipOption,
 } from "../../features/fetchxml/model/relationshipOptions";
+import { LIST_POSITIONING } from "./listPositioning";
 import { usePickerText } from "./usePickerText";
 
 export type { RelationshipOption } from "../../features/fetchxml/model/relationshipOptions";
@@ -86,7 +86,6 @@ export function RelationshipPicker({
 	onLoadIssue,
 }: RelationshipPickerProps) {
 	const styles = useStyles();
-	const comboId = useId("relationship-combobox");
 	const [relationships, setRelationships] = useState<RelationshipOption[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -222,7 +221,9 @@ export function RelationshipPicker({
 		// panel crashed instead of showing the error (found testing #201)
 		return (
 			<Combobox
-				aria-labelledby={comboId}
+				positioning={LIST_POSITIONING}
+				// Logical names aren't words (#453)
+				spellCheck={false}
 				value=""
 				selectedOptions={[]}
 				placeholder="Couldn't load relationships"
@@ -233,7 +234,9 @@ export function RelationshipPicker({
 
 	return (
 		<Combobox
-			aria-labelledby={comboId}
+			positioning={LIST_POSITIONING}
+			// Logical names aren't words (#453)
+			spellCheck={false}
 			listbox={LISTBOX_PROPS}
 			{...pickerProps}
 			selectedOptions={selectedId ? [selectedId] : []}
