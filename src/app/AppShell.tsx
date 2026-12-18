@@ -644,15 +644,22 @@ function AppContent({
 		onCopyFetchXml: (id) => treeControl.current?.copyNode(id),
 		onDelete: (target) => {
 			treeControl.current?.deleteNode(target);
-			// From the pop-out Properties, whose tree is hidden: focus stays in the pop-out (#284 review)
-			if (layout.pane === "peek" && layout.peekPart === "props")
-				requestAnimationFrame(() =>
-					requestAnimationFrame(() => {
-						const lost =
-							!document.activeElement || document.activeElement === document.body;
-						if (lost) focusInside(peekPropertiesRef.current);
-					}),
-				);
+			// From the pop-out Properties, whose tree is hidden: focus stays in the pop-out, on its Pin
+			// once the node's fields are gone, after the menu has closed (#284 review)
+			if (layout.pane === "peek" && layout.peekPart === "props") {
+				let settled = 0;
+				const tick = () => {
+					settled = hasOpenPopup() ? 0 : settled + 1;
+					if (settled < 3) {
+						requestAnimationFrame(tick);
+						return;
+					}
+					const lost =
+						!document.activeElement || document.activeElement === document.body;
+					if (lost) focusInside(peekPropertiesRef.current?.parentElement ?? null);
+				};
+				requestAnimationFrame(tick);
+			}
 		},
 	};
 	// Entity names that arrive later show in the drawer's title and the selection bar (#449)
