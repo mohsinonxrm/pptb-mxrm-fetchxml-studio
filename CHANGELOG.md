@@ -9,11 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ✨ Added
 
+- **The Properties header (#284).** The selected node's name is the heading of Properties ("Condition · Annual Revenue", "Filter (and)", "Query options"), with its icon, its error count and a **More actions** (…) menu with what its tree row's menu has (Duplicate, Copy FetchXML for this node, Delete). Under it, the path ("Query › Account › Filter (and) › Annual Revenue"); select a part to go to that node. In a narrow window the drawer's title, and the bar that opens it, name the node the same way, by display names (design D).
 - **Money values in Properties (#284).** A currency attribute's value is a number field with the organization's base currency symbol (read once per connection), and keeps every digit as typed. **Between** and **Not between** were two empty boxes on a currency attribute; they're now a **From** and a **To** field, for numbers, currency and dates, and show values loaded from FetchXML with decimals, which they also left empty. Picking **Contains** after Equals turns the value into `%text%` (owner decision, 2026-12-17).
 - **Text operators on label attributes (#284).** `statuscodename`, `industrycodename` and the other label attributes take **Does not contain**, **Begins with**, **Ends with** and their negatives, not only Contains (verified live). A choice, Yes/No or lookup attribute's **Operator** field says which one holds its label text, and when **Advanced Find only** hides it.
 
 ### 🔧 Changed
 
+- **Properties read more simply (#284).** A field's help of one short sentence is a hint under the field; longer help stays in its info popover, which also keeps the Learn more link (owner decision, 2026-12-17). Attribute, choice and Yes/No lists show two lines, the name and then the logical name or stored value, and a chosen choice reads "Active", not "Active - 1". Radio buttons are one under another, and each picker is named by its field's label for screen readers.
 - **The Operator list follows the model-driven app (#284).** Each type lists its operators in the app's order, and the ones the app doesn't have sit beside their relatives: In and Not in after Does not equal, Between and Not between after the comparisons, the hierarchy operators after the user and business unit ones. Their labels lose "(list)", "(range)" and "(hierarchy)". `like` reads **Contains** for `%text%` and **Matches pattern** otherwise, also in the tree ("Account Name contains Contoso") and the column filter tags; Contains data on a date reads "(any time)" (owner decisions, 2026-12-17).
 
 ### 🔧 Fixed
