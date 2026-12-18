@@ -2,11 +2,13 @@
  * Query options (#285): a search, "Show advanced", advanced options that show because they're set,
  * and Retrieve all records disabled while Maximum rows (top) is set.
  */
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PropertiesPanel } from "../../PropertiesPanel";
 import { BuilderProvider } from "../../../../state/builderStore";
 import { useBuilder, type BuilderContextValue } from "../../../../state/builderContext";
+import { AnnouncerContext, type Announce } from "../../../../../../shared/feedback/useAnnouncer";
+import { SEARCH_SETTLE_MS } from "./FetchOptionsEditor";
 import {
 	button,
 	cleanup,
@@ -24,19 +26,37 @@ afterEach(() => {
 });
 
 let builder: BuilderContextValue;
+let announced: string[] = [];
+const announce: Announce = (message) => void announced.push(message);
+/** Unmounts the panel and mounts it again, as another layout or the drawer closing does */
+let remountPanel: () => void;
 function Harness() {
 	const b = useBuilder();
 	builder = b;
+	// Kept above the panel, as the app keeps it (AppShell)
+	const [showAdvanced, setShowAdvanced] = useState(false);
+	const [generation, setGeneration] = useState(0);
+	remountPanel = () => setGeneration((g) => g + 1);
 	return createElement(PropertiesPanel, {
+		key: generation,
 		selectedNode: b.selectedNode,
 		fetchQuery: b.fetchQuery,
 		onNodeUpdate: b.updateNode,
+		showAdvancedOptions: showAdvanced,
+		onShowAdvancedOptionsChange: setShowAdvanced,
 	});
 }
 
 async function showQueryOptions(xml: string) {
 	installHost();
-	await render(createElement(BuilderProvider, null, createElement(Harness)));
+	announced = [];
+	await render(
+		createElement(
+			AnnouncerContext.Provider,
+			{ value: announce },
+			createElement(BuilderProvider, null, createElement(Harness)),
+		),
+	);
 	await act(async () => builder.loadFetchXml(xml, { baseline: true }));
 	await act(async () => builder.selectNode(builder.fetchQuery!.id));
 	await flush(3);
@@ -52,8 +72,7 @@ const labelled = (label: string) => {
 	return id ? (document.getElementById(id) as HTMLInputElement | null) : null;
 };
 const has = (label: string) => labelled(label) !== null;
-const search = () =>
-	document.querySelector<HTMLInputElement>('input[aria-label="Find a query option"]');
+const search = () => document.querySelector<HTMLInputElement>('input[aria-label="Find an option"]');
 const SET_NOTE = "Advanced option, shown because it's set.";
 
 describe("Query options (#285)", () => {
@@ -120,6 +139,23 @@ describe("Query options (#285)", () => {
 		expect(has("Late materialize")).toBe(false);
 	});
 
+	it("keeps Show advanced when the panel is mounted again", async () => {
+		await showQueryOptions(`<fetch><entity name="account" /></fetch>`);
+		await click(labelled("Show advanced"));
+		await act(async () => remountPanel());
+		await flush(3);
+		expect(labelled("Show advanced")?.checked).toBe(true);
+		expect(has("Paging cookie")).toBe(true);
+	});
+
+	it("ties the note to the option it's about", async () => {
+		await showQueryOptions(`<fetch latematerialize="true"><entity name="account" /></fetch>`);
+		const group = document.querySelector('[role="group"][aria-label="Late materialize"]');
+		expect(group?.contains(labelled("Late materialize"))).toBe(true);
+		const note = document.getElementById(group?.getAttribute("aria-describedby") ?? "");
+		expect(note?.textContent).toBe(SET_NOTE);
+	});
+
 	it("keeps Show advanced while another node is selected", async () => {
 		await showQueryOptions(`<fetch><entity name="account" /></fetch>`);
 		await click(labelled("Show advanced"));
@@ -146,16 +182,30 @@ describe("Query options (#285)", () => {
 		expect(has("Query hints (options)")).toBe(true);
 	});
 
-	it("says how many options a search shows, once it settles", async () => {
+	it("says how many options a search shows, once typing pauses", async () => {
 		await showQueryOptions(`<fetch><entity name="account" /></fetch>`);
-		const status = () =>
-			[...document.querySelectorAll('[role="status"]')].map((s) => s.textContent).join("|");
+		const wait = (ms: number) => act(async () => new Promise((r) => setTimeout(r, ms)));
+		await typeInto(search(), "pag");
+		await wait(SEARCH_SETTLE_MS / 2);
 		await typeInto(search(), "paging");
-		await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
-		expect(status()).toContain("4 options shown");
+		await wait(SEARCH_SETTLE_MS / 2);
+		// Still typing: nothing yet
+		expect(announced).toEqual([]);
+		await wait(SEARCH_SETTLE_MS);
+		expect(announced).toEqual(["4 options shown"]);
 		await typeInto(search(), "zzz");
-		await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
-		expect(status()).toContain('No options match "zzz"');
+		await wait(SEARCH_SETTLE_MS + 100);
+		expect(announced).toEqual(["4 options shown", 'No options match "zzz"']);
+		// Clearing the search says nothing
+		await typeInto(search(), "");
+		await wait(SEARCH_SETTLE_MS + 100);
+		expect(announced).toHaveLength(2);
+	});
+
+	it("finds an undocumented query hint the query sets", async () => {
+		await showQueryOptions(`<fetch options="SomeOtherHint"><entity name="account" /></fetch>`);
+		await typeInto(search(), "someother");
+		expect(has("Query hints (options)")).toBe(true);
 	});
 
 	it("says when nothing matches, and Clear search brings them back", async () => {

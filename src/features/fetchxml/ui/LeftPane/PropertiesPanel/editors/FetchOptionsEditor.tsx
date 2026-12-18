@@ -6,7 +6,7 @@
  * "Show advanced", or when they're set.
  */
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
 	Button,
 	Caption1,
@@ -41,6 +41,7 @@ import { findingFor, worst } from "../ruleFindings";
 import { useEntityInfo } from "../useEditorMetadata";
 import { MetadataLoadWarning } from "../MetadataLoadWarning";
 import { filterQueryOptions, type QueryOptionEntry } from "../queryOptionsFilter";
+import { useAnnouncer } from "../../../../../../shared/feedback/useAnnouncer";
 import { LIST_POSITIONING } from "../../../../../../shared/components/listPositioning";
 import { AggregateOffDialog } from "./AggregateOffDialog";
 
@@ -79,18 +80,12 @@ const useStyles = makeStyles({
 		alignItems: "flex-start",
 		gap: tokens.spacingVerticalS,
 	},
-	visuallyHidden: {
-		position: "absolute",
-		width: "1px",
-		height: "1px",
-		margin: "-1px",
-		padding: 0,
-		overflow: "hidden",
-		clipPath: "inset(50%)",
-		whiteSpace: "nowrap",
-		border: 0,
-	},
+	// An advanced option shown because it's set, with the note that says so as its description
+	setGroup: { display: "flex", flexDirection: "column", gap: tokens.spacingVerticalXXS },
 });
+
+/** How long the search waits for typing to pause before saying how many options it shows */
+export const SEARCH_SETTLE_MS = 700;
 
 interface QueryOption extends QueryOptionEntry {
 	render: () => ReactNode;
@@ -480,7 +475,7 @@ export function FetchOptionsEditor({
 			key: "hints",
 			section: "Performance",
 			label: "Query hints (options)",
-			terms: `sql ${DOCUMENTED_HINTS.map((h) => h.name).join(" ")}`,
+			terms: `sql ${[...DOCUMENTED_HINTS.map((h) => h.name), ...otherHints].join(" ")}`,
 			advanced: true,
 			set: hints.length > 0,
 			render: () => (
@@ -635,24 +630,26 @@ export function FetchOptionsEditor({
 	const view = filterQueryOptions(entries, search, showAdvanced);
 	const query = search.trim();
 
-	// Say how many options a search shows once it settles, not on every key (#285); one region that's
-	// always there, since a status added with its text isn't always read
-	const [announced, setAnnounced] = useState("");
+	// Say how many options a search shows once typing pauses, not on every key (#285)
+	const announce = useAnnouncer();
+	const announceRef = useRef(announce);
+	announceRef.current = announce;
 	const shownCount = view.shown.length;
 	useEffect(() => {
+		if (!query) return;
 		const timer = setTimeout(
 			() =>
-				setAnnounced(
-					!query
-						? ""
-						: shownCount > 0
-							? `${shownCount} ${shownCount === 1 ? "option" : "options"} shown`
-							: `No options match "${query}"`,
+				announceRef.current(
+					shownCount > 0
+						? `${shownCount} ${shownCount === 1 ? "option" : "options"} shown`
+						: `No options match "${query}"`,
+					{ batchId: "query-options-search" },
 				),
-			150,
+			SEARCH_SETTLE_MS,
 		);
 		return () => clearTimeout(timer);
 	}, [query, shownCount]);
+	const noteId = useId();
 
 	return (
 		<div className={styles.container}>
@@ -663,7 +660,7 @@ export function FetchOptionsEditor({
 					ref={searchRef}
 					className={own.search}
 					placeholder="Find an option"
-					aria-label="Find a query option"
+					aria-label="Find an option"
 					value={search}
 					onChange={(_, data) => setSearch(data.value)}
 				/>
@@ -673,10 +670,6 @@ export function FetchOptionsEditor({
 					onChange={(_, data) => onShowAdvancedChange(data.checked)}
 				/>
 			</div>
-			<div role="status" className={own.visuallyHidden}>
-				{announced}
-			</div>
-
 			{view.sections.length === 0 ? (
 				<div className={own.empty}>
 					<Text weight="semibold">No options match "{query}"</Text>
@@ -696,16 +689,27 @@ export function FetchOptionsEditor({
 						<SectionHeading>{section}</SectionHeading>
 						{view.shown
 							.filter((o) => o.section === section)
-							.map((o) => (
-								<Fragment key={o.key}>
-									{o.render()}
-									{o.advanced && o.set && !showAdvanced && (
-										<Caption1 className={styles.secondary}>
+							.map((o) =>
+								o.advanced && o.set && !showAdvanced ? (
+									<div
+										key={o.key}
+										role="group"
+										aria-label={o.label}
+										aria-describedby={`${noteId}-${o.key}`}
+										className={own.setGroup}
+									>
+										{o.render()}
+										<Caption1
+											id={`${noteId}-${o.key}`}
+											className={styles.secondary}
+										>
 											Advanced option, shown because it's set.
 										</Caption1>
-									)}
-								</Fragment>
-							))}
+									</div>
+								) : (
+									<Fragment key={o.key}>{o.render()}</Fragment>
+								),
+							)}
 					</section>
 				))
 			)}
