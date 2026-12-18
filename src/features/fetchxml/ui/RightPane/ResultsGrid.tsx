@@ -75,6 +75,7 @@ import {
 	type NewCondition,
 } from "../../model/columnFilters";
 import { operatorLabel, operatorRequiresValue } from "../../model/operators";
+import { LIKE_OPERATORS, parseWildcardValue } from "../../model/wildcards";
 import { collectAllLinkEntities } from "../../model/treeUtils";
 import { ConditionEditor } from "../LeftPane/PropertiesPanel/editors/ConditionEditor";
 import { HighlightText } from "./HighlightText";
@@ -1270,12 +1271,20 @@ export const ResultsGrid = forwardRef<ResultsGridHandle, ResultsGridProps>(funct
 				(c.operator && operatorLabel(c.operator, { value: c.value })) ??
 				""
 			).toLowerCase();
+			// Contains %Contoso%: the text inside the wildcards, as the tree reads it (#284)
+			const contained =
+				LIKE_OPERATORS.has(c.operator ?? "") &&
+				/^(contains|does not contain)$/.test(operator)
+					? parseWildcardValue(c.operator!, c.value).text
+					: undefined;
 			const values =
-				c.value === undefined || c.value === null
-					? []
-					: Array.isArray(c.value)
-						? c.value
-						: [c.value];
+				contained !== undefined
+					? [contained]
+					: c.value === undefined || c.value === null
+						? []
+						: Array.isArray(c.value)
+							? c.value
+							: [c.value];
 			// Choice values show as their labels, taken from a loaded row with the same value
 			const column = copyColumns.find((col) => {
 				const target = fetchQuery

@@ -10,6 +10,8 @@ import {
 	operatorValueShape,
 	operatorLabel,
 	type OperatorAttributeInfo,
+	ORDER,
+	DATE_ORDER,
 } from "./operators";
 
 describe("operatorRequiresValue", () => {
@@ -336,17 +338,20 @@ describe("the Operator list's order and words (#284, owner decisions of 2026-12-
 		expect(new Set(dates).size).toBe(dates.length);
 	});
 
-	it("every operator has an order for its types", () => {
-		for (const type of [
-			"String",
-			"Integer",
-			"Money",
-			"DateTime",
-			"Owner",
-			"Picklist",
-			"Lookup",
-		])
-			expect(order(type)).toEqual([...new Set(order(type))]);
+	it("every operator has a place: dates in the date order, the rest in the other", () => {
+		for (const op of ALL_OPERATORS) {
+			if (op.applicableTypes.includes("DateTime"))
+				expect(DATE_ORDER, op.value).toContain(op.value);
+			if (op.applicableTypes.some((t) => t !== "DateTime"))
+				expect(ORDER, op.value).toContain(op.value);
+		}
+	});
+
+	it("without metadata: every operator, in the same order", () => {
+		const all = getOperatorsForAttribute(undefined).map((op) => op.value);
+		expect(all.slice(0, 4)).toEqual(["eq", "ne", "in", "not-in"]);
+		expect(all.indexOf("gt")).toBeLessThan(all.indexOf("lt"));
+		expect(new Set(all).size).toBe(ALL_OPERATORS.length);
 	});
 });
 
@@ -358,6 +363,8 @@ describe("operatorLabel (#284, owner decision 2)", () => {
 		expect(operatorLabel("like", { value: "Con_oso" })).toBe("Matches pattern");
 		expect(operatorLabel("not-like", { value: "%a%" })).toBe("Does not contain");
 		expect(operatorLabel("not-like", { value: "a%b" })).toBe("Does not match pattern");
+		// The parser reads value="1000" as a number: an exact match, not Contains
+		expect(operatorLabel("like", { value: 1000 })).toBe("Matches pattern");
 	});
 
 	it("Contains data on a date reads (any time), as in the app; neq reads as ne", () => {

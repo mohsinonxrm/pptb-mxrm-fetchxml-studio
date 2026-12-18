@@ -544,9 +544,9 @@ export async function getAttributeDetailedMetadata(
 			selectProps = "SchemaName,MaxValue,MinValue,Precision";
 			break;
 		case "Money":
-			// Precision counts only when PrecisionSource is 0; otherwise it's the currency's (#284)
+			// Its range, for the field (#284); no rounding, as its precision is usually its currency's
 			typeCast = "Microsoft.Dynamics.CRM.MoneyAttributeMetadata";
-			selectProps = "SchemaName,MaxValue,MinValue,Precision,PrecisionSource";
+			selectProps = "SchemaName,MaxValue,MinValue";
 			break;
 		case "DateTime":
 			typeCast = "Microsoft.Dynamics.CRM.DateTimeAttributeMetadata";

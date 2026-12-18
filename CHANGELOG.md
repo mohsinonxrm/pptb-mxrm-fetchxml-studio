@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ✨ Added
 
-- **Money values in Properties (#284).** A currency attribute's value is a number field with the organization's base currency symbol (read once per connection), and keeps every digit as typed. **Between** and **Not between** were two empty boxes on a currency attribute; they're now a **From** and a **To** field, for numbers, currency and dates, and show values loaded from FetchXML, which they also left empty (owner decision, 2026-12-17).
+- **Money values in Properties (#284).** A currency attribute's value is a number field with the organization's base currency symbol (read once per connection), and keeps every digit as typed. **Between** and **Not between** were two empty boxes on a currency attribute; they're now a **From** and a **To** field, for numbers, currency and dates, and show values loaded from FetchXML with decimals, which they also left empty. Picking **Contains** after Equals turns the value into `%text%` (owner decision, 2026-12-17).
 - **Text operators on label attributes (#284).** `statuscodename`, `industrycodename` and the other label attributes take **Does not contain**, **Begins with**, **Ends with** and their negatives, not only Contains (verified live). A choice, Yes/No or lookup attribute's **Operator** field says which one holds its label text, and when **Advanced Find only** hides it.
 
 ### 🔧 Changed

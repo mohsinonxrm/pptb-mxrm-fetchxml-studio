@@ -568,7 +568,10 @@ export function ConditionEditor({
 						)}
 						{availableOperators.map((op) => (
 							<Option key={op.value} value={op.value}>
-								{labelOf(op.value)}
+								{labelOf(
+									op.value,
+									op.value === node.operator ? node.value : undefined,
+								)}
 							</Option>
 						))}
 					</Dropdown>

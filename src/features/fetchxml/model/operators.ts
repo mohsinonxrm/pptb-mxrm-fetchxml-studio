@@ -770,7 +770,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
  * in beside their relatives: In and Not in after Does not equal, Between and Not between after the
  * comparisons, the hierarchy operators after the user and business unit ones.
  */
-const ORDER: readonly OperatorType[] = [
+export const ORDER: readonly OperatorType[] = [
 	"eq",
 	"ne",
 	"in",
@@ -822,7 +822,7 @@ const OWNER_ORDER: readonly OperatorType[] = [
 ];
 
 /** A date: On, On or after, On or before first, then the comparisons, then the app's list */
-const DATE_ORDER: readonly OperatorType[] = [
+export const DATE_ORDER: readonly OperatorType[] = [
 	"on",
 	"on-or-after",
 	"on-or-before",
@@ -909,7 +909,8 @@ export function operatorLabel(
 		return "Contains data (any time)";
 	if (listed === "like" || listed === "not-like") {
 		const { value } = context;
-		const written = typeof value === "string" ? value : "";
+		// The parser reads value="1000" as a number: still the pattern 1000
+		const written = value === undefined || value === null ? "" : String(value);
 		if (written !== "" && parseWildcardValue(listed, written).match !== "contains")
 			return listed === "like" ? "Matches pattern" : "Does not match pattern";
 	}
@@ -938,7 +939,7 @@ export function getOperatorsForAttribute(
 	attribute: OperatorAttributeInfo | undefined,
 	isHierarchical?: boolean,
 ): OperatorDefinition[] {
-	if (!attribute?.AttributeType) return ALL_OPERATORS;
+	if (!attribute?.AttributeType) return inOrder(ALL_OPERATORS, "");
 	// Virtual covers several types: AttributeTypeName tells multi-select choices, images and files
 	// apart from the "...name" label attributes (VirtualType)
 	const typeName = attribute.AttributeTypeName?.Value;

@@ -114,6 +114,21 @@ export function convertWildcardValue(
 	toOperator: string,
 	value: unknown,
 ): unknown {
+	// Equals "Contoso" → Contains: %Contoso%, so the operator picked is what it does (#284). The
+	// value was matched as written, so its % _ [ stay characters.
+	const plain = typeof value === "number" ? String(value) : value;
+	if (
+		fromOperator &&
+		!isWildcardOperator(fromOperator) &&
+		LIKE_OPERATORS.has(toOperator) &&
+		typeof plain === "string" &&
+		plain !== ""
+	)
+		return buildWildcardValue(toOperator, {
+			match: "contains",
+			text: plain,
+			literal: hasWildcard(plain),
+		});
 	if (
 		!isWildcardOperator(fromOperator) ||
 		!isWildcardOperator(toOperator) ||

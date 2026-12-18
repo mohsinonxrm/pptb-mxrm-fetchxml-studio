@@ -4,10 +4,11 @@
  * choice or lookup says where its label text is, and Money values are numbers with the organization's
  * currency symbol, From and To for a range.
  */
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	cleanup,
+	click,
 	flush,
 	installHost,
 	removeHost,
@@ -89,6 +90,30 @@ const fieldOf = (label: string) => {
 };
 
 describe("the Operator field's words (#284)", () => {
+	it("Contains after Equals makes the value %text%", async () => {
+		const { onUpdate } = await show(
+			'<condition attribute="name" operator="eq" value="Contoso" />',
+		);
+		await click(fieldOf("Operator").combobox);
+		const contains = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+			(o) => o.textContent === "Contains",
+		);
+		await click(contains);
+		expect(onUpdate).toHaveBeenLastCalledWith(
+			expect.objectContaining({ operator: "like", value: "%Contoso%" }),
+		);
+	});
+
+	it("a value the parser read as a number is a pattern, and the list says so too", async () => {
+		await show('<condition attribute="name" operator="like" value="1000" />');
+		const operator = fieldOf("Operator").combobox as HTMLInputElement;
+		expect(operator.textContent || operator.value).toBe("Matches pattern");
+		await click(operator);
+		const options = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+		expect(options).toContain("Matches pattern");
+		expect(options).not.toContain("Contains");
+	});
+
 	it.each([
 		['<condition attribute="name" operator="like" value="%Contoso%" />', "Contains"],
 		['<condition attribute="name" operator="like" value="Con%" />', "Matches pattern"],
@@ -130,8 +155,22 @@ describe("Money values (#284, owner decision 4)", () => {
 		expect(queryData.mock.calls.map(([q]) => q)).toContain(
 			"organizations?$select=organizationid&$expand=basecurrencyid($select=currencysymbol)",
 		);
-		await typeInto(value.input, "922337203685477.5807");
-		expect(onUpdate).toHaveBeenLastCalledWith({ value: "922337203685477.5807" });
+		await typeInto(value.input, "12345678901.23");
+		expect(onUpdate).toHaveBeenLastCalledWith({ value: "12345678901.23" });
+		await typeInto(value.input, "1e5");
+		expect(onUpdate).toHaveBeenLastCalledWith({ value: "100000" });
+	});
+
+	it("shows a value from FetchXML as written, and keeps one outside the column's range", async () => {
+		const { onUpdate } = await show(
+			'<condition attribute="revenue" operator="gt" value="12345678901.23" />',
+		);
+		const value = fieldOf("Value").input!;
+		expect(value.value).toBe("12345678901.23");
+		await typeInto(value, "-5");
+		await act(async () => value.dispatchEvent(new FocusEvent("blur")));
+		expect(value.value).toBe("-5");
+		expect(onUpdate).toHaveBeenLastCalledWith({ value: "-5" });
 	});
 
 	it("Between: From and To, each with the symbol, showing values from FetchXML", async () => {

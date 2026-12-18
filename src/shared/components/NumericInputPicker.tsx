@@ -3,12 +3,13 @@
  * Handles Integer, BigInt, Decimal, Double and Money attribute types
  * Sets min/max values and precision based on metadata
  *
- * Money (#284): written as typed, so a value keeps every digit (922337203685477.5807 is past what a
- * JavaScript number holds); no rounding, as its precision is usually its currency's.
+ * Money (#284): written as typed, so a value keeps every digit (12345678901.23 isn't exactly a
+ * JavaScript number); no rounding, as its precision is usually its currency's, and no bringing into
+ * the column's range: a filter value outside it is valid FetchXML (revenue gt -5).
  */
 
 import { useState, useEffect } from "react";
-import { Input, useId } from "@fluentui/react-components";
+import { Input } from "@fluentui/react-components";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
 
 interface NumericInputPickerProps {
@@ -27,6 +28,15 @@ interface NumericInputPickerProps {
 /** A number as written: digits, an optional sign and decimals */
 const NUMBER_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 
+/** A Money value to write: as typed, or 1e5 as 100000; undefined when it isn't a number */
+function moneyText(typed: string): string | undefined {
+	const text = typed.trim();
+	if (NUMBER_TEXT.test(text)) return text;
+	const number = Number(text);
+	if (text === "" || !Number.isFinite(number)) return undefined;
+	return number.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
+}
+
 export function NumericInputPicker({
 	attribute,
 	value,
@@ -37,7 +47,6 @@ export function NumericInputPicker({
 	"aria-label": ariaLabel,
 }: NumericInputPickerProps) {
 	const isMoney = attribute.AttributeType === "Money";
-	const inputId = useId("numeric-input");
 	const [inputValue, setInputValue] = useState<string>("");
 
 	// Format number to avoid scientific notation
@@ -56,8 +65,12 @@ export function NumericInputPicker({
 
 	// Sync input value with prop value
 	useEffect(() => {
-		if (isMoney && typeof value === "string" && NUMBER_TEXT.test(value.trim())) {
-			setInputValue(value.trim());
+		if (
+			isMoney &&
+			(typeof value === "number" || NUMBER_TEXT.test(String(value ?? "").trim()))
+		) {
+			// As written: a number from the parser is shown as it was in the FetchXML
+			setInputValue(String(value).trim());
 		} else if (value !== undefined && value !== null && value !== "") {
 			const numValue = typeof value === "number" ? value : parseFloat(String(value));
 			setInputValue(isNaN(numValue) ? String(value) : formatNumber(numValue));
@@ -120,7 +133,8 @@ export function NumericInputPicker({
 		}
 
 		if (isMoney) {
-			if (NUMBER_TEXT.test(newValue.trim())) onChange(newValue.trim());
+			const text = moneyText(newValue);
+			if (text !== undefined) onChange(text);
 			return;
 		}
 		const parsed = parseFloat(newValue);
@@ -146,17 +160,7 @@ export function NumericInputPicker({
 			return;
 		}
 
-		if (isMoney) {
-			// Outside the column's range, it's brought to the nearest end, as for other numbers
-			const tooLow = attribute.MinValue !== undefined && parsed < attribute.MinValue;
-			const tooHigh = attribute.MaxValue !== undefined && parsed > attribute.MaxValue;
-			if (tooLow || tooHigh) {
-				const end = tooLow ? attribute.MinValue! : attribute.MaxValue!;
-				setInputValue(String(end));
-				onChange(String(end));
-			}
-			return;
-		}
+		if (isMoney) return;
 
 		// Round to precision first to avoid floating-point errors
 		let constrainedValue = roundToPrecision(parsed);
@@ -179,7 +183,6 @@ export function NumericInputPicker({
 
 	return (
 		<Input
-			id={inputId}
 			type="number"
 			value={inputValue}
 			onChange={handleChange}
