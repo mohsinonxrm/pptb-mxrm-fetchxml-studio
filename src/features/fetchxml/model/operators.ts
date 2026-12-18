@@ -16,6 +16,7 @@
  */
 
 import type { ConditionNode, OperatorType } from "./nodes";
+import { parseWildcardValue } from "./wildcards";
 
 const HIERARCHY_DOCS =
 	"https://learn.microsoft.com/power-apps/developer/data-platform/query-hierarchical-data";
@@ -170,45 +171,45 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	// String operators
 	{
 		value: "like",
-		label: "Like (pattern)",
+		label: "Contains",
 		requiresValue: true,
 		applicableTypes: ["String", "Memo", "Virtual"],
 	},
 	{
 		value: "not-like",
-		label: "Not like (pattern)",
+		label: "Does not contain",
 		requiresValue: true,
-		applicableTypes: ["String", "Memo"],
+		applicableTypes: ["String", "Memo", "Virtual"],
 	},
 	{
 		value: "begins-with",
 		label: "Begins with",
 		requiresValue: true,
-		applicableTypes: ["String", "Memo"],
+		applicableTypes: ["String", "Memo", "Virtual"],
 	},
 	{
 		value: "ends-with",
 		label: "Ends with",
 		requiresValue: true,
-		applicableTypes: ["String", "Memo"],
+		applicableTypes: ["String", "Memo", "Virtual"],
 	},
 	{
 		value: "not-begin-with",
 		label: "Does not begin with",
 		requiresValue: true,
-		applicableTypes: ["String", "Memo"],
+		applicableTypes: ["String", "Memo", "Virtual"],
 	},
 	{
 		value: "not-end-with",
 		label: "Does not end with",
 		requiresValue: true,
-		applicableTypes: ["String", "Memo"],
+		applicableTypes: ["String", "Memo", "Virtual"],
 	},
 
 	// List operators
 	{
 		value: "in",
-		label: "In (list)",
+		label: "In",
 		requiresValue: true,
 		requiresMultipleValues: true,
 		valueType: "string",
@@ -232,7 +233,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	},
 	{
 		value: "not-in",
-		label: "Not in (list)",
+		label: "Not in",
 		requiresValue: true,
 		requiresMultipleValues: true,
 		valueType: "string",
@@ -257,7 +258,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	},
 	{
 		value: "between",
-		label: "Between (range)",
+		label: "Between",
 		requiresValue: true,
 		requiresTwoValues: true,
 		valueType: "number",
@@ -265,7 +266,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	},
 	{
 		value: "not-between",
-		label: "Not between (range)",
+		label: "Not between",
 		requiresValue: true,
 		requiresTwoValues: true,
 		valueType: "number",
@@ -713,7 +714,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	// defined as a hierarchical relationship"); the primary key only (verified, #87)
 	{
 		value: "under",
-		label: "Under (hierarchy)",
+		label: "Under",
 		requiresValue: true,
 		valueType: "guid",
 		applicableTypes: ["Uniqueidentifier"],
@@ -723,7 +724,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	},
 	{
 		value: "not-under",
-		label: "Not under (hierarchy)",
+		label: "Not under",
 		requiresValue: true,
 		valueType: "guid",
 		applicableTypes: ["Uniqueidentifier"],
@@ -733,7 +734,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	},
 	{
 		value: "above",
-		label: "Above (hierarchy)",
+		label: "Above",
 		requiresValue: true,
 		valueType: "guid",
 		applicableTypes: ["Uniqueidentifier"],
@@ -743,7 +744,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	},
 	{
 		value: "eq-or-under",
-		label: "Equals or under (hierarchy)",
+		label: "Equals or under",
 		requiresValue: true,
 		valueType: "guid",
 		applicableTypes: ["Uniqueidentifier"],
@@ -753,7 +754,7 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 	},
 	{
 		value: "eq-or-above",
-		label: "Equals or above (hierarchy)",
+		label: "Equals or above",
 		requiresValue: true,
 		valueType: "guid",
 		applicableTypes: ["Uniqueidentifier"],
@@ -762,6 +763,159 @@ export const ALL_OPERATORS: OperatorDefinition[] = [
 		docsUrl: HIERARCHY_DOCS,
 	},
 ];
+
+/**
+ * The Operator list's order (#284, owner decisions of 2026-12-17): the model-driven app filter
+ * editor's order for each type (verified live, #231), with the operators the app doesn't offer mixed
+ * in beside their relatives: In and Not in after Does not equal, Between and Not between after the
+ * comparisons, the hierarchy operators after the user and business unit ones.
+ */
+export const ORDER: readonly OperatorType[] = [
+	"eq",
+	"ne",
+	"in",
+	"not-in",
+	"like",
+	"not-like",
+	"begins-with",
+	"not-begin-with",
+	"ends-with",
+	"not-end-with",
+	"gt",
+	"ge",
+	"lt",
+	"le",
+	"between",
+	"not-between",
+	"not-null",
+	"null",
+	"contain-values",
+	"not-contain-values",
+	"eq-userlanguage",
+	"eq-userid",
+	"ne-userid",
+	"eq-useroruserhierarchy",
+	"eq-useroruserhierarchyandteams",
+	"eq-userteams",
+	"eq-useroruserteams",
+	"eq-businessid",
+	"ne-businessid",
+	"under",
+	"not-under",
+	"eq-or-under",
+	"above",
+	"eq-or-above",
+];
+
+/** An owner: the user operators first, as the app lists them */
+const USER_OPERATORS: readonly OperatorType[] = [
+	"eq-userid",
+	"ne-userid",
+	"eq-useroruserhierarchy",
+	"eq-useroruserhierarchyandteams",
+	"eq-userteams",
+	"eq-useroruserteams",
+];
+const OWNER_ORDER: readonly OperatorType[] = [
+	...USER_OPERATORS,
+	...ORDER.filter((op) => !USER_OPERATORS.includes(op)),
+];
+
+/** A date: On, On or after, On or before first, then the comparisons, then the app's list */
+export const DATE_ORDER: readonly OperatorType[] = [
+	"on",
+	"on-or-after",
+	"on-or-before",
+	"eq",
+	"ne",
+	"gt",
+	"ge",
+	"lt",
+	"le",
+	"between",
+	"not-between",
+	"yesterday",
+	"today",
+	"tomorrow",
+	"next-seven-days",
+	"last-seven-days",
+	"next-week",
+	"last-week",
+	"this-week",
+	"next-month",
+	"last-month",
+	"this-month",
+	"next-year",
+	"last-year",
+	"this-year",
+	"last-x-hours",
+	"next-x-hours",
+	"last-x-days",
+	"next-x-days",
+	"last-x-weeks",
+	"next-x-weeks",
+	"last-x-months",
+	"next-x-months",
+	"last-x-years",
+	"next-x-years",
+	"olderthan-x-minutes",
+	"olderthan-x-hours",
+	"olderthan-x-days",
+	"olderthan-x-weeks",
+	"olderthan-x-months",
+	"olderthan-x-years",
+	"not-null",
+	"null",
+	"in-fiscal-year",
+	"last-fiscal-year",
+	"this-fiscal-year",
+	"next-fiscal-year",
+	"last-x-fiscal-years",
+	"next-x-fiscal-years",
+	"in-fiscal-period",
+	"last-fiscal-period",
+	"this-fiscal-period",
+	"next-fiscal-period",
+	"last-x-fiscal-periods",
+	"next-x-fiscal-periods",
+	"in-fiscal-period-and-year",
+	"in-or-after-fiscal-period-and-year",
+	"in-or-before-fiscal-period-and-year",
+];
+
+/** Operators in the order for a type; any not in it keep their place after the others */
+function inOrder(operators: OperatorDefinition[], type: string): OperatorDefinition[] {
+	const order = type === "datetime" ? DATE_ORDER : type === "owner" ? OWNER_ORDER : ORDER;
+	const rank = (op: OperatorDefinition) => {
+		const at = order.indexOf(op.value);
+		return at < 0 ? order.length : at;
+	};
+	return [...operators].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * An operator as the Operator field and the tree read it for this condition (#284, owner decision 2):
+ * like and not-like say "Contains" for a value written %text% (or none yet) and "Matches pattern"
+ * otherwise; Contains data reads "Contains data (any time)" for a date, as in the app.
+ */
+export function operatorLabel(
+	operator: string,
+	context: { value?: unknown; attributeType?: string } = {},
+): string {
+	const listed = operator === "neq" ? "ne" : operator;
+	const definition = ALL_OPERATORS.find((op) => op.value === listed);
+	if (!definition) return operator;
+	if (listed === "not-null" && context.attributeType === "DateTime")
+		return "Contains data (any time)";
+	if (listed === "like" || listed === "not-like") {
+		const { value } = context;
+		// The parser reads value="1000" as a number: still the pattern 1000
+		const written = value === undefined || value === null ? "" : String(value);
+		if (written !== "" && parseWildcardValue(listed, written).match !== "contains")
+			return listed === "like" ? "Matches pattern" : "Does not match pattern";
+	}
+	return definition.label;
+}
 
 /** The attribute metadata operator filtering needs (AttributeMetadata subset). */
 export interface OperatorAttributeInfo {
@@ -785,7 +939,7 @@ export function getOperatorsForAttribute(
 	attribute: OperatorAttributeInfo | undefined,
 	isHierarchical?: boolean,
 ): OperatorDefinition[] {
-	if (!attribute?.AttributeType) return ALL_OPERATORS;
+	if (!attribute?.AttributeType) return inOrder(ALL_OPERATORS, "");
 	// Virtual covers several types: AttributeTypeName tells multi-select choices, images and files
 	// apart from the "...name" label attributes (VirtualType)
 	const typeName = attribute.AttributeTypeName?.Value;
@@ -796,11 +950,12 @@ export function getOperatorsForAttribute(
 		.replace(/Type$/, "")
 		.toLowerCase();
 	const dateOnly = attribute.DateTimeBehavior?.Value === "DateOnly";
-	return ALL_OPERATORS.filter((op) => {
+	const offered = ALL_OPERATORS.filter((op) => {
 		if (op.hierarchyPrimaryKeyOnly) return !!attribute.IsPrimaryId && isHierarchical !== false;
 		if (op.needsTime && dateOnly) return false;
 		return op.applicableTypes.some((t) => t.toLowerCase() === type);
 	});
+	return inOrder(offered, type);
 }
 
 /**

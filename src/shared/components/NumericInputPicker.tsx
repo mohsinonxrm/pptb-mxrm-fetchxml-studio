@@ -1,19 +1,40 @@
 /**
  * Shared Numeric Input Picker component using Fluent UI v9 Input
- * Handles Integer, BigInt, Decimal, and Double attribute types
+ * Handles Integer, BigInt, Decimal, Double and Money attribute types
  * Sets min/max values and precision based on metadata
+ *
+ * Money (#284): written as typed, so a value keeps every digit (12345678901.23 isn't exactly a
+ * JavaScript number); no rounding, as its precision is usually its currency's, and no bringing into
+ * the column's range: a filter value outside it is valid FetchXML (revenue gt -5).
  */
 
 import { useState, useEffect } from "react";
-import { Input, useId } from "@fluentui/react-components";
+import { Input } from "@fluentui/react-components";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
 
 interface NumericInputPickerProps {
 	attribute: AttributeMetadata;
 	value?: number | string;
-	onChange: (value: number | undefined) => void;
+	/** A Money value is the text as typed */
+	onChange: (value: number | string | undefined) => void;
 	placeholder?: string;
 	disabled?: boolean;
+	/** Before the number: a currency symbol */
+	contentBefore?: string;
+	/** Its accessible name, when no Field label names it */
+	"aria-label"?: string;
+}
+
+/** A number as written: digits, an optional sign and decimals */
+const NUMBER_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+
+/** A Money value to write: as typed, or 1e5 as 100000; undefined when it isn't a number */
+function moneyText(typed: string): string | undefined {
+	const text = typed.trim();
+	if (NUMBER_TEXT.test(text)) return text;
+	const number = Number(text);
+	if (text === "" || !Number.isFinite(number)) return undefined;
+	return number.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
 }
 
 export function NumericInputPicker({
@@ -22,8 +43,10 @@ export function NumericInputPicker({
 	onChange,
 	placeholder = "Enter a number",
 	disabled = false,
+	contentBefore,
+	"aria-label": ariaLabel,
 }: NumericInputPickerProps) {
-	const inputId = useId("numeric-input");
+	const isMoney = attribute.AttributeType === "Money";
 	const [inputValue, setInputValue] = useState<string>("");
 
 	// Format number to avoid scientific notation
@@ -35,20 +58,27 @@ export function NumericInputPicker({
 			// Integer - no decimal point needed
 			return num.toString();
 		} else {
-			// Decimal - preserve precision but remove trailing zeros
-			return num.toFixed(10).replace(/\.?0+$/, "");
+			// Decimal: as the number reads (toFixed would add digits to 12345678901.23, #284)
+			const text = String(num);
+			return /e/i.test(text) ? num.toFixed(10).replace(/\.?0+$/, "") : text;
 		}
 	};
 
 	// Sync input value with prop value
 	useEffect(() => {
-		if (value !== undefined && value !== null && value !== "") {
+		if (
+			isMoney &&
+			(typeof value === "number" || NUMBER_TEXT.test(String(value ?? "").trim()))
+		) {
+			// As written: a number from the parser is shown as it was in the FetchXML
+			setInputValue(String(value).trim());
+		} else if (value !== undefined && value !== null && value !== "") {
 			const numValue = typeof value === "number" ? value : parseFloat(String(value));
 			setInputValue(isNaN(numValue) ? String(value) : formatNumber(numValue));
 		} else {
 			setInputValue("");
 		}
-	}, [value]);
+	}, [value, isMoney]);
 
 	// Determine input step based on attribute type and precision
 	const getStep = (): number | undefined => {
@@ -103,6 +133,11 @@ export function NumericInputPicker({
 			return;
 		}
 
+		if (isMoney) {
+			const text = moneyText(newValue);
+			if (text !== undefined) onChange(text);
+			return;
+		}
 		const parsed = parseFloat(newValue);
 		if (!isNaN(parsed)) {
 			// Round to precision to avoid floating-point errors
@@ -126,6 +161,8 @@ export function NumericInputPicker({
 			return;
 		}
 
+		if (isMoney) return;
+
 		// Round to precision first to avoid floating-point errors
 		let constrainedValue = roundToPrecision(parsed);
 
@@ -147,16 +184,17 @@ export function NumericInputPicker({
 
 	return (
 		<Input
-			id={inputId}
 			type="number"
 			value={inputValue}
 			onChange={handleChange}
 			onBlur={handleBlur}
 			placeholder={placeholder}
 			disabled={disabled}
+			contentBefore={contentBefore}
+			aria-label={ariaLabel}
 			min={attribute.MinValue}
 			max={attribute.MaxValue}
-			step={getStep()}
+			step={isMoney ? "any" : getStep()}
 		/>
 	);
 }

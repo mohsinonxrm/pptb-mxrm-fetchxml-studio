@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✨ Added
+
+- **Money values in Properties (#284).** A currency attribute's value is a number field with the organization's base currency symbol (read once per connection), and keeps every digit as typed. **Between** and **Not between** were two empty boxes on a currency attribute; they're now a **From** and a **To** field, for numbers, currency and dates, and show values loaded from FetchXML with decimals, which they also left empty. Picking **Contains** after Equals turns the value into `%text%` (owner decision, 2026-12-17).
+- **Text operators on label attributes (#284).** `statuscodename`, `industrycodename` and the other label attributes take **Does not contain**, **Begins with**, **Ends with** and their negatives, not only Contains (verified live). A choice, Yes/No or lookup attribute's **Operator** field says which one holds its label text, and when **Advanced Find only** hides it.
+
+### 🔧 Changed
+
+- **The Operator list follows the model-driven app (#284).** Each type lists its operators in the app's order, and the ones the app doesn't have sit beside their relatives: In and Not in after Does not equal, Between and Not between after the comparisons, the hierarchy operators after the user and business unit ones. Their labels lose "(list)", "(range)" and "(hierarchy)". `like` reads **Contains** for `%text%` and **Matches pattern** otherwise, also in the tree ("Account Name contains Contoso") and the column filter tags; Contains data on a date reads "(any time)" (owner decisions, 2026-12-17).
+
+### 🔧 Fixed
+
+- **Decimals keep their digits in the tree and in number fields (#284).** A value such as `12345678901.23` read as `12,345,678,901.2299995422` in the tree and its tooltip, and the same in a Decimal or Float value field; the FetchXML was always right. They now read as written.
+
 ## [1.8.0-beta.2] - 2026-12-17
 
 ### ✨ Added
