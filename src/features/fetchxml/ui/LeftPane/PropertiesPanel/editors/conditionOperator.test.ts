@@ -81,8 +81,8 @@ const pick = async (name: string) => {
 	await click(field());
 	// Searched by name, as a person would: the list starts filtered to the current attribute
 	await typeInto(field(), name);
-	const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
-		o.textContent?.includes(`(${name})`),
+	const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+		(o) => o.querySelectorAll(":scope > span > span")[1]?.textContent === name,
 	);
 	await click(option);
 	await flush(5);

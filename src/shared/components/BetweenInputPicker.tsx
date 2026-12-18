@@ -4,6 +4,7 @@
  * text (<value> elements) and are shown as written.
  */
 
+import type { ReactElement } from "react";
 import { Field, makeStyles, tokens } from "@fluentui/react-components";
 import { NumericInputPicker } from "./NumericInputPicker";
 import { DateTimeInputPicker } from "./DateTimeInputPicker";
@@ -34,6 +35,8 @@ interface BetweenInputPickerProps {
 	onChange: (value: [Bound, Bound]) => void;
 	/** Before each number: the currency symbol, for Money */
 	contentBefore?: string;
+	/** What's wrong with the values, under From */
+	validation?: { state: "error" | "warning" | "none"; message: string | ReactElement };
 }
 
 const NUMERIC = new Set(["Integer", "BigInt", "Decimal", "Double", "Money"]);
@@ -43,6 +46,7 @@ export function BetweenInputPicker({
 	value = [undefined, undefined],
 	onChange,
 	contentBefore,
+	validation,
 }: BetweenInputPickerProps) {
 	const styles = useStyles();
 	const [value1, value2] = value;
@@ -53,8 +57,13 @@ export function BetweenInputPicker({
 		? timeZoneHint(dateValueContext(attribute, undefined, timeZone), timeZone)
 		: undefined;
 
-	const bound = (label: string, current: Bound, set: (v: Bound) => void) => (
-		<Field label={label} required>
+	const bound = (label: string, current: Bound, set: (v: Bound) => void, first = false) => (
+		<Field
+			label={label}
+			required
+			validationState={first ? validation?.state : undefined}
+			validationMessage={first ? validation?.message : undefined}
+		>
 			{isNumeric ? (
 				<NumericInputPicker
 					attribute={attribute}
@@ -77,7 +86,7 @@ export function BetweenInputPicker({
 
 	return (
 		<div className={styles.container}>
-			{bound("From", value1, (v) => onChange([v, value2]))}
+			{bound("From", value1, (v) => onChange([v, value2]), true)}
 			{bound("To", value2, (v) => onChange([value1, v]))}
 			{hint && <span className={styles.hint}>{hint}</span>}
 		</div>

@@ -53,12 +53,13 @@ const ready = async (app: App) => {
 
 describe("app: headings and names", () => {
 	it(
-		"Properties is an h2, and the selected node's sections are h3",
+		"Properties is an h2 naming the node, and its sections are h3 (#284)",
 		async () => {
 			stubOverflowWidths({ container: 4000 });
 			const app = await renderApp({ launch: { fetchXml: QUERY } });
 			await ready(app);
-			expect(texts("h2")).toContain("Properties");
+			// The selected node, the root entity, names Properties
+			await app.waitFor(() => texts("h2").includes("Entity · Account"));
 			const fetchRow = [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(
 				(r) =>
 					r.querySelector(".fui-TreeItemLayout__main")?.textContent?.trim() ===

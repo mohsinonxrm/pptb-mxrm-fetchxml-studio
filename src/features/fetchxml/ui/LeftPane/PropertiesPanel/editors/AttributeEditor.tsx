@@ -344,7 +344,7 @@ export function AttributeEditor({
 					}
 				>
 					<RadioGroup
-						layout="horizontal"
+						layout="vertical"
 						value={role}
 						onChange={(_, data) => {
 							setAggregatePending(data.value === "aggregate");

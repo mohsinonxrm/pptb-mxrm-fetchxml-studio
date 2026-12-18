@@ -104,12 +104,12 @@ describe("the builder pane's layout", () => {
 
 			// The root shows the display name, with the logical name as caption (#280)
 			await click(treeItem("Account"));
-			await app.waitFor(() => !!bar()?.textContent?.includes("Entity · account"));
+			await app.waitFor(() => !!bar()?.textContent?.includes("Entity · Account"));
 			const edit = button("Edit properties", bar() ?? undefined);
 			expect(edit?.getAttribute("aria-disabled")).not.toBe("true");
 			await click(edit);
 			const drawer = () =>
-				document.querySelector<HTMLElement>('[aria-label="Properties: Entity · account"]');
+				document.querySelector<HTMLElement>('[aria-label="Properties: Entity · Account"]');
 			await app.waitFor(() => !!drawer());
 			// The drawer sits in the output, under the tabs
 			expect(

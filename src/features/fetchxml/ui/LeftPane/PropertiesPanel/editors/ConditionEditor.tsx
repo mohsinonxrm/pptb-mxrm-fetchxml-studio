@@ -313,6 +313,11 @@ export function ConditionEditor({
 		findings.filter((f) => f.kind === "advice"),
 		"value",
 	);
+	// What Dataverse would reject about the value: under the value, as the header counts it (#284)
+	const valueError = findingFor(
+		findings.filter((f) => f.severity === "error"),
+		"value",
+	);
 	const attributeType = selectedAttribute?.AttributeType;
 	// Multi-select choices are AttributeType Virtual; the type name tells them apart (#87)
 	const isMultiSelect = selectedAttribute?.AttributeTypeName?.Value === "MultiSelectPicklistType";
@@ -663,6 +668,7 @@ export function ConditionEditor({
 				{requiresValue && requiresMultipleValues && selectedAttribute && (
 					<InfoField
 						label="Values"
+						validation={valueError}
 						info={
 							<Info
 								text="Each value is written as a <value> element."
@@ -695,6 +701,7 @@ export function ConditionEditor({
 							}
 							onChange={(val) => onUpdate({ value: val })}
 							contentBefore={moneySymbol}
+							validation={valueError}
 						/>
 					)}
 
@@ -719,7 +726,7 @@ export function ConditionEditor({
 							}
 						>
 							<RadioGroup
-								layout="horizontal"
+								layout="vertical"
 								value={comparesToAttribute ? "attribute" : "value"}
 								onChange={(_, data) =>
 									onUpdate(
@@ -759,7 +766,7 @@ export function ConditionEditor({
 							key={node.id}
 							operator={node.operator}
 							value={node.value}
-							advice={valueAdvice}
+							advice={worst(valueError, valueAdvice)}
 							onChange={(value) => onUpdate({ value })}
 						/>
 					) : usesHierarchyField ? (
@@ -775,7 +782,7 @@ export function ConditionEditor({
 							label="Value"
 							valueField
 							busy={valueofTypeStatus === "loading"}
-							validation={worst(guidValidation, valueAdvice)}
+							validation={worst(guidValidation, valueError, valueAdvice)}
 							info={
 								<Info
 									text="The value to compare the attribute with."

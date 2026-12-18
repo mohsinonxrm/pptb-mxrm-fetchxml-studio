@@ -5,7 +5,7 @@
  */
 
 import { useState, useEffect } from "react";
-import { Combobox, useComboboxFilter, useId } from "@fluentui/react-components";
+import { Combobox, useComboboxFilter } from "@fluentui/react-components";
 import { loadAttributeWithOptionSet } from "../../features/fetchxml/api/dataverseMetadata";
 import type { AttributeMetadata } from "../../features/fetchxml/api/pptbClient";
 import { PICKER_FILTER, matchPickerOptions, usePickerText } from "./usePickerText";
@@ -33,7 +33,6 @@ export function BooleanValuePicker({
 	placeholder = "Select true or false",
 	disabled = false,
 }: BooleanValuePickerProps) {
-	const comboId = useId("boolean-combobox");
 	const [options, setOptions] = useState<BooleanOption[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -91,9 +90,7 @@ export function BooleanValuePicker({
 		: typeof value === "string"
 			? value === "true" || value === "1"
 			: Boolean(value);
-	const shown = hasValue
-		? (options.find((o) => o.value === picked)?.displayText ?? String(value))
-		: "";
+	const shown = hasValue ? (options.find((o) => o.value === picked)?.label ?? String(value)) : "";
 	const { search, pickerProps } = usePickerText({
 		shown,
 		onPick: (optionValue) => onChange(optionValue === "true"),
@@ -104,6 +101,9 @@ export function BooleanValuePicker({
 	const comboboxOptions = options.map((opt) => ({
 		children: opt.displayText,
 		value: String(opt.value), // Combobox uses string values
+		// The label, then the stored value (#284)
+		primary: opt.label,
+		secondary: String(opt.value),
 	}));
 	const filteredChildren = useComboboxFilter(
 		search,
@@ -116,7 +116,6 @@ export function BooleanValuePicker({
 
 	return (
 		<Combobox
-			aria-labelledby={comboId}
 			placeholder={placeholder}
 			{...pickerProps}
 			selectedOptions={hasValue ? [String(picked)] : []}
