@@ -260,3 +260,39 @@ describe("Save on a personal view you own (#278 PR 3)", () => {
 		FLOW_TIMEOUT,
 	);
 });
+
+describe("Save without the entity's details (#407)", () => {
+	const saveDisabled = () =>
+		button(/^Save/, appBar() ?? undefined)?.getAttribute("aria-disabled") === "true";
+
+	it(
+		"is disabled in the tree and in an editor that matches it, and available for other FetchXML",
+		async () => {
+			// An entity whose details never load
+			const app = await renderApp({
+				launch: {
+					fetchXml:
+						"<fetch><entity name='nosuchentity'><attribute name='name'/></entity></fetch>",
+				},
+			});
+			await app.waitFor(() => treeItems() > 0);
+			await flush(10);
+			expect(saveDisabled()).toBe(true);
+			// Editor mode on: the editor shows the tree's FetchXML, so Save stays disabled, with no
+			// moment where it can be pressed
+			await click(document.querySelector('input[role="switch"]'));
+			expect(saveDisabled()).toBe(true);
+			// Past the editor text's debounce
+			await new Promise((resolve) => setTimeout(resolve, 400));
+			await flush(5);
+			expect(saveDisabled()).toBe(true);
+			// Other FetchXML in the editor: Save loads it into the tree first, so it's available, and
+			// the dialog opens once the account's details are in
+			await pasteIntoEditor(accountQuery);
+			expect(saveDisabled()).toBe(false);
+			await click(button(/^Save/, appBar() ?? undefined));
+			await app.waitFor(() => !!document.querySelector('[role="dialog"]'), 10000);
+		},
+		FLOW_TIMEOUT,
+	);
+});

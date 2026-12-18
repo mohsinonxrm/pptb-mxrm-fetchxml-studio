@@ -22,6 +22,11 @@ export interface EditorSyncValue {
 	/** Editor mode is on and the editor has content: actions are available even with an empty tree */
 	editorHasContent: boolean;
 	/**
+	 * The editor's FetchXML (a moment after typing stops) is the tree's, so an action would use the
+	 * tree as it is (#407). True outside editor mode; left out means true.
+	 */
+	editorMatchesTree?: boolean;
+	/**
 	 * Ctrl+Enter in the FetchXML editor (#186, Monaco's own action): Run, unless it has a reason not
 	 * to (running, nothing to run). Stable, so the editor can register it once.
 	 */
